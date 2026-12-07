@@ -87,7 +87,13 @@ ok("bad values ignored", resolveViewMode("?view=3d", "weird") === "iso");
     const got = isoAssetFor(object);
     ok(`asset map ${want}`, got && got.id === want && got.href === isoAssetHref(want));
   }
-  ok("unmapped falls back null", isoAssetFor({ art: { shape: "bed" } }) === null);
+  // 第 18.2 阶段：bed/sofa/shelf/kitchen/oak/bush/rock 已有正式素材映射，
+  // “未映射回退”的例子改用至今无素材的 marker（门口/地毯）。
+  ok("unmapped falls back null", isoAssetFor({ art: { shape: "marker" } }) === null);
+  for (const [shape, want] of [["bed", "prop_bed_01"], ["sofa", "prop_sofa_01"], ["shelf", "prop_shelf_01"], ["kitchen", "prop_kitchen_01"], ["oak", "plant_tree_oak_01"], ["bush", "plant_bush_01"], ["rock", "prop_rock_01"]]) {
+    const got = isoAssetFor({ art: { shape } });
+    ok(`asset map 18.2 ${want}`, got && got.id === want && got.href === isoAssetHref(want));
+  }
   ok("bridge entry has deckLine", !!(ISO_ASSET_MAP.bridge && ISO_ASSET_MAP.bridge.deckLine));
   const bridge = isoAssetFor({ art: { shape: "bridge" }, w: 3 });
   ok("bridge iw scales with w", bridge && Math.abs(bridge.iw - 2.7) < 1e-9 && !!bridge.deckLine);
