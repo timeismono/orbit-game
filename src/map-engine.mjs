@@ -5603,7 +5603,7 @@ async function boot() {
         loadLife().then((data) => { if (lifeOpen && data && data.ok) renderLife(data); });
         if (message.mailbox) {
           const button = document.getElementById("lifeToggle");
-          setBtnLabel(button, "记录 · 新信");
+          setBtnLabel(button, "手账 · 新信");
           if (panel) panel.textContent = "信箱有新的信。";
         }
       }

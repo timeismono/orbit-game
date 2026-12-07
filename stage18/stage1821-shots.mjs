@@ -54,6 +54,22 @@ if (!who.data.home) {
 }
 sql("UPDATE couple_builds SET dust = 999 WHERE dust < 999");
 log("couple ready:", who.data.home ? who.data.home.name : "(bound in a previous run)");
+// 室内布置（与 18.2 截图同口径）：摆满家具供室内景截图；已摆的会被拒，忽略。
+async function place(itemId, x, y) {
+  const docNow = (await a.call("/api/world/build")).data;
+  const res = await a.call("/api/world/build", { op: "place", revision: docNow.revision, itemId, mapId: "house-1", x, y, rot: 0 });
+  log("place", itemId, res.status, res.data.ok ? "ok" : JSON.stringify(res.data).slice(0, 100));
+}
+{
+  const doc = (await a.call("/api/world/build")).data;
+  const placedIds = new Set((doc.placed || []).filter((p) => p.mapId === "house-1").map((p) => p.itemId));
+  if (!placedIds.has("bed-soft")) await place("bed-soft", 1, 1);
+  if (!placedIds.has("sofa-soft")) await place("sofa-soft", 4, 1);
+  if (!placedIds.has("shelf-book")) await place("shelf-book", 6, 1);
+  if (!placedIds.has("table-small")) await place("table-small", 5, 3);
+  if (!placedIds.has("chair-wood")) await place("chair-wood", 4, 3);
+  if (!placedIds.has("kitchen-set")) await place("kitchen-set", 1, 4);
+}
 
 const browser = await chromium.launch({ args: ["--no-sandbox"] });
 const T = (s) => new Date(s).getTime();
