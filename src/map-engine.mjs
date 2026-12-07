@@ -3284,8 +3284,10 @@ export function createMap(canvas, map, objects, hooks) {
   }
   // ---- 环境精灵：围合林带 + 地图内植被群落（纯视觉，不入 state.objects） ----
   let envSprites = [];
+  let envSceneId = ""; // envSprites 的归属场景；切场景后必须与 layout.id 一致
   function buildEnvSprites() {
     envSprites = [];
+    envSceneId = layout.id;
     const APRON = apronSpec();
     if (!APRON) return;
     const blocked = new Set();
@@ -4357,6 +4359,10 @@ export function createMap(canvas, map, objects, hooks) {
     }
     // 第 18.2.1 阶段：静态地面走分块预渲染（含围合层/裙边/立面/岸线/
     // 装饰），帧循环只叠加动态水光、桥影与（建造/调试时的）网格层。
+    // 环境精灵归属校验：任何切场景路径若没重建精灵表（实测存在经
+    // loadScene 之外切换 layout 的时序），这里按场景强制对齐，避免把
+    // 上一场景的围合精灵烘进新场景的地块（室内出现院子林带的根源）。
+    if (envSceneId !== layout.id) buildEnvSprites();
     drawGroundChunks(rect, minWX, minWY, maxWX, maxWY);
     isoWaterFx(toScreen);
     isoDeckShadows(toScreen, visible);
