@@ -194,11 +194,10 @@ async function mapResponse(env, request) {
   });
 }
 
-// 第 18.1 阶段：正式世界升级（yard-1 -> yard-2）与回退。
-// 预览只读；确认先由 migrateWorldDoc 纯函数裁决，裁决不通过不写任何数据；
-// 写入顺序：存档快照 -> revision 守卫的 doc 更新 -> home_map 切换，
-// 每一步都校验结果。回退按快照原样恢复 placed/stock/terrain 并切回旧模板。
-// 客户端提交的 coupleId/余额/数量一律 UNTRUSTED（与建造同纪律）。
+// 旧世界模板升级（yard-1 -> yard-2）：第 18.1 阶段功能，3.0 第 20.0 阶段冻结。
+// GET 预览保留只读（migrateWorldDoc 纯函数裁决，供归档核查）；
+// 写路径（确认升级/回退）已整段移除：旧世界存档只读保留，POST 一律 410。
+// 处置依据见 docs/CLEANUP-200-ANALYSIS.md §3.1 与 docs/COMPAT-3.0.md。
 const WORLD_TARGET = "yard-2";
 async function archiveOf(env, coupleId) {
   try {
@@ -206,13 +205,6 @@ async function archiveOf(env, coupleId) {
       "SELECT couple_id, from_map, placed_json, stock_json, terrain_json, created_at FROM couple_world_archive WHERE couple_id = ?1"
     ).bind(coupleId).first();
   } catch { return null; }
-}
-async function notifyBuild(env, coupleId, revision) {
-  if (!env.ROOMS) return;
-  try {
-    const stub = env.ROOMS.get(env.ROOMS.idFromName(coupleId));
-    await stub.fetch("https://orbit-room/build", { method: "POST", body: JSON.stringify({ type: "build", revision }) });
-  } catch { /* 布局已经保存，通知失败时刷新仍能看到。 */ }
 }
 async function upgradeContext(env, member) {
   const book = await loadBuildCatalog(env);
@@ -238,62 +230,6 @@ async function upgradePreview(env, request) {
     message: "星尘、阶段和仓库都会原样保留；放不下的家具会退回仓库，地形改动与新世界冲突的格会被放弃（见清单）。"
   });
 }
-async function upgradeApply(env, request) {
-  const auth = await currentAuth(request, env);
-  if (!auth) return fail("请先登录", 401, "AUTH");
-  const member = await membership(env, auth.user.id);
-  if (!member) return fail("匹配之后才能升级世界", 403, "NOT_MEMBER");
-  const text = await request.text();
-  if (text.length > 2000) return fail("内容太长", 400, "LARGE");
-  let op;
-  try { op = JSON.parse(text); } catch { return fail("无法读取", 400, "BAD_JSON"); }
-  if (!op || op.coupleId || op.dust != null || op.balance != null || op.qty != null) {
-    return fail("不能由客户端指定关系、数量或余额。", 400, "UNTRUSTED");
-  }
-  const home = homeMapOf(member);
-const { book, doc } = await upgradeContext(env, member);
-  if (!doc) return fail("家园布局暂时没有准备好", 500, "SERVER");
-  if (!Number.isInteger(op.revision) || op.revision !== doc.revision) {
-    return fail("布局刚刚被改过，请再看一次。", 409, "CONFLICT");
-  }
-  if (op.op === "rollback") {
-    const archive = await archiveOf(env, member.couple_id);
-    if (!archive || home !== WORLD_TARGET) return fail("没有可以回退的存档。", 400, "NO_ARCHIVE");
-    const wrote = await env.DB.prepare(
-      `UPDATE couple_builds SET placed_json = ?1, stock_json = ?2, terrain_json = ?3, revision = ?4, updated_at = ?5
-       WHERE couple_id = ?6 AND revision = ?7`
-    ).bind(archive.placed_json, archive.stock_json, archive.terrain_json, doc.revision + 1, Date.now(), member.couple_id, doc.revision).run();
-    if (!(wrote && wrote.meta && wrote.meta.changes === 1)) return fail("布局刚刚被改过，请再看一次。", 409, "CONFLICT");
-    await env.DB.prepare("UPDATE couple_spaces SET home_map = ?1 WHERE id = ?2").bind(archive.from_map, member.couple_id).run();
-    await env.DB.prepare("DELETE FROM couple_world_archive WHERE couple_id = ?1").bind(member.couple_id).run();
-    await notifyBuild(env, member.couple_id, doc.revision + 1);
-    return json({ ok: true, home: archive.from_map, revision: doc.revision + 1, message: "已经回到原来的庭院，家具、地形和仓库都按升级前恢复。" });
-  }
-  if (op.op !== "apply") return fail("没有这个操作。", 400, "UNKNOWN");
-  if (home === WORLD_TARGET) return fail("已经在新世界里了。", 400, "ALREADY");
-  // plan 由纯函数裁决：不通过则不写任何数据。
-  const plan = migrateWorldDoc(doc, home, WORLD_TARGET, book);
-  if (!plan.ok) return fail(plan.message, 400, "MIGRATION_BLOCKED");
-  const current = await env.DB.prepare(
-    "SELECT placed_json, stock_json, terrain_json FROM couple_builds WHERE couple_id = ?1"
-  ).bind(member.couple_id).first();
-  if (!current) return fail("家园布局暂时没有准备好", 500, "SERVER");
-  await env.DB.prepare(
-    `INSERT OR REPLACE INTO couple_world_archive (couple_id, from_map, placed_json, stock_json, terrain_json, created_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
-  ).bind(member.couple_id, home, current.placed_json, current.stock_json, current.terrain_json, Date.now()).run();
-  const wrote = await env.DB.prepare(
-    `UPDATE couple_builds SET placed_json = ?1, stock_json = ?2, terrain_json = ?3, revision = ?4, updated_at = ?5
-     WHERE couple_id = ?6 AND revision = ?7`
-  ).bind(JSON.stringify(plan.placed), JSON.stringify(plan.stock), JSON.stringify(plan.terrain), doc.revision + 1, Date.now(), member.couple_id, doc.revision).run();
-  if (!(wrote && wrote.meta && wrote.meta.changes === 1)) {
-    await env.DB.prepare("DELETE FROM couple_world_archive WHERE couple_id = ?1").bind(member.couple_id).run();
-    return fail("布局刚刚被改过，请再看一次。", 409, "CONFLICT");
-  }
-  await env.DB.prepare("UPDATE couple_spaces SET home_map = ?1 WHERE id = ?2").bind(WORLD_TARGET, member.couple_id).run();
-  await notifyBuild(env, member.couple_id, doc.revision + 1);
-  return json({ ok: true, home: WORLD_TARGET, revision: doc.revision + 1, report: plan.report, message: "新世界已经准备好，刷新页面就能进去。" });
-}
 export async function handleWorld(request, env, path) {
   if (request.method === "GET" && path === "/api/world/map") {
     try {
@@ -306,7 +242,7 @@ export async function handleWorld(request, env, path) {
   if (path === "/api/world/upgrade") {
     try {
       if (request.method === "GET") return await upgradePreview(env, request);
-      if (request.method === "POST") return await upgradeApply(env, request);
+      if (request.method === "POST") return fail("旧世界已经冻结，存档只读保留，不能再迁移。", 410, "WORLD_FROZEN");
       return fail("不支持的请求", 405, "METHOD");
     } catch (error) {
       console.error("world-upgrade", String(error && error.message || error).replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[email]"));

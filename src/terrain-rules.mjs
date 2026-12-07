@@ -1,9 +1,12 @@
-// ORBIT 第 17.4 阶段：多层立体地形规则（纯函数，无 DOM）。
-// 服务端（world.js 规范化/校验地图地形）与客户端（map-engine.mjs 内联同版函数）
-// 共用同一份规则。地形是新增数据层：缺省即"全平地 z=0"，与 17.4 之前等价，
-// 已有地图不写 terrain_json 时行为不变。
+// ORBIT 旧世界地形领域规则（纯函数，无 DOM、无渲染依赖）。
+// 【3.0 第 20.0 阶段重新定位】本文件是 2.5D 时代地形存档格式
+// （world_maps.terrain_json / couple_builds.terrain_json）的规范化与通行裁决：
+// 服务端 world.js / build.js / build-rules.mjs 用它校验与读取旧存档。
+// 旧世界已冻结，本文件只服务于旧存档的只读校验与归档核查，不再扩展；
+// 3D 体素地形在 engine3d/terrain 另行建立，不复用此格坐标格式。
+// 原属表现层的屏幕命中测试（screenToWorldH / pointInDiamond）已随旧渲染移除。
 //
-// 地形单元字段语义（定死，可扩展）：
+// 地形单元字段语义（存档格式定义，不再扩展）：
 //   t:    grass | water | road | soil | sand   地形类型
 //   z:    高度层整数 0..3
 //   top:  顶部材质 id（grass | stone | soil | sand | water）
@@ -13,7 +16,6 @@
 //   deckPeak: deck 格桥面拱高（层），缺省 0.85
 // 地图级存储：world_maps.terrain_json = { version:1, default:{...}, cells:{"x,y":{...}} }
 // cells 为稀疏存储，只写非默认格；单元格字段可只写与 default 不同的部分。
-import { project, unproject, LEVEL_H } from "./render-iso.mjs";
 
 export const TERRAIN_TYPES = ["grass", "water", "road", "soil", "sand"];
 export const TERRAIN_LINKS = ["none", "stairs", "ramp", "deck"];
@@ -220,57 +222,4 @@ export function findTerrainPath(terrain, blockedObjects, start, goal) {
     }
   }
   return { ok: false, reason: "unreachable" };
-}
-
-function pointInDiamond(wx, wy, x, y, z) {
-  const t = project(x, y, z);
-  const r = project(x + 1, y, z);
-  const b = project(x + 1, y + 1, z);
-  const l = project(x, y + 1, z);
-  const pts = [t, r, b, l];
-  let sign = 0;
-  for (let i = 0; i < 4; i += 1) {
-    const p = pts[i];
-    const q = pts[(i + 1) % 4];
-    const cross = (q.sx - p.sx) * (wy - p.sy) - (q.sy - p.sy) * (wx - p.sx);
-    if (Math.abs(cross) < 1e-9) continue;
-    const s = cross > 0 ? 1 : -1;
-    if (sign === 0) sign = s;
-    else if (s !== sign) return false;
-  }
-  return true;
-}
-
-// 高度感知命中：屏幕坐标 -> 世界坐标。逐格按其高度层投影菱形做包含判定，
-// 命中多格时取 z 最高者（高地优先），同高取更靠南（x+y 大）者。
-// sx/sy 为画布内像素坐标，cam 与 applyCam/screenToWorld 同规格。
-// 返回 { x, y, z }（x/y 为该高度层平面上的连续世界坐标，已夹进命中格）。
-export function screenToWorldH(sx, sy, cam, terrain) {
-  const zoom = Number(cam && cam.zoom) > 0 ? Number(cam.zoom) : 1;
-  const wx = (sx - (Number(cam && cam.cx) || 0)) / zoom + (Number(cam && cam.x) || 0);
-  const wy = (sy - (Number(cam && cam.cy) || 0)) / zoom + (Number(cam && cam.y) || 0);
-  if (!terrain || !terrain.hasFeatures) {
-    const flat = unproject(wx, wy);
-    return { x: flat.x, y: flat.y, z: 0 };
-  }
-  let best = null;
-  for (let y = 0; y < terrain.rows; y += 1) {
-    for (let x = 0; x < terrain.cols; x += 1) {
-      const cell = terrain.cellAt(x, y);
-      const z = cell.link === "deck" ? terrain.deckHeightAt(x + 0.5, y + 0.5) : cell.z;
-      if (!pointInDiamond(wx, wy, x, y, z)) continue;
-      const score = z * 1000 + (x + y);
-      if (!best || score > best.score) best = { x, y, z, score };
-    }
-  }
-  if (!best) {
-    const flat = unproject(wx, wy);
-    return { x: flat.x, y: flat.y, z: 0 };
-  }
-  const local = unproject(wx, wy + best.z * LEVEL_H);
-  return {
-    x: Math.min(best.x + 0.999, Math.max(best.x, local.x)),
-    y: Math.min(best.y + 0.999, Math.max(best.y, local.y)),
-    z: best.z
-  };
 }
