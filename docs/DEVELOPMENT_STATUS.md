@@ -170,3 +170,16 @@ Edge 无头浏览器，390×844，两个真实登录：ALL LIFE UI PASSED。底�
 - 生菜约 45 分钟，月花约 3 小时，青梅约 12 小时。这些时长在作物目录里，不在页面里。
 - 本轮没有用真实丢包或真机内存做实验室测量，也没有用管理员口令登录后台。未登录时管理接口返回 401，页面外壳可以打开。
 - 本地测试账号已清掉，剩余 0。目录数量与上一阶段相同。共同种树仍是需要双方确认的动作。
+
+## 第十七点二阶段（2.5D 渲染正式集成，本地完成，未发布）
+
+记录时间：2026-12-07。只改渲染层，业务规则、数据库、路由均未动；未部署生产。
+
+- 资产：从 stage17/iso-standalone.html 提取全部 22 张内嵌 WebP 为 `src/assets/*.webp` 独立资源，另从美术批次补转仓库、桌椅、邮箱 3 张，共 25 张；`src/assets/manifest.json` 记录每件的占地、锚点（bottom-center）、图层、朝向（south，单朝向）、碰撞建议与动画状态。提取脚本 `stage17/extract_assets.py`。
+- 服务：wrangler.toml 的 Data 规则只增加 `**/assets/*.webp` 一条 glob，路由未扩大；`src/index.js` 按 petAtlas 写法 import 并在既有 `/world/assets/<file>` 下发，未知文件名 404（本地实测 200/image/webp/404 均正确）。
+- 引擎：`src/render-iso.mjs` 的投影函数内联进 `src/map-engine.mjs`（注明来源、需同步），新增导出 project/unproject/depthKey/anchorFor/applyCam/screenToWorld/resolveViewMode/isoAssetFor/isoIsDeck/ISO_ASSET_MAP；既有导出签名全部保留。createMap 新增 viewMode（URL `view` > localStorage `orbit-world-view` > 默认 iso），对外 API 增加 `viewMode()`/`setViewMode()`，world.html 探索面板新增 `viewToggle` 按钮（原有测试锚点原文与 id 未动）。
+- iso 模式：地面逐格菱形三草纹轮换不描边；物体按 shape/kind 映射表用图（住宅、工坊、花坛、庭院灯、长椅、围栏、桌椅、猫窝、杂物棚、邮箱、三类树、石板路逐格贴图、池塘逐格水面），无映射回退原 painter（床、沙发、书架、室内墙面等不消失）；角色 slot-a/对方分别用男孩/女孩 idle/walk 正面帧按 mover 姿势切换，宠物猫用坐姿帧；深度按 depthKey 排序，脚底锚点 + 小物体 AO 垫影；点击/触摸经相机逆变换 + unproject 回世界坐标再走原 hitTest/寻路；拖拽平移、滚轮与双指缩放、相机跟随均已按投影公式分支实现；调试网格仅建造模式或 `?grid=1` 显示。桥面 deck 能力已就绪（isoIsDeck + 按桥面线反推脚底高度），但 yard-1 模板暂无桥数据，未硬加。
+- paintObject 与 person 帧的图片地址放行同源相对路径（`/` 开头），https 行为不变。
+- 验证：规则测试 9/9（map-engine、build-rules、farm-rules、pet-rules、coop-rules、life-rules、interact、ambience、stage17-iso）与新增 `test/stage17-integration.mjs`（37 项）全部通过；接口流程 6/6（couple/world/build/pet/coop/life）全部通过。farm-flow、accept-probe 与 UI 测试写死用户本机 Windows 路径，本机仍不可跑（已知，非代码问题）。
+- 真实运行截图（本地 wrangler dev、游客视角、无页面错误）：`stage17/integration-world.png`（iso 默认视图）；`stage17/integration-world-flat.png`（`?view=flat` 回退视图）。浏览器实测 iso 点击寻路：角色由 (3,5) 走到 (11.25,5)，逆变换与寻路一致。
+- 已知遗留：角色只有正面帧，移动不翻转、无四方向；猫只有坐姿帧（睡觉等姿势仍用坐姿图）；桥能力就绪但 yard-1 无桥；室内 house-1 的床/沙发/书架在 iso 下仍走原 painter 回退；名称标签沿用原 drawName 位置，个别与建筑图重叠。

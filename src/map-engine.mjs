@@ -1612,7 +1612,7 @@ export function createMap(canvas, map, objects, hooks) {
     const b = isoBounds();
     const bw = b.maxX - b.minX;
     const bh = b.maxY - b.minY;
-    const head = LEVEL_H * 5;
+    const head = LEVEL_H * 8;
     const zoom = Math.min((rect.width || 1) / (bw + 48), (rect.height || 1) / (bh + head + 48));
     isoCam.zoom = Math.max(0.3, Math.min(2.2, zoom || 1));
     isoCam.x = (b.minX + b.maxX) / 2;
@@ -2072,10 +2072,10 @@ export function createMap(canvas, map, objects, hooks) {
     } else if (shape === "stone" || object.layer === "water" || shape === "pond") {
       isoGroundTexture(object, toScreen);
     } else if (box.img) {
-      if (object.layer !== "character") {
-        ctx.fillStyle = "rgba(20,40,16,0.16)";
+      if (object.layer !== "character" && box.info && box.info.iw <= 2.2) {
+        ctx.fillStyle = "rgba(20,40,16,0.13)";
         ctx.beginPath();
-        ctx.ellipse(box.bottom.sx, box.bottom.sy, box.w * 0.32, box.w * 0.16, 0, 0, Math.PI * 2);
+        ctx.ellipse(box.bottom.sx, box.bottom.sy, box.w * 0.26, box.w * 0.11, 0, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.drawImage(box.img, box.x, box.y + bob, box.w, box.h);
