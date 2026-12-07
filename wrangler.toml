@@ -146,5 +146,5 @@ fallthrough = false
 
 [[rules]]
 type = "Data"
-globs = ["**/pet-atlas.png"]
+globs = ["**/pet-atlas.png", "**/assets/*.webp"]
 fallthrough = false

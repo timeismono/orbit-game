@@ -15,6 +15,60 @@ import { handlePet } from "./pet.js";
 import { handleCoop } from "./coop.js";
 import { handleLife } from "./life.js";
 import petAtlas from "./pet-atlas.png";
+import asset_building_house_garden_01 from "./assets/building_house_garden_01.webp";
+import asset_building_house_starter_01 from "./assets/building_house_starter_01.webp";
+import asset_building_postoffice_01 from "./assets/building_postoffice_01.webp";
+import asset_building_warehouse_01 from "./assets/building_warehouse_01.webp";
+import asset_building_workshop_01 from "./assets/building_workshop_01.webp";
+import asset_char_boy_idle_front from "./assets/char_boy_idle_front.webp";
+import asset_char_boy_walk_front from "./assets/char_boy_walk_front.webp";
+import asset_char_cat_sit_front from "./assets/char_cat_sit_front.webp";
+import asset_char_girl_idle_front from "./assets/char_girl_idle_front.webp";
+import asset_char_girl_walk_front from "./assets/char_girl_walk_front.webp";
+import asset_plant_flowerbed_01 from "./assets/plant_flowerbed_01.webp";
+import asset_plant_tree_fruit_round_01 from "./assets/plant_tree_fruit_round_01.webp";
+import asset_plant_tree_pine_01 from "./assets/plant_tree_pine_01.webp";
+import asset_plant_tree_willow_01 from "./assets/plant_tree_willow_01.webp";
+import asset_prop_bench_01 from "./assets/prop_bench_01.webp";
+import asset_prop_bridge_wood_01 from "./assets/prop_bridge_wood_01.webp";
+import asset_prop_catbed_01 from "./assets/prop_catbed_01.webp";
+import asset_prop_fence_wood_01 from "./assets/prop_fence_wood_01.webp";
+import asset_prop_lamp_garden_01 from "./assets/prop_lamp_garden_01.webp";
+import asset_prop_mailbox_01 from "./assets/prop_mailbox_01.webp";
+import asset_prop_table_chair_01 from "./assets/prop_table_chair_01.webp";
+import asset_terrain_grass_flat_01 from "./assets/terrain_grass_flat_01.webp";
+import asset_terrain_grass_flower_01 from "./assets/terrain_grass_flower_01.webp";
+import asset_terrain_grass_plain_01 from "./assets/terrain_grass_plain_01.webp";
+import asset_terrain_path_stone_01 from "./assets/terrain_path_stone_01.webp";
+
+const WORLD_ASSETS = {
+  "building_house_garden_01.webp": asset_building_house_garden_01,
+  "building_house_starter_01.webp": asset_building_house_starter_01,
+  "building_postoffice_01.webp": asset_building_postoffice_01,
+  "building_warehouse_01.webp": asset_building_warehouse_01,
+  "building_workshop_01.webp": asset_building_workshop_01,
+  "char_boy_idle_front.webp": asset_char_boy_idle_front,
+  "char_boy_walk_front.webp": asset_char_boy_walk_front,
+  "char_cat_sit_front.webp": asset_char_cat_sit_front,
+  "char_girl_idle_front.webp": asset_char_girl_idle_front,
+  "char_girl_walk_front.webp": asset_char_girl_walk_front,
+  "plant_flowerbed_01.webp": asset_plant_flowerbed_01,
+  "plant_tree_fruit_round_01.webp": asset_plant_tree_fruit_round_01,
+  "plant_tree_pine_01.webp": asset_plant_tree_pine_01,
+  "plant_tree_willow_01.webp": asset_plant_tree_willow_01,
+  "prop_bench_01.webp": asset_prop_bench_01,
+  "prop_bridge_wood_01.webp": asset_prop_bridge_wood_01,
+  "prop_catbed_01.webp": asset_prop_catbed_01,
+  "prop_fence_wood_01.webp": asset_prop_fence_wood_01,
+  "prop_lamp_garden_01.webp": asset_prop_lamp_garden_01,
+  "prop_mailbox_01.webp": asset_prop_mailbox_01,
+  "prop_table_chair_01.webp": asset_prop_table_chair_01,
+  "terrain_grass_flat_01.webp": asset_terrain_grass_flat_01,
+  "terrain_grass_flower_01.webp": asset_terrain_grass_flower_01,
+  "terrain_grass_plain_01.webp": asset_terrain_grass_plain_01,
+  "terrain_path_stone_01.webp": asset_terrain_path_stone_01
+};
+
 import { handleLive } from "./room.js";
 import { localLogin, localLogout, localMe, localRegister } from "./local-auth.js";
 import { handleProfile } from "./profile.js";
@@ -228,6 +282,13 @@ export default {
     if ((request.method === "GET" || head) && path === "/world/pet-atlas.png") {
       return new Response(head ? null : petAtlas, {
         headers: { "Content-Type": "image/png", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
+      });
+    }
+    if ((request.method === "GET" || head) && path.startsWith("/world/assets/")) {
+      const assetData = WORLD_ASSETS[path.slice("/world/assets/".length)];
+      if (!assetData) return fail("资源不存在", 404, "NOT_FOUND");
+      return new Response(head ? null : assetData, {
+        headers: { "Content-Type": "image/webp", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
       });
     }
     if ((request.method === "GET" || head) && path === "/world/engine.js") {
