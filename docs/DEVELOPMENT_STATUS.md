@@ -183,3 +183,16 @@ Edge 无头浏览器，390×844，两个真实登录：ALL LIFE UI PASSED。底�
 - 验证：规则测试 9/9（map-engine、build-rules、farm-rules、pet-rules、coop-rules、life-rules、interact、ambience、stage17-iso）与新增 `test/stage17-integration.mjs`（37 项）全部通过；接口流程 6/6（couple/world/build/pet/coop/life）全部通过。farm-flow、accept-probe 与 UI 测试写死用户本机 Windows 路径，本机仍不可跑（已知，非代码问题）。
 - 真实运行截图（本地 wrangler dev、游客视角、无页面错误）：`stage17/integration-world.png`（iso 默认视图）；`stage17/integration-world-flat.png`（`?view=flat` 回退视图）。浏览器实测 iso 点击寻路：角色由 (3,5) 走到 (11.25,5)，逆变换与寻路一致。
 - 已知遗留：角色只有正面帧，移动不翻转、无四方向；猫只有坐姿帧（睡觉等姿势仍用坐姿图）；桥能力就绪但 yard-1 无桥；室内 house-1 的床/沙发/书架在 iso 下仍走原 painter 回退；名称标签沿用原 drawName 位置，个别与建筑图重叠。
+
+## 第十七点三阶段（美术体系全面升级，本地完成，未发布）
+
+记录时间：2026-12-07。只改渲染层与资产，业务规则、数据库、SQL、路由均未动；未部署生产。
+
+- 资产（src/assets 由 25 张扩至 109 张，manifest.json 更新为 version 2 / stage 17.3，条目与文件一一对应）：男孩、女孩各新增 31 张——walk 四方向（front/back/left/right）各 4 帧循环、run_front 4 帧、idle back/left/right、动作单帧 sit/wave/hug/hold/watering/fishing/build/jump；小猫新增 walk 4 帧与 sleep/eat/play/pet 单帧（eat 复用 drink 帧、play 复用 pounce 帧）。地形拆分件 8 张：terrain_top_grass_a/b/c（纯顶部纹理）、terrain_edge_grass、terrain_face_soil、terrain_corner_out/in、terrain_edge_water。家具变体 3 张：prop_bench_side_01、prop_fence_wood_y_01、prop_chair_wood_01。建筑补项 3 张：building_greenhouse_01、building_pavilion_01、building_cathouse_01（batch1 已有精细版，验证质量后直接入资产，未重做；其余 5 栋现有建筑同为精细微缩风，按「已达标不重做」保留）。index.js 的资产 import 与 WORLD_ASSETS 表按文件重生成（109 项），下发路径不变。
+- 引擎（src/map-engine.mjs）：新增导出 isoFrameFor（角色/宠物多帧选帧）与 ISO_ROT_VARIANTS。人物按 mover 的 facing 与 pose 状态选帧：walk 四方向 4 帧约 8fps 循环、run 正面用 run 帧组且其余方向 walk 加速约 12fps、sit/wave/hug/hand(hold)/photo 等动作单帧、idle 用方向静止帧并在绘制层做绕脚底的轻微纵向呼吸伸缩；右向帧为左向镜像素材文件，绘制不翻转。猫按 pet pose 映射：sleep/eat/play/pet 单帧、walk 4 帧循环、wash/hold 等回退坐姿帧。isoAssetFor 保持 17.2 语义（集成测试断言不变），isoObjectBox 对 character 层优先走 isoFrameFor。
+- 地面：逐格 6 变体轮换（旧 3 种块图低透明叠纹 + 新 3 种纯顶部纹理），顶部纹理按格子基向量仿射贴进菱形（方向与格子一致）并按格哈希镜像；与水相邻的草格按朝向叠加 terrain_edge_water 过渡纹理。地图外围裙边：草格朝向非草格的前缘（南西/南东两边）挂 terrain_face_soil 立面（仿射贴图 + 暗色收尾），整块地有土层厚度；转角用同一立面纹理收尾（近似，corner 件已入资产但引擎暂未单独贴角件）；草格邻水时裙边即土岸。
+- 家具朝向：建造放置物 rot 为 90/270 时，bench 用 prop_bench_side_01、fence 用 prop_fence_wood_y_01，缺变体的物品（lamp/mailbox/table 等）保持原图。
+- 光影：建筑绘制前在脚底右下加一层按占地放大的柔和接触阴影（日光自左上）；小物体与角色/猫的 AO 垫影沿用 17.2；夜间庭院灯/住宅暖光沿用 17.2 的包围盒光晕，未重写 LOOK 体系（截图时段为白天，夜间光晕未在图内验证，代码路径未改动）。
+- 验证：规则测试 9/9（map-engine、build-rules、farm-rules、pet-rules、coop-rules、life-rules、interact、ambience、stage17-iso）+ stage17-integration（37 项）+ 新增 test/stage17-anim.mjs（42 项：四方向选帧/帧循环/run 映射/动作单帧/猫 pose 映射/旋转变体/新建筑映射）全部通过；接口流程 6/6（couple/world/build/pet/coop/life）全部通过（首轮因本地注册限流 429，按 HANDOFF 做法清本地 auth_attempts 后全过）。新资产下发实测 /world/assets/char_boy_walk_front_0.webp 返回 200。farm-flow、accept-probe 与 UI 测试写死用户本机 Windows 路径，仍不可跑（已知，非代码问题）。
+- 真实运行截图（本地 wrangler dev、Playwright Chromium、游客视角、无页面错误）：stage17/stage17.3-world.png（iso 全景：新地面纹理、外围土层裙边、建筑接触阴影均入画）；stage17/stage17.3-walk.png（点击地面后角色行进中：状态栏「正在走过去」、目标圈与角色位移可见）。
+- 已知遗留与偏差：男孩 walk_left 原始条第 3/4 帧生成时方向翻转，已与 walk_right 对应镜像帧互换文件名修正（方向语义正确，步态相位为近似对齐）；女孩 walk_front 两帧偏四分之三侧脸、hug 帧手臂后方有小块白色残留、build 的锤子偏斧形；猫 walk 帧 0 与帧 2 姿势接近、头部比例偏大；idle_left/right 为四分之三视角（pilot 原图如此）。watering/fishing/build 帧已入资产与选帧映射，但当前业务 pose 状态尚无这三个状态名，属预置能力。温室/亭子/猫屋已入资产与引擎映射表（shape greenhouse/pavilion/cathouse），但建造目录与地图模板暂无对应条目，游戏内尚不可见。terrain_edge_grass 与 corner 两件已入资产，引擎地面暂未单独使用（裙边用 face 纹理实现）。桥、室内矢量回退等 17.2 遗留不变。
