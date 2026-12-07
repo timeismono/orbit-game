@@ -168,14 +168,11 @@ function objectGrid(map, blockers, placed, catalogById, mapId, ignoreId) {
   return grid;
 }
 
-// 连通性验证：从住宅入口（door）出发按 canStep flood fill。
-// full=true 时要求所有可步行格都可达（地形编辑用，防抬出孤岛）；
-// 关键点（入口/出生点/互动点/农田）必须可达；已放置挡路物的站立格
-// （相邻格至少一格可达）与不挡路物的占格本身必须可达。
-export function connectivityIssue(parsed, grid, pack, placed, catalogById, mapId, full) {
-  const door = pack && pack.door;
-  if (!door || !parsed) return "";
-  const visited = new Set([door.x + "," + door.y]);
+// 从住宅入口（door）出发按 canStep flood fill，返回可达格集合。
+export function floodVisited(parsed, grid, door) {
+  const visited = new Set();
+  if (!door || !parsed) return visited;
+  visited.add(door.x + "," + door.y);
   const queue = [{ x: door.x, y: door.y }];
   while (queue.length) {
     const cur = queue.shift();
@@ -191,18 +188,24 @@ export function connectivityIssue(parsed, grid, pack, placed, catalogById, mapId
       queue.push({ x: nx, y: ny });
     }
   }
-  if (full) {
-    for (let y = 0; y < parsed.rows; y += 1) {
-      for (let x = 0; x < parsed.cols; x += 1) {
-        if (grid[y][x]) continue;
-        const cell = parsed.cellAt(x, y);
-        const walkable = cell.link === "deck" || (cell.pass === "walk" && cell.t !== "water");
-        if (walkable && !visited.has(x + "," + y)) return "这样改会有一块地方走不过去。";
-      }
-    }
-  }
+  return visited;
+}
+
+// 连通性验证（对比语义：不得新增断连）。beforeVisited 为操作前同一
+// flood 的可达集（调用方用操作前的有效地图算好传入）；操作前可达的
+// 关键点（住宅入口/农田区/出生点/互动点）、已放置物的站立格（挡路物
+// 的相邻格）与占格（不挡路物），操作后必须仍可达，否则拒绝。
+// 操作前就不可达的区域（如对岸未架桥的空地）不影响编辑本侧地形。
+// beforeVisited 缺省时按「全部都必须可达」的严格语义处理。
+export function connectivityIssue(parsed, grid, pack, placed, catalogById, mapId, full, beforeVisited) {
+  const door = pack && pack.door;
+  if (!door || !parsed) return "";
+  const visited = floodVisited(parsed, grid, door);
+  const wasReachable = (key) => !beforeVisited || beforeVisited.has(key);
+  void full;
   for (const point of (pack && pack.points) || []) {
-    if (!visited.has(point.x + "," + point.y)) return "这样改会把重要的地方隔开。";
+    const key = point.x + "," + point.y;
+    if (wasReachable(key) && !visited.has(key)) return "这样改会把重要的地方隔开。";
   }
   for (const entry of placed || []) {
     if (!entry || entry.mapId !== mapId) continue;
@@ -212,7 +215,7 @@ export function connectivityIssue(parsed, grid, pack, placed, catalogById, mapId
     if (!size) continue;
     const cells = cellsFor(entry.x, entry.y, size.w, size.h);
     if (!item.blocks) {
-      if (cells.some((cell) => !visited.has(cell.x + "," + cell.y))) return "这样改会把已经放下的东西隔开。";
+      if (cells.some((cell) => wasReachable(cell.x + "," + cell.y) && !visited.has(cell.x + "," + cell.y))) return "这样改会把已经放下的东西隔开。";
       continue;
     }
     const around = new Set();
@@ -225,7 +228,8 @@ export function connectivityIssue(parsed, grid, pack, placed, catalogById, mapId
         around.add(nx + "," + ny);
       }
     }
-    if (around.size && ![...around].some((key) => visited.has(key))) return "这样改会把已经放下的东西隔开。";
+    const reachableBefore = [...around].some((key) => wasReachable(key));
+    if (around.size && reachableBefore && ![...around].some((key) => visited.has(key))) return "这样改会把已经放下的东西隔开。";
   }
   return "";
 }
@@ -368,7 +372,13 @@ export function applyBuild(doc, op, ctx) {
         rows: mapSpec.rows,
         terrain: effectiveTerrainData(pack.data, (next.terrain || {})[op.mapId], trial, byId, op.mapId)
       });
-      const trap = connectivityIssue(trialParsed, objectGrid(mapSpec, (ctx.blockers && ctx.blockers[op.mapId]) || [], trial, byId, op.mapId, ""), pack, trial, byId, op.mapId, false);
+      const beforeParsed = parseTerrain({
+        cols: mapSpec.cols,
+        rows: mapSpec.rows,
+        terrain: effectiveTerrainData(pack.data, (next.terrain || {})[op.mapId], next.placed, byId, op.mapId)
+      });
+      const beforeVisited = floodVisited(beforeParsed, objectGrid(mapSpec, (ctx.blockers && ctx.blockers[op.mapId]) || [], next.placed, byId, op.mapId, ""), pack.door);
+      const trap = connectivityIssue(trialParsed, objectGrid(mapSpec, (ctx.blockers && ctx.blockers[op.mapId]) || [], trial, byId, op.mapId, ""), pack, trial, byId, op.mapId, false, beforeVisited);
       if (trap) return fail("TERRAIN_TRAP", trap);
     }
     if (op.op === "place") {
@@ -404,7 +414,13 @@ export function applyBuild(doc, op, ctx) {
           rows: mapSpec.rows,
           terrain: effectiveTerrainData(pack.data, (next.terrain || {})[target.mapId], rest, byId, target.mapId)
         });
-        const trap = connectivityIssue(restParsed, objectGrid(mapSpec, (ctx.blockers && ctx.blockers[target.mapId]) || [], rest, byId, target.mapId, ""), pack, rest, byId, target.mapId, false);
+        const withParsed = parseTerrain({
+          cols: mapSpec.cols,
+          rows: mapSpec.rows,
+          terrain: effectiveTerrainData(pack.data, (next.terrain || {})[target.mapId], next.placed, byId, target.mapId)
+        });
+        const beforeVisited = floodVisited(withParsed, objectGrid(mapSpec, (ctx.blockers && ctx.blockers[target.mapId]) || [], next.placed, byId, target.mapId, ""), pack.door);
+        const trap = connectivityIssue(restParsed, objectGrid(mapSpec, (ctx.blockers && ctx.blockers[target.mapId]) || [], rest, byId, target.mapId, ""), pack, rest, byId, target.mapId, false, beforeVisited);
         if (trap) return fail("TERRAIN_TRAP", "先留着它，对岸还有地方要过去。");
       }
     }
@@ -495,7 +511,8 @@ export function applyBuild(doc, op, ctx) {
       rows: mapSpec.rows,
       terrain: effectiveTerrainData(pack.data, edits, next.placed, byId, op.mapId)
     });
-    const trap = connectivityIssue(afterParsed, objectGrid(mapSpec, (ctx.blockers && ctx.blockers[op.mapId]) || [], next.placed, byId, op.mapId, ""), pack, next.placed, byId, op.mapId, true);
+    const beforeVisited = floodVisited(beforeParsed, objectGrid(mapSpec, (ctx.blockers && ctx.blockers[op.mapId]) || [], next.placed, byId, op.mapId, ""), pack.door);
+    const trap = connectivityIssue(afterParsed, objectGrid(mapSpec, (ctx.blockers && ctx.blockers[op.mapId]) || [], next.placed, byId, op.mapId, ""), pack, next.placed, byId, op.mapId, true, beforeVisited);
     if (trap) return fail("TERRAIN_TRAP", trap);
     next.dust -= TERRAIN_EDIT_COST;
     next.revision += 1;

@@ -19,6 +19,8 @@ import asset_building_cathouse_01 from "./assets/building_cathouse_01.webp";
 import asset_building_greenhouse_01 from "./assets/building_greenhouse_01.webp";
 import asset_building_house_garden_01 from "./assets/building_house_garden_01.webp";
 import asset_building_house_starter_01 from "./assets/building_house_starter_01.webp";
+import asset_building_house_manor_01 from "./assets/building_house_manor_01.webp";
+import asset_building_house_villa_01 from "./assets/building_house_villa_01.webp";
 import asset_building_pavilion_01 from "./assets/building_pavilion_01.webp";
 import asset_building_postoffice_01 from "./assets/building_postoffice_01.webp";
 import asset_building_warehouse_01 from "./assets/building_warehouse_01.webp";
@@ -134,6 +136,8 @@ const WORLD_ASSETS = {
   "building_greenhouse_01.webp": asset_building_greenhouse_01,
   "building_house_garden_01.webp": asset_building_house_garden_01,
   "building_house_starter_01.webp": asset_building_house_starter_01,
+  "building_house_manor_01.webp": asset_building_house_manor_01,
+  "building_house_villa_01.webp": asset_building_house_villa_01,
   "building_pavilion_01.webp": asset_building_pavilion_01,
   "building_postoffice_01.webp": asset_building_postoffice_01,
   "building_warehouse_01.webp": asset_building_warehouse_01,

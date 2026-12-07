@@ -33,6 +33,13 @@ export function placementIssue(spec) {
     const used = new Set(cellsFor(other.x, other.y, otherSize.w, otherSize.h).map((cell) => cell.x + ":" + cell.y));
     if (cells.some((cell) => used.has(cell.x + ":" + cell.y))) return "和已经放下的东西重叠了。";
   }
+  if (spec.terrain && spec.item.kind !== "bridge") {
+    for (const cell of cells) {
+      const t = spec.terrain.cellAt(cell.x, cell.y);
+      if ((t.t === "water" || t.pass === "water") && t.link !== "deck") return "不能放在水里。";
+      if (t.pass === "block" && t.link !== "deck") return "这块地放不了东西。";
+    }
+  }
   return "";
 }
 
@@ -566,6 +573,155 @@ export function screenToWorldH(sx, sy, cam, terrain) {
   };
 }
 
+// 第 17.5 阶段（内联同版）：与 build-rules.mjs 同语义的有效地形合并、
+// 连通性预判与桥/台阶预判。客户端只做预判，服务端最终裁决。
+const TERRAIN_DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+export function effectiveTerrainData(baseTerrain, edits, placed, catalogById, mapId) {
+  const base = normalizeTerrain(baseTerrain);
+  const def = base ? base.default : Object.assign({}, TERRAIN_DEFAULT_CELL);
+  const cells = {};
+  if (base) for (const [key, cell] of Object.entries(base.cells)) cells[key] = Object.assign({}, cell);
+  const applyCell = (key, patch) => {
+    const cell = Object.assign({}, cells[key] || def);
+    if (patch.z != null && Number.isFinite(Number(patch.z))) cell.z = Math.min(3, Math.max(0, Math.round(Number(patch.z))));
+    if (patch.t && TERRAIN_TYPES.includes(patch.t)) {
+      cell.t = patch.t;
+      if (patch.t === "water") cell.pass = "water";
+      else if (cell.pass === "water") cell.pass = "walk";
+    }
+    if (patch.link && TERRAIN_LINKS.includes(patch.link)) cell.link = patch.link;
+    if (patch.pass === "walk" || patch.pass === "block" || patch.pass === "water") cell.pass = patch.pass;
+    cells[key] = cell;
+  };
+  if (edits && typeof edits === "object") {
+    for (const [key, patch] of Object.entries(edits)) {
+      if (!/^-?\d+,-?\d+$/.test(key) || !patch || typeof patch !== "object") continue;
+      applyCell(key, patch);
+    }
+  }
+  for (const entry of placed || []) {
+    if (!entry || entry.mapId !== mapId) continue;
+    const item = catalogById && catalogById.get(entry.itemId);
+    if (!item || (item.kind !== "bridge" && item.kind !== "stairs")) continue;
+    const size = rotatedSize(item, entry.rot);
+    if (!size) continue;
+    for (const cell of cellsFor(entry.x, entry.y, size.w, size.h)) {
+      if (item.kind === "bridge") applyCell(cell.x + "," + cell.y, { link: "deck", pass: "walk" });
+      else applyCell(cell.x + "," + cell.y, { link: "stairs" });
+    }
+  }
+  return { version: 1, default: def, cells };
+}
+export function objectGridFor(map, blockers, placed, catalogById, mapId, ignoreId) {
+  const grid = Array.from({ length: map.rows }, () => Array(map.cols).fill(false));
+  const mark = (x, y, w, h) => {
+    for (let dy = 0; dy < h; dy += 1) {
+      for (let dx = 0; dx < w; dx += 1) {
+        const gx = x + dx;
+        const gy = y + dy;
+        if (gx >= 0 && gy >= 0 && gx < map.cols && gy < map.rows) grid[gy][gx] = true;
+      }
+    }
+  };
+  for (const block of blockers || []) mark(block.x, block.y, block.w, block.h);
+  for (const entry of placed || []) {
+    if (!entry || entry.id === ignoreId || entry.mapId !== mapId) continue;
+    const item = catalogById && catalogById.get(entry.itemId);
+    if (!item || !item.blocks) continue;
+    const size = rotatedSize(item, entry.rot);
+    if (size) mark(entry.x, entry.y, size.w, size.h);
+  }
+  return grid;
+}
+export function floodVisited(parsed, grid, door) {
+  const visited = new Set();
+  if (!door || !parsed) return visited;
+  visited.add(door.x + "," + door.y);
+  const queue = [{ x: door.x, y: door.y }];
+  while (queue.length) {
+    const cur = queue.shift();
+    for (const [dx, dy] of TERRAIN_DIRS) {
+      const nx = cur.x + dx;
+      const ny = cur.y + dy;
+      const key = nx + "," + ny;
+      if (visited.has(key)) continue;
+      if (nx < 0 || ny < 0 || nx >= parsed.cols || ny >= parsed.rows) continue;
+      if (grid[ny][nx]) continue;
+      if (!canStep(parsed, cur, { x: nx, y: ny })) continue;
+      visited.add(key);
+      queue.push({ x: nx, y: ny });
+    }
+  }
+  return visited;
+}
+export function connectivityIssue(parsed, grid, pack, placed, catalogById, mapId, full, beforeVisited) {
+  const door = pack && pack.door;
+  if (!door || !parsed) return "";
+  const visited = floodVisited(parsed, grid, door);
+  const wasReachable = (key) => !beforeVisited || beforeVisited.has(key);
+  void full;
+  for (const point of (pack && pack.points) || []) {
+    const key = point.x + "," + point.y;
+    if (wasReachable(key) && !visited.has(key)) return "这样改会把重要的地方隔开。";
+  }
+  for (const entry of placed || []) {
+    if (!entry || entry.mapId !== mapId) continue;
+    const item = catalogById && catalogById.get(entry.itemId);
+    if (!item) continue;
+    const size = rotatedSize(item, entry.rot);
+    if (!size) continue;
+    const cells = cellsFor(entry.x, entry.y, size.w, size.h);
+    if (!item.blocks) {
+      if (cells.some((cell) => wasReachable(cell.x + "," + cell.y) && !visited.has(cell.x + "," + cell.y))) return "这样改会把已经放下的东西隔开。";
+      continue;
+    }
+    const around = new Set();
+    for (const cell of cells) {
+      for (const [dx, dy] of TERRAIN_DIRS) {
+        const nx = cell.x + dx;
+        const ny = cell.y + dy;
+        if (nx < 0 || ny < 0 || nx >= parsed.cols || ny >= parsed.rows) continue;
+        if (cells.some((other) => other.x === nx && other.y === ny)) continue;
+        around.add(nx + "," + ny);
+      }
+    }
+    const reachableBefore = [...around].some((key) => wasReachable(key));
+    if (around.size && reachableBefore && ![...around].some((key) => visited.has(key))) return "这样改会把已经放下的东西隔开。";
+  }
+  return "";
+}
+export function bridgeIssue(parsed, item, x, y, rot) {
+  const size = rotatedSize(item, rot);
+  if (!size) return "这个方向不能转。";
+  const cells = cellsFor(x, y, size.w, size.h);
+  for (const cell of cells) {
+    const t = parsed.cellAt(cell.x, cell.y);
+    if (!((t.t === "water" || t.pass === "water") || t.link === "deck")) return "桥只能架在水面上。";
+  }
+  const baseZ = parsed.cellAt(cells[0].x, cells[0].y).z;
+  const ends = size.w >= size.h
+    ? [{ x: x - 1, y }, { x: x + size.w, y }]
+    : [{ x, y: y - 1 }, { x, y: y + size.h }];
+  for (const end of ends) {
+    if (!parsed.inBounds(end.x, end.y)) return "桥的一头没有落到岸上。";
+    const t = parsed.cellAt(end.x, end.y);
+    if (t.t === "water" || t.pass === "water" || t.pass === "block") return "桥的一头没有落到岸上。";
+    if (Math.abs(t.z - baseZ) > 1) return "桥的两头和岸的高差太大了。";
+  }
+  return "";
+}
+export function stairsIssue(parsed, x, y) {
+  const cell = parsed.cellAt(x, y);
+  if (cell.t === "water" || cell.pass === "water") return "台阶不能放在水里。";
+  for (const [dx, dy] of TERRAIN_DIRS) {
+    const nx = x + dx;
+    const ny = y + dy;
+    if (!parsed.inBounds(nx, ny)) continue;
+    if (Math.abs(parsed.cellAt(nx, ny).z - cell.z) === 1) return "";
+  }
+  return "台阶要放在有一格落差的边上。";
+}
+
 // 渲染模式解析：URL 参数 view > localStorage > 默认 iso。
 export function resolveViewMode(search, stored) {
   let fromUrl = "";
@@ -578,6 +734,9 @@ export function resolveViewMode(search, stored) {
 export function isoAssetHref(id) {
   return "/world/assets/" + id + ".webp";
 }
+
+// 第 17.5 阶段：住宅外观随情侣建造阶段（doc.stage）选图，游客/无 doc 时 0。
+export const HOUSE_STAGE_IDS = ["building_house_starter_01", "building_house_garden_01", "building_house_villa_01", "building_house_manor_01"];
 
 // shape/kind -> 资产映射（与 src/assets/manifest.json 对应）。
 // iwPerCell = 图片宽占格数（按物体占格宽 1 格计），实际 iw = iwPerCell × 物体 w。
@@ -1697,6 +1856,8 @@ export function createMap(canvas, map, objects, hooks) {
   let layout = { id: map.id, name: map.name, cols: map.cols, rows: map.rows };
   // 第 17.4 阶段：当前地图的地形（缺省全平地，与旧行为等价）。
   let terrain = parseTerrain(map);
+  // 第 17.5 阶段：地图基础地形原文（规范化数据），情侣编辑层叠加其上。
+  let baseTerrainRaw = map.terrain || null;
   let grid = buildGrid(layout.cols, layout.rows, objects);
   const visit = createVisit(objects);
   let relation = { state: "guest", home: null, activity: null };
@@ -1734,7 +1895,8 @@ export function createMap(canvas, map, objects, hooks) {
       wallId: doc ? doc.wallId : "",
       stock: doc ? Object.assign({}, doc.stock) : {},
       placed: doc ? doc.placed.map((item) => Object.assign({}, item)) : [],
-      catalog: build.catalog.map((item) => ({ id: item.id, name: item.name, kind: item.kind, cost: item.cost, unlockStage: item.unlockStage, maps: item.maps.slice(), w: item.w, h: item.h })),
+      terrain: doc ? JSON.parse(JSON.stringify(doc.terrain || {})) : {},
+      catalog: build.catalog.map((item) => ({ id: item.id, name: item.name, kind: item.kind, cost: item.cost, unlockStage: item.unlockStage, maps: item.maps.slice(), w: item.w, h: item.h, shape: (item.art && item.art.shape) || "" })),
       surfaces: build.surfaces.map((item) => ({ id: item.id, kind: item.kind, name: item.name, cost: item.cost })),
       stages: build.stages.map((item) => ({ id: item.id, name: item.name, summary: item.summary, cost: item.cost, status: item.status, placeLimit: item.placeLimit })),
       draft: build.draft ? Object.assign({}, build.draft) : null,
@@ -1749,9 +1911,60 @@ export function createMap(canvas, map, objects, hooks) {
       .filter((item) => (item.blocks || item.layer === "collision") && !item.placedId && item.id !== "build-draft" && !String(item.id).startsWith("surface:"))
       .map((item) => ({ x: item.x, y: item.y, w: item.w, h: item.h }));
   }
+  // 第 17.5 阶段：从当前场景物体推导连通性关键点（与服务端 catalog 同口径：
+  // 住宅入口 = house 互动的 spot，出生点 = 角色位，另加全部互动点与农田格）。
+  function couplePack() {
+    const pack = { door: null, guards: [], points: [] };
+    const seen = new Set();
+    const add = (point, guard) => {
+      const key = point.x + "," + point.y;
+      if (!seen.has(key)) {
+        seen.add(key);
+        pack.points.push(point);
+      }
+      if (guard) pack.guards.push(point);
+    };
+    for (const object of state.objects) {
+      if (object.layer === "character" && (object.id === "slot-a" || object.id === "slot-b")) {
+        add({ x: Math.floor(object.x), y: Math.floor(object.y) }, true);
+        continue;
+      }
+      const raw = object.interact;
+      if (!raw || !raw.spot) continue;
+      const point = { x: Number(raw.spot.x), y: Number(raw.spot.y) };
+      if (!Number.isInteger(point.x) || !Number.isInteger(point.y)) continue;
+      add(point, false);
+      if (raw.type === "house") {
+        pack.door = point;
+        pack.guards.push(point);
+      }
+    }
+    for (const plot of (farm.data && farm.data.plots) || []) {
+      if (plot.mapId === layout.id) add({ x: plot.x, y: plot.y }, false);
+    }
+    return pack;
+  }
+  function catalogById() {
+    return new Map(build.catalog.map((entry) => [entry.id, entry]));
+  }
+  // 情侣有效地图（基础地形 + 本情侣编辑 + 桥/台阶叠加层）的解析结果；
+  // ignoreId 用于移动预判时排除被移动物自身的叠加。
+  function coupleTerrainParsed(ignoreId) {
+    const doc = build.doc;
+    const placed = ((doc && doc.placed) || []).filter((entry) => entry.id !== ignoreId);
+    return parseTerrain({
+      cols: layout.cols,
+      rows: layout.rows,
+      terrain: effectiveTerrainData(baseTerrainRaw, (doc && doc.terrain || {})[layout.id], placed, catalogById(), layout.id)
+    });
+  }
+  function refreshCoupleTerrain() {
+    terrain = coupleTerrainParsed("");
+  }
   function issueFor(item, x, y, rot, ignoreId) {
-    const byId = new Map(build.catalog.map((entry) => [entry.id, entry]));
-    return placementIssue({
+    const byId = catalogById();
+    const parsed = coupleTerrainParsed(ignoreId || "");
+    const base = placementIssue({
       item,
       mapId: layout.id,
       x, y, rot,
@@ -1759,8 +1972,58 @@ export function createMap(canvas, map, objects, hooks) {
       blockers: blockerRects(),
       placed: (build.doc && build.doc.placed) || [],
       ignoreId: ignoreId || "",
-      catalogById: byId
+      catalogById: byId,
+      terrain: parsed
     });
+    if (base) return base;
+    if (item.kind === "bridge") return bridgeIssue(parsed, item, x, y, rot);
+    if (item.kind === "stairs") return stairsIssue(parsed, x, y);
+    return "";
+  }
+  // 地形工具预判（与服务端 terrain op 同规则，服务端最终裁决）。
+  const TERRAIN_TOOL_LABEL = { raise: "提升地形", lower: "降低地形", stairs: "设为台阶", ramp: "设为斜坡", clear: "取消连接" };
+  function terrainDraftIssue(draft) {
+    const doc = build.doc;
+    if (!doc) return "建造目录还没有准备好。";
+    const x = draft.x;
+    const y = draft.y;
+    if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= layout.cols || y >= layout.rows) return "已经到可放置范围外面了。";
+    const parsed = coupleTerrainParsed("");
+    const current = parsed.cellAt(x, y);
+    let patch = null;
+    if (draft.terrainTool === "raise") patch = { z: Math.min(2, current.z + 1) };
+    else if (draft.terrainTool === "lower") patch = { z: Math.max(0, current.z - 1) };
+    else if (draft.terrainTool === "stairs") patch = { link: "stairs" };
+    else if (draft.terrainTool === "ramp") patch = { link: "ramp" };
+    else if (draft.terrainTool === "clear") patch = { link: "none" };
+    if (!patch) return "没有这个工具。";
+    const changed = (patch.z != null && patch.z !== current.z) || (patch.link != null && patch.link !== current.link);
+    if (!changed) return "这格已经是这样了。";
+    if (blockerRects().some((block) => coversCell(block, x, y))) return "这格上面有建筑，不能改地形。";
+    const byId = catalogById();
+    for (const entry of doc.placed || []) {
+      if (entry.mapId !== layout.id) continue;
+      const placedItem = byId.get(entry.itemId);
+      const placedSize = placedItem && rotatedSize(placedItem, entry.rot);
+      if (placedSize && cellsFor(entry.x, entry.y, placedSize.w, placedSize.h).some((cell) => cell.x === x && cell.y === y)) return "这格上面有东西，先把它挪开。";
+    }
+    const pack = couplePack();
+    if (patch.z != null && pack.guards.some((point) => point.x === x && point.y === y)) return "入口和出生点不能改高低。";
+    if (doc.dust < 2) return "星尘不够。";
+    const edits = Object.assign({}, (doc.terrain || {})[layout.id] || {});
+    const key = x + "," + y;
+    const nextEdit = Object.assign({}, edits[key] || {});
+    if (patch.z != null) nextEdit.z = patch.z;
+    if (patch.link != null) nextEdit.link = patch.link;
+    edits[key] = nextEdit;
+    const after = parseTerrain({
+      cols: layout.cols,
+      rows: layout.rows,
+      terrain: effectiveTerrainData(baseTerrainRaw, edits, doc.placed || [], byId, layout.id)
+    });
+    const grid = objectGridFor({ cols: layout.cols, rows: layout.rows }, blockerRects(), doc.placed || [], byId, layout.id, "");
+    const beforeVisited = floodVisited(parsed, grid, pack.door);
+    return connectivityIssue(after, grid, pack, doc.placed || [], byId, layout.id, true, beforeVisited);
   }
   function syncPlacements(quiet) {
     const kept = [];
@@ -1833,6 +2096,22 @@ export function createMap(canvas, map, objects, hooks) {
           art: Object.assign({ source: "placeholder", label: "临时" }, item.art || {})
         });
       }
+    }
+    if (build.draft && build.draft.terrainTool) {
+      const issue = terrainDraftIssue(build.draft);
+      build.draft.valid = !issue;
+      build.draft.message = issue || "可以这样改。";
+      state.objects.push({
+        id: "build-draft",
+        layer: "furniture",
+        name: TERRAIN_TOOL_LABEL[build.draft.terrainTool] || "地形",
+        x: build.draft.x, y: build.draft.y, w: 1, h: 1, z: 9,
+        blocks: false,
+        ghost: true,
+        invalid: !!issue,
+        built: false,
+        art: { source: "placeholder", label: "临时", shape: "stone", fill: "#a8c686", ink: "#5c4636" }
+      });
     }
     for (const plot of (farm.data && farm.data.plots) || []) {
       if (plot.mapId !== layout.id) continue;
@@ -2152,6 +2431,11 @@ export function createMap(canvas, map, objects, hooks) {
       if (object.invalid) {
         ctx.globalAlpha = 0.28;
         ctx.fillStyle = "#9a3b32";
+        ctx.fillRect(px, py, pw, ph);
+      }
+      if (object.ghost && !object.invalid) {
+        ctx.globalAlpha = 0.22;
+        ctx.fillStyle = "#3e7d32";
         ctx.fillRect(px, py, pw, ph);
       }
       if (object.built && Number.isInteger(object.rot)) {
@@ -2642,7 +2926,11 @@ export function createMap(canvas, map, objects, hooks) {
     return terrain.heightAt(sx, sy);
   }
   function isoObjectBox(object, toScreen) {
-    const info = (object.layer === "character" ? isoFrameFor(object, performance.now()) : null) || isoAssetFor(object);
+    let info = (object.layer === "character" ? isoFrameFor(object, performance.now()) : null) || isoAssetFor(object);
+    if (info && object.id === "vis-house") {
+      const stageId = HOUSE_STAGE_IDS[build.doc ? build.doc.stage : 0] || HOUSE_STAGE_IDS[0];
+      if (stageId !== info.id) info = { id: stageId, href: isoAssetHref(stageId), iw: info.iw };
+    }
     const img = info && loadIsoImage(info.href);
     if (info && img) {
       const a = anchorFor({ x: object.x, y: object.y, w: object.w, h: object.h, iw: info.iw, z: isoRenderZ(object), aspect: img.naturalHeight / img.naturalWidth });
@@ -2802,6 +3090,12 @@ export function createMap(canvas, map, objects, hooks) {
     if (object.invalid) {
       ctx.globalAlpha = 0.28;
       ctx.fillStyle = "#9a3b32";
+      isoTrace(isoFootprintPts(object, toScreen));
+      ctx.fill();
+    }
+    if (object.ghost && !object.invalid) {
+      ctx.globalAlpha = 0.25;
+      ctx.fillStyle = "#3e7d32";
       isoTrace(isoFootprintPts(object, toScreen));
       ctx.fill();
     }
@@ -3147,7 +3441,7 @@ export function createMap(canvas, map, objects, hooks) {
       drag.moved = true;
       const point = worldPoint(event);
       const item = build.catalog.find((entry) => entry.id === build.draft.itemId);
-      const size = item && rotatedSize(item, build.draft.rot);
+      const size = build.draft.terrainTool ? { w: 1, h: 1 } : item && rotatedSize(item, build.draft.rot);
       if (size) {
         build.draft.x = Math.max(0, Math.min(layout.cols - size.w, Math.round(point.x - drag.grabX)));
         build.draft.y = Math.max(0, Math.min(layout.rows - size.h, Math.round(point.y - drag.grabY)));
@@ -3177,6 +3471,13 @@ export function createMap(canvas, map, objects, hooks) {
     if (build.mode) {
       if (tap && !piece) {
         const point = worldPoint(event);
+        if (build.draft && build.draft.terrainTool) {
+          build.draft.x = Math.max(0, Math.min(layout.cols - 1, Math.floor(point.x)));
+          build.draft.y = Math.max(0, Math.min(layout.rows - 1, Math.floor(point.y)));
+          syncPlacements(true);
+          draw();
+          return;
+        }
         const hit = state.objects.find((item) => item.placedId && point.x >= item.x && point.y >= item.y && point.x < item.x + item.w && point.y < item.y + item.h);
         if (hit) liftPlaced(hit.placedId);
       }
@@ -3434,7 +3735,9 @@ export function createMap(canvas, map, objects, hooks) {
   function loadScene(nextMap, nextObjects, spawn) {
     const previous = localActor();
     layout = { id: nextMap.id, name: nextMap.name, cols: nextMap.cols, rows: nextMap.rows };
+    baseTerrainRaw = nextMap.terrain || null;
     terrain = parseTerrain(nextMap);
+    refreshCoupleTerrain();
     state.objects = nextObjects.filter((item) => !(item.id === "vis-cat" && item.kind === "cat")).map((item) => Object.assign({}, item, { art: Object.assign({}, item.art || {}) }));
     let actor = localActor();
     if (!actor) {
@@ -3566,8 +3869,10 @@ export function createMap(canvas, map, objects, hooks) {
         floorId: payload.floorId,
         wallId: payload.wallId,
         stock: Object.assign({}, payload.stock || {}),
-        placed: (payload.placed || []).map((item) => Object.assign({}, item))
+        placed: (payload.placed || []).map((item) => Object.assign({}, item)),
+        terrain: JSON.parse(JSON.stringify(payload.terrain || {}))
       } : null;
+      refreshCoupleTerrain();
       if (build.draft && build.draft.movingId && build.doc && !build.doc.placed.some((item) => item.id === build.draft.movingId)) build.draft = null;
       if (farm.data && payload) {
         farm.data.revision = payload.revision;
@@ -3695,8 +4000,31 @@ export function createMap(canvas, map, objects, hooks) {
       syncPlacements();
       return { ok: true, valid: !!build.draft.valid, message: build.draft.message || "" };
     },
+    chooseTerrainTool(tool) {
+      if (!build.mode) return { ok: false, message: "先进入建造。" };
+      if (!Object.prototype.hasOwnProperty.call(TERRAIN_TOOL_LABEL, tool)) return { ok: false, message: "没有这个工具。" };
+      const actor = localActor();
+      build.draft = {
+        terrainTool: tool,
+        itemId: "",
+        x: actor ? Math.max(0, Math.min(layout.cols - 1, Math.floor(actor.x))) : 2,
+        y: actor ? Math.max(0, Math.min(layout.rows - 1, Math.floor(actor.y))) : 4,
+        rot: 0,
+        movingId: "",
+        valid: false,
+        message: ""
+      };
+      syncPlacements();
+      return { ok: true, valid: !!build.draft.valid, message: build.draft.message || "" };
+    },
     moveDraft(x, y) {
       if (!build.draft) return { ok: false, message: "还没有选中东西。" };
+      if (build.draft.terrainTool) {
+        build.draft.x = Math.max(0, Math.min(layout.cols - 1, Math.round(x)));
+        build.draft.y = Math.max(0, Math.min(layout.rows - 1, Math.round(y)));
+        syncPlacements();
+        return { ok: true, valid: !!build.draft.valid, x: build.draft.x, y: build.draft.y, message: build.draft.message };
+      }
       const item = build.catalog.find((entry) => entry.id === build.draft.itemId);
       const size = item && rotatedSize(item, build.draft.rot);
       if (!size) return { ok: false, message: "这个方向不能转。" };
@@ -3707,6 +4035,7 @@ export function createMap(canvas, map, objects, hooks) {
     },
     rotateDraft() {
       if (!build.draft) return { ok: false, message: "还没有选中东西。" };
+      if (build.draft.terrainTool) return { ok: false, message: "地形工具不用旋转。" };
       const item = build.catalog.find((entry) => entry.id === build.draft.itemId);
       if (!item) return { ok: false, message: "没有这件东西。" };
       const index = item.rotations.indexOf(build.draft.rot);
@@ -3717,6 +4046,15 @@ export function createMap(canvas, map, objects, hooks) {
     confirmOp() {
       if (!build.doc || !build.draft) return null;
       if (!build.draft.valid) return null;
+      if (build.draft.terrainTool) {
+        const base = { op: "terrain", revision: build.doc.revision, mapId: layout.id, x: build.draft.x, y: build.draft.y };
+        if (build.draft.terrainTool === "raise") return Object.assign(base, { dz: 1 });
+        if (build.draft.terrainTool === "lower") return Object.assign(base, { dz: -1 });
+        if (build.draft.terrainTool === "stairs") return Object.assign(base, { set: { link: "stairs" } });
+        if (build.draft.terrainTool === "ramp") return Object.assign(base, { set: { link: "ramp" } });
+        if (build.draft.terrainTool === "clear") return Object.assign(base, { set: { link: "none" } });
+        return null;
+      }
       const base = { revision: build.doc.revision, mapId: layout.id, x: build.draft.x, y: build.draft.y, rot: build.draft.rot };
       if (build.draft.movingId) return Object.assign({ op: "move", placedId: build.draft.movingId }, base);
       return Object.assign({ op: "place", itemId: build.draft.itemId }, base);
@@ -3730,6 +4068,10 @@ export function createMap(canvas, map, objects, hooks) {
       syncPlacements();
     },
     buildState: buildSnapshot,
+    terrainCellAt(x, y) {
+      const cell = terrain.cellAt(x, y);
+      return { z: cell.z, t: cell.t, link: cell.link };
+    },
     tileToClient(x, y) {
       const rect = canvas.getBoundingClientRect();
       const placed = originOf(rect);
@@ -4371,13 +4713,50 @@ async function boot() {
     renderFarm(data, true);
     showSheet("play");
   }
-  async function postBuild(op) {
+  // 第 17.5 阶段：建造会话撤销栈。撤销 = 把逆操作当新 op 提交（服务端
+  // 仍按 revision 乐观锁验证）；栈深 50（要求 ≥20）。expand 无逆操作。
+  const buildHistory = [];
+  let buildTab = "全部";
+  let buildQuery = "";
+  function inverseOf(op, before, beforeCell) {
+    if (!op || op.op === "expand") return null;
+    if (op.op === "place") {
+      const beforeIds = new Set((before.placed || []).map((item) => item.id));
+      return { op: "__after", kind: "place", itemId: op.itemId, beforeIds: [...beforeIds] };
+    }
+    if (op.op === "recycle") {
+      const gone = (before.placed || []).find((item) => item.id === op.placedId);
+      return gone ? { op: "place", itemId: gone.itemId, mapId: gone.mapId, x: gone.x, y: gone.y, rot: gone.rot } : null;
+    }
+    if (op.op === "move") {
+      const prev = (before.placed || []).find((item) => item.id === op.placedId);
+      return prev ? { op: "move", placedId: prev.id, mapId: prev.mapId, x: prev.x, y: prev.y, rot: prev.rot } : null;
+    }
+    if (op.op === "surface") {
+      const entry = (before.surfaces || []).find((item) => item.id === op.surfaceId);
+      if (!entry) return null;
+      return { op: "surface", surfaceId: entry.kind === "wall" ? before.wallId : before.floorId };
+    }
+    if (op.op === "terrain" && beforeCell) {
+      return { op: "terrain", mapId: op.mapId, x: op.x, y: op.y, set: { z: beforeCell.z, link: beforeCell.link } };
+    }
+    return null;
+  }
+  function settleInverse(marker, after) {
+    if (!marker) return null;
+    if (marker.op !== "__after") return marker;
+    const added = (after.placed || []).find((item) => !marker.beforeIds.includes(item.id) && item.itemId === marker.itemId);
+    return added ? { op: "recycle", placedId: added.id } : null;
+  }
+  async function postBuild(op, isUndo) {
     if (!op || buildSaving) {
       const draft = view.buildState().draft;
       if (!op && panel) panel.textContent = draft && draft.message || "这里放不下。";
-      return;
+      return false;
     }
     buildSaving = true;
+    const before = view.buildState();
+    const beforeCell = op.op === "terrain" ? view.terrainCellAt(op.x, op.y) : null;
     try {
       const res = await fetch("/api/world/build", {
         method: "POST",
@@ -4390,23 +4769,72 @@ async function boot() {
         view.clearDraft();
         await loadBuild();
         if (panel) panel.textContent = data.error || "对方刚改过这里，这次没有保存。";
-        return;
+        return false;
       }
       if (!res.ok || !data.ok) {
         if (panel) panel.textContent = data.error || "这次没有放下。";
-        return;
+        return false;
       }
       view.clearDraft();
       view.setBuild(data);
+      if (isUndo) buildHistory.pop();
+      else {
+        const inverse = settleInverse(inverseOf(op, before, beforeCell), view.buildState());
+        if (inverse) {
+          buildHistory.push(inverse);
+          if (buildHistory.length > 50) buildHistory.shift();
+        }
+      }
+      renderBuild(view.buildState());
       if (panel) panel.textContent = data.message || "已经保存。";
+      return true;
     } finally {
       buildSaving = false;
     }
+  }
+  async function undoBuild() {
+    const inverse = buildHistory[buildHistory.length - 1];
+    if (!inverse) {
+      if (panel) panel.textContent = "没有可以撤销的了。";
+      return;
+    }
+    await postBuild(Object.assign({}, inverse, { revision: view.buildState().revision }), true);
   }
   function buildButton(label, onClick) {
     const node = document.createElement("button");
     node.type = "button";
     node.textContent = label;
+    node.addEventListener("click", onClick);
+    return node;
+  }
+  // 第 17.5 阶段：建造面板按参考布局定型——左侧竖向物件面板（Search +
+  // 分类 + 真实素材缩略图网格）、右侧竖排工具列、底部中央操作提示胶囊。
+  const BUILD_CATS = ["全部", "地形", "道路", "桥梁", "台阶", "建筑", "家具", "植物", "照明", "装饰"];
+  const BUILD_CAT_OF = {
+    road: "道路", bridge: "桥梁", stairs: "台阶",
+    shed: "建筑", greenhouse: "建筑", pavilion: "建筑", cathouse: "建筑",
+    bench: "家具", table: "家具", chair: "家具", bed: "家具", sofa: "家具", shelf: "家具",
+    planter: "植物", lamp: "照明", fence: "装饰", nest: "装饰"
+  };
+  const TERRAIN_TOOLS = [
+    { tool: "raise", label: "提升地形", thumb: "terrain_top_grass_a" },
+    { tool: "lower", label: "降低地形", thumb: "terrain_face_soil" },
+    { tool: "stairs", label: "设为台阶", thumb: "prop_stairs_wood_01" },
+    { tool: "ramp", label: "设为斜坡", thumb: "terrain_slope_01" },
+    { tool: "clear", label: "取消连接", thumb: "terrain_grass_plain_01" }
+  ];
+  function thumbButton(thumbId, label, onClick) {
+    const node = document.createElement("button");
+    node.type = "button";
+    node.className = "build-item";
+    const img = document.createElement("img");
+    img.alt = "";
+    img.loading = "lazy";
+    img.src = "/world/assets/" + thumbId + ".webp";
+    const text = document.createElement("span");
+    text.textContent = label;
+    node.appendChild(img);
+    node.appendChild(text);
     node.addEventListener("click", onClick);
     return node;
   }
@@ -4420,17 +4848,66 @@ async function boot() {
     bar.hidden = !snap.mode;
     bar.replaceChildren();
     if (!snap.mode) return;
+    // 左侧物件面板
+    const side = document.createElement("div");
+    side.className = "build-side";
     const dust = document.createElement("span");
+    dust.className = "build-dust";
     dust.textContent = "星尘 " + snap.dust;
-    bar.appendChild(dust);
+    side.appendChild(dust);
+    const upcoming = snap.stages.find((item) => item.id === snap.stage + 1);
+    if (upcoming) {
+      side.appendChild(buildButton(upcoming.status === "open" ? "扩建为" + upcoming.name : upcoming.name + "未开放", () => {
+        postBuild({ op: "expand", revision: view.buildState().revision });
+      }));
+    }
+    const search = document.createElement("input");
+    search.className = "build-search";
+    search.type = "search";
+    search.placeholder = "Search";
+    search.setAttribute("aria-label", "Search");
+    search.value = buildQuery;
+    side.appendChild(search);
+    const cats = document.createElement("div");
+    cats.className = "build-cats";
+    for (const cat of BUILD_CATS) {
+      const node = buildButton(cat, () => {
+        buildTab = cat;
+        renderBuild(view.buildState());
+      });
+      if (cat === buildTab) node.classList.add("on");
+      cats.appendChild(node);
+    }
+    side.appendChild(cats);
+    const grid = document.createElement("div");
+    grid.className = "build-grid";
+    if (buildTab === "地形") {
+      for (const entry of TERRAIN_TOOLS) {
+        const node = thumbButton(entry.thumb, entry.label + " 2", () => {
+          const chosen = view.chooseTerrainTool(entry.tool);
+          if (panel && chosen.message) panel.textContent = chosen.message;
+        });
+        node.dataset.name = entry.label;
+        grid.appendChild(node);
+      }
+    }
     for (const item of snap.catalog) {
       if (item.maps.indexOf(snap.mapId) < 0) continue;
-      const node = buildButton(item.name + " " + item.cost, () => {
-        const chosen = view.chooseItem(item.id);
-        if (panel && chosen.message) panel.textContent = chosen.message;
-      });
+      const cat = BUILD_CAT_OF[item.kind] || "装饰";
+      if (buildTab !== "全部" && buildTab !== cat) continue;
+      const entry = ISO_ASSET_MAP[item.shape] || ISO_ASSET_MAP[item.kind] || null;
+      const node = entry
+        ? thumbButton(entry.id, item.name + " " + item.cost, () => {
+          const chosen = view.chooseItem(item.id);
+          if (panel && chosen.message) panel.textContent = chosen.message;
+        })
+        : buildButton(item.name + " " + item.cost, () => {
+          const chosen = view.chooseItem(item.id);
+          if (panel && chosen.message) panel.textContent = chosen.message;
+        });
+      node.dataset.name = item.name;
       node.disabled = item.unlockStage > snap.stage;
-      bar.appendChild(node);
+      grid.appendChild(node);
     }
     if (snap.mapId === "house-1") {
       for (const surface of snap.surfaces) {
@@ -4438,31 +4915,50 @@ async function boot() {
         const node = buildButton(current === surface.id ? surface.name + " · 使用中" : surface.name + " " + surface.cost, () => {
           postBuild({ op: "surface", revision: view.buildState().revision, surfaceId: surface.id });
         });
+        node.dataset.name = surface.name;
         node.disabled = current === surface.id;
-        bar.appendChild(node);
+        grid.appendChild(node);
       }
     }
-    const upcoming = snap.stages.find((item) => item.id === snap.stage + 1);
-    if (upcoming) {
-      bar.appendChild(buildButton(upcoming.status === "open" ? "扩建为" + upcoming.name : upcoming.name + "未开放", () => {
-        postBuild({ op: "expand", revision: view.buildState().revision });
-      }));
-    }
-    bar.appendChild(buildButton("旋转", () => {
-      const turned = view.rotateDraft();
-      if (panel && turned.message) panel.textContent = turned.message;
-    }));
+    side.appendChild(grid);
+    search.addEventListener("input", () => {
+      buildQuery = search.value;
+      const query = buildQuery.trim();
+      for (const node of grid.children) {
+        const name = node.dataset.name || "";
+        node.style.display = !query || name.includes(query) ? "" : "none";
+      }
+    });
+    bar.appendChild(side);
+    // 右侧工具列
+    const tools = document.createElement("div");
+    tools.className = "build-tools";
     const confirm = buildButton("确认", () => postBuild(view.confirmOp()));
     confirm.id = "buildConfirm";
     confirm.disabled = !snap.draft || !snap.draft.valid;
-    bar.appendChild(confirm);
-    bar.appendChild(buildButton("取消", () => {
+    tools.appendChild(confirm);
+    tools.appendChild(buildButton("旋转", () => {
+      const turned = view.rotateDraft();
+      if (panel && turned.message) panel.textContent = turned.message;
+    }));
+    tools.appendChild(buildButton("取消", () => {
       view.clearDraft();
       if (panel) panel.textContent = "已取消。";
     }));
     const recycle = buildButton("收回", () => postBuild(view.recycleOp()));
     recycle.disabled = !snap.draft || !snap.draft.movingId;
-    bar.appendChild(recycle);
+    tools.appendChild(recycle);
+    const undo = buildButton("撤销", () => undoBuild());
+    undo.disabled = !buildHistory.length;
+    tools.appendChild(undo);
+    bar.appendChild(tools);
+    // 底部中央操作提示胶囊
+    const hint = document.createElement("div");
+    hint.className = "build-hint";
+    hint.textContent = snap.draft
+      ? (snap.draft.message || "拖动预览对准格子，点确认放下。")
+      : "选左侧物件放下预览 · 拖动对准格子 · 点已放下的东西可以挪动";
+    bar.appendChild(hint);
   }
   function placeMenu(clientX, clientY) {
     const stage = document.querySelector(".stage");

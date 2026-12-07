@@ -70,6 +70,48 @@
    "source": "standalone"
   },
   {
+   "id": "building_house_villa_01",
+   "file": "building_house_villa_01.webp",
+   "href": "/world/assets/building_house_villa_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 4,
+    "h": 3
+   },
+   "iw": 4.6,
+   "anchor": "bottom-center",
+   "layer": "building",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "stage17.5"
+  },
+  {
+   "id": "building_house_manor_01",
+   "file": "building_house_manor_01.webp",
+   "href": "/world/assets/building_house_manor_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 4,
+    "h": 3
+   },
+   "iw": 4.6,
+   "anchor": "bottom-center",
+   "layer": "building",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "stage17.5"
+  },
+  {
    "id": "building_house_starter_01",
    "file": "building_house_starter_01.webp",
    "href": "/world/assets/building_house_starter_01.webp",
