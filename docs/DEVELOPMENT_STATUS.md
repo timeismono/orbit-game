@@ -487,3 +487,4 @@ Edge 无头浏览器，390×844，两个真实登录：ALL LIFE UI PASSED。底�
 - 素材账：WebP 142 个，共 6,624 KB（第一轮 140 个；净增芦苇 + 蕨 110,214 B，逐项见 manifest）。
 - 提交：29cb9a8 引擎（比例/色板/分层/石砌/河岸）、aaeb27a HUD token、e5ba15f 新素材 + manifest + ART_SPEC，及本轮文档/测试/证据提交。
 - 未实现/遗留（如实）：可玩钓鱼/烹饪仍邀请制；高差/路径件图变体未达 3–5（程序化补足）；真机帧时待用户验收；生产未部署本轮任何内容（仍 04542fb0），部署需用户明确授权。
+- 交接包 v2 敏感扫描明细（补记）：`handoff/ORBIT-handoff-20261207-v2.zip`，299 文件 / 30,245,059 B（构成同 17.7：根文件 + src/stage17/test/db/docs，另加 stage18 的脚本与日志、截图 PNG 不入包留在仓库）。文件名扫描无 secret/credential/pem/key/cookie/.env（.sql 仅 db/ 结构迁移，与 v1 同）；内容扫描无真实邮箱（qq/gmail/学校域）、无 Cookie/令牌/生产备份内容，docs 中仅提及生产版本号 04542fb0（与 v1 记录口径同）。唯一密码字面量为本地测试夹具 `Orbit-s182-Key9`（orbit-*@example.com 本地 D1 专用测试账号，v1 包内 stage17/stage182-shots.mjs 已含同一字面量），无任何真实账号凭证。
