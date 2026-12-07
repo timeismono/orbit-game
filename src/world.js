@@ -1,4 +1,5 @@
 import { cleanText, currentAuth, fail, json, person } from "./session.js";
+import { normalizeTerrain } from "./terrain-rules.mjs";
 
 function rowsOf(result) {
   if (Array.isArray(result)) return result;
@@ -101,10 +102,17 @@ async function mapResponse(env, request) {
   let map = null;
   try {
     map = await env.DB.prepare(
-      "SELECT id, name, revision, cols, rows, tile, cells FROM world_maps WHERE id = ?1 AND published = 1"
+      "SELECT id, name, revision, cols, rows, tile, cells, terrain_json FROM world_maps WHERE id = ?1 AND published = 1"
     ).bind(wanted).first();
   } catch {
-    return json({ ok: true, map: null, objects: [] });
+    // terrain_json 列尚未写入的旧库：退回不带地形的查询，地形按全平地处理。
+    try {
+      map = await env.DB.prepare(
+        "SELECT id, name, revision, cols, rows, tile, cells FROM world_maps WHERE id = ?1 AND published = 1"
+      ).bind(wanted).first();
+    } catch {
+      return json({ ok: true, map: null, objects: [] });
+    }
   }
   if (!map) return fail("没有这张地图", 404, "MAP_MISSING");
   const lines = String(map.cells || "").replace(/\r/g, "").split("\n").filter((line) => line.length);
@@ -147,7 +155,7 @@ async function mapResponse(env, request) {
   }
   return json({
     ok: true,
-    map: { id: map.id, name: map.name, cols: Number(map.cols), rows: Number(map.rows), tile: Number(map.tile) || 48, revision: Number(map.revision) || 1 },
+    map: { id: map.id, name: map.name, cols: Number(map.cols), rows: Number(map.rows), tile: Number(map.tile) || 48, revision: Number(map.revision) || 1, terrain: normalizeTerrain(map.terrain_json) },
     objects
   });
 }

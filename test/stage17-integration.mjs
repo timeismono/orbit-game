@@ -4,7 +4,8 @@
 import assert from "node:assert";
 import {
   project, unproject, screenToWorld, depthKey, anchorFor,
-  resolveViewMode, isoAssetFor, isoIsDeck, isoAssetHref, ISO_ASSET_MAP, hitTest
+  resolveViewMode, isoAssetFor, isoIsDeck, isoAssetHref, ISO_ASSET_MAP, hitTest,
+  parseTerrain, screenToWorldH, findTerrainPath, canStep, buildGrid
 } from "../src/map-engine.mjs";
 
 let passed = 0;
@@ -97,5 +98,38 @@ ok("deck by shape", isoIsDeck({ art: { shape: "bridge" } }));
 ok("deck by kind", isoIsDeck({ kind: "bridge", art: {} }));
 ok("deck by art flag", isoIsDeck({ art: { deck: true } }));
 ok("not deck", !isoIsDeck({ art: { shape: "house" } }));
+
+
+// ---- 17.4 高度感知命中：高低两格投影重叠时命中高地格 ----
+const demoTerrain = parseTerrain({
+  cols: 18, rows: 12,
+  terrain: {
+    version: 1,
+    default: { t: "grass", z: 0, top: "grass", face: "soil", pass: "walk", link: "none" },
+    cells: Object.fromEntries(
+      Array.from({ length: 18 * 4 }, (_, i) => {
+        const x = i % 18;
+        const y = Math.floor(i / 18);
+        return [x + "," + y, { z: 1 }];
+      })
+    )
+  }
+});
+ok("demo terrain has features", demoTerrain.hasFeatures);
+const hitCam = { x: 0, y: 0, zoom: 1, cx: 0, cy: 0 };
+// 台地格 (2,1)@z1 内的屏幕点：平面命中会错落到 (1,0)（偏半格），
+// 高度感知命中必须返回台地格 (2,1,z=1)。
+const overlap = project(2.3, 1.3, 1);
+const hitH = screenToWorldH(overlap.sx, overlap.sy, hitCam, demoTerrain);
+ok("height-aware hit prefers plateau", Math.floor(hitH.x) === 2 && Math.floor(hitH.y) === 1 && hitH.z === 1);
+const hitFlat = screenToWorld(overlap.sx, overlap.sy, hitCam);
+ok("flat hit differs from height-aware hit", !(Math.floor(hitFlat.x) === 2 && Math.floor(hitFlat.y) === 1));
+const low = project(10.5, 9.5, 0);
+const hitLow = screenToWorldH(low.sx, low.sy, hitCam, demoTerrain);
+ok("height-aware hit lowland", Math.floor(hitLow.x) === 10 && Math.floor(hitLow.y) === 9 && hitLow.z === 0);
+ok("engine canStep blocks cliff", !canStep(demoTerrain, { x: 4, y: 3 }, { x: 4, y: 4 }));
+const blockedFlat = buildGrid(18, 12, []);
+const noPath = findTerrainPath(demoTerrain, blockedFlat, { x: 4, y: 6 }, { x: 4, y: 2 });
+ok("engine terrain path blocked by cliff without stairs", !noPath.ok);
 
 console.log(`ALL STAGE17 INTEGRATION TESTS PASSED (${passed})`);
