@@ -461,3 +461,29 @@ Edge 无头浏览器，390×844，两个真实登录：ALL LIFE UI PASSED。底�
 - 素材账：WebP 140 个，共 6,737,479 B（18.2 为 130 个 / 6,395,274 B；净增 +342,205 B，全部为 10 张季节变体图，逐项体积见 manifest）。
 - 环境事故记录：验收中途运行环境重启一次，/tmp 本地状态与 /d: 测试垫片被清；已按 TAKEOVER 顺序重初始化本地 D1（local-base → … → yard2 → art182）并重建垫片后继续，生产与此无关。
 - 未实现/遗留（如实）：可玩钓鱼/烹饪仍为邀请制（17 阶段既定）；角色帧旧瑕（女孩 walk_front 微侧脸、拥抱帧白边、猫 walk 头略大）未重绘（本阶段明令不重画角色）；倒木/芦苇专用素材未生成（见 §5）；生产未部署本阶段任何内容。
+
+## 第 18.2.1 阶段第二轮：按正式设计参考包校准深化（本地完成，未部署）
+
+用户 2026-12-07 提供正式设计参考包（ORBIT-18.2.1-视觉参考包：README/Muse-START/render-spec/acceptance/design-tokens/preview.html/两张参考图），要求逐项对照找差距补齐、按 A→G 留证。本轮为校准深化而非推倒重来：yard-2 功能骨架冻结（模板坐标/footprint/互动点/地形/农田/出生点零改动，yard2-template 全过守住）；业务/存档/服务端规则零改动；生产未触碰（仍 04542fb0）。逐项验收表落成 docs/ACCEPTANCE-1821.md（A/B/C/D 全条目 PASS + 证据路径）。
+
+### 差距清单与处置
+
+- 猫/人高比超限（第一轮实测 sit 0.401 / walk 0.419，tokens 带 0.25–0.4）：人物 iw 0.9→1.1、猫 iw 0.36→0.35（仅绘制缩放，isoAssetFor/isoFrameFor/isoFrameOf 三处）。复测（可见像素）：sit 0.319 / walk 0.334 / play 0.334 / pet 0.333 / eat 0.286 / sleep 0.251，达标。
+- 人/门高比不达标（第一轮未测）：实测住宅门叶可见高 ≈106 img px（视觉定位 + 放大裁剪复核门楣/门槛），绘制比 1.15 世界 px/img px → 门洞 ≈121.9 世界 px；人物 79.2 时比值 0.650（带 0.75–0.95 外）。iw 1.1 后人物 96.8 → 0.794 达标。测算全文入 docs/ART_SPEC.md（旧比例表同步更新）。
+- 色板对齐（在既有连续采样/深浅体系内调色，无棋盘回归）：水深三档 #79b4d6/#5ea3cc/#478cbc → #87CDBF/#5FB3A6/#357D80（两端即 token waterShallow/waterDeep），LOOK.water 同步 #87cdbf；草地填充 #6fae50→#80bd5d 改为 #5f7c44→#8cab60（向 grassShade/grassBase/grassLight 色带靠拢），分块底色 #639a49→#6f8f4e，纹理之上新增 13% 的 token 基色 #829D54 色调和层；石板路基色 #cfc4ae→#d6c09c、土路 #bd9264→#d3ac7c 改为 #c7a677→#d8bc92（向 path #D5B890 靠拢，数据层地形类型不变）。截图像素复核：草地均值距 grassBase 16→13；水体均值 G 通道由低于 B 转为高于 B（蓝→青绿），距 waterShallow 65→54。
+- HUD token 对齐（src/world.html）：.glass 改 token 奶油玻璃 rgba(255,249,233,0.91) + blur 12px + 阴影 0 6px 20px rgba(22,39,19,0.15)；底栏按钮 52→56px（内容高 66px，实测 border-box 68 含 2×1px 边框）；抽屉 max-height 42vh→45dvh；动效 .42/.45s→240ms；边距 8→12px（状态栏/系统簇/镜头簇/dock）；文字色 #5c4636→token ink #3D4636；触控 <44 的 7 处控件全部提到 44（hud-btn/stopMove/guideClose/build-head/build-search/build-toolsrow/build-cats）。布局层级与 preview.html 一致（顶部双人状态 + 紧凑星尘/设置、底部五入口、抽屉、hint/toast/marker 式反馈），数据与功能全为真实系统，未抄占位数据/emoji；农场/猫咪仍从「生活」进入。
+- A 分层排查留证：引擎新增地面分层开关 layerFlags{texture,decor,path,shore} + view.setLayerFlags/layerFlags/frameTimes（默认全开、全开时渲染不变，仅诊断用）。同机位五图 stage18.2.1r-layer-*.png + PIL 差异：关纹理 6.6% / 关装饰 4.4% / 关路径 7.6% / 关岸线 5.5% 像素变化；关路径目检路面干净回退草地、无黑块透底；普通模式零网格（网格仅建造模式，stage18.2.1r-buildgrid.png）。
+- B 深化：立面新增石砌层理（纹理空间横向灰缝 + 逐行错位竖缝 + 石色轻染，alpha 克制，呼应参考图台地石墙）；河岸新增 isoBankDecor 装饰层——近水草/沙格靠水侧点缀水草簇/石块簇（确定性哈希、约四成留白、占用格不落、纯视觉）；路径连续成网维持既有 yard-2 路网（石板广场 + 土路农田，渲染色已向沙土系靠拢）。
+- C 局部精修：出生点周边（住宅台地/双桥/瀑布/农田/猫区）以新比例、新色板、河岸层、石砌层理统一呈现，见 after-house/after-river 目检；存量升级机制仍 /api/world/upgrade（stage18.1-accept 守住）。
+- D 素材补缺：新增 plant_reed_01（芦苇/香蒲，54,434 B，供河岸层）与 plant_fern_01（蕨，55,780 B，入地表装饰池），走既有黑底抠图管线（stage18/process_stage1821r_assets.py），manifest 登记 140→142。分组核查：草纹 6 变体、植被 8 类型、建筑 10、角色全帧组 + 猫 10 帧达标；高差件/路径件为单图变体 + 程序化层理补足，未达每类 3–5 图变体的理想值，如实记录于验收表。季节口径写明：春/夏 = 基图，秋/冬 = PIL 程序化调色变体（5 类植物）；花坛/芦苇/蕨无季节变体。
+- E/F/G 复证：preview.html 本地 Playwright 实测四视口零错误（补上参考包 prototype-check 的 BLOCKED 项）：五入口与正式 HUD 一致、场景点击 marker 反馈、拖拽相机变量、抽屉开关均有效（stage18.2.1r-preview-*.png）。镜头六项由 visual-ui + stage17.7-accept 复证（默认局部/全景显式/回位/拖拽点击阈值/双指锚点/命中含地形高度/刷新保持）。分块缓存键核查含 地图id|groundRev|天气|季节|缩放档（覆盖版本/revision/季节/画质四维 + 天气维）。性能（本机软件渲染口径）：拖拽平移帧时 P50 40.0ms / P95 52.4ms（frameTimes 60 帧；第一轮同口径行走 ≈40.7ms/帧）；首屏 47 响应 / 3,228,332 B（第一轮同口径 45 / 3,227,742 B，+2 响应即新素材，体积基本持平）；JS 堆 11MB（本轮 performance.memory 可读）。真机数据仍无，标注待用户真机验收。
+
+### 验收
+
+- 全量回归 33 套全绿：规则 11（map-engine/build-rules/farm-rules/pet-rules/coop-rules/life-rules/interact/ambience/terrain-rules/build-terrain/yard2-template）、流程/UI 14（build-flow/couple-flow/world-flow/coop-flow/live-two/farm-flow 完整实跑/pet-flow/life-flow/build-ui/farm-ui/pet-ui/life-ui/coop-ui/visual-ui）、阶段验收 8（stage17-integration 50 项/stage17-iso/stage17-anim/stage17.6-probe/stage17.7-accept/stage17.7-visual/stage18.1-accept/accept-probe）。map-engine 无 three 子串。
+- 断言等值更新 1 处（逐条报备）：test/coop-flow.mjs「page has the glass menu」的字面量 backdrop-filter:blur(18px) → blur(12px)，随 HUD token 对齐（#coopbox 同步改 12px）；语义不变，业务断言未动。其余测试零改动。
+- 环境注：回归中途本地限流计数饱和（register:ip 40/时、couple-invite:ip 30/时，本地 D1 auth_attempts 计数行），清理计数行（等价于等窗口过期，未动业务数据）后全过；life-ui 实时投递断言曾在 VM 负载抖动时失败一次，单独重跑全过（同 17.7/18.1 同类记录）。
+- 截图证据：前后对比 stage18.2.1r-after-{entry,river,house}.png（before = 第一轮 -01/-06）、分层 5 张、四视口 12 张、preview 4 张、建造网格/互动气泡各 1 张；覆盖率复测 88.0%（≥85% 达标，第一轮 89.8%）；证据日志 stage18/stage18.2.1r-evidence.log（含 PIL 分层差异与色板采样原始数值）。
+- 素材账：WebP 142 个，共 6,624 KB（第一轮 140 个；净增芦苇 + 蕨 110,214 B，逐项见 manifest）。
+- 提交：29cb9a8 引擎（比例/色板/分层/石砌/河岸）、aaeb27a HUD token、e5ba15f 新素材 + manifest + ART_SPEC，及本轮文档/测试/证据提交。
+- 未实现/遗留（如实）：可玩钓鱼/烹饪仍邀请制；高差/路径件图变体未达 3–5（程序化补足）；真机帧时待用户验收；生产未部署本轮任何内容（仍 04542fb0），部署需用户明确授权。

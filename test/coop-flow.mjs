@@ -59,7 +59,7 @@ async function main() {
 
   const page = await fetch(base + "/world").then((res) => res.text());
   const engine = await fetch(base + "/world/engine.js").then((res) => res.text());
-  check("page has the glass menu", page.includes("id=\"coopbox\"") && page.includes("backdrop-filter:blur(18px)") && page.includes("尚未开放") && !page.includes("寻路"));
+  check("page has the glass menu", page.includes("id=\"coopbox\"") && page.includes("backdrop-filter:blur(12px)") && page.includes("尚未开放") && !page.includes("寻路"));
   check("engine keeps the partner click", engine.includes("createMap") && engine.includes("onPartner") && engine.includes("remote-partner") && !engine.includes("three"));
 
   const a = await register("a", "甲");
