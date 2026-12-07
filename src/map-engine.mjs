@@ -2852,7 +2852,7 @@ export function createMap(canvas, map, objects, hooks) {
   // 让默认手机视角被自然场景覆盖，而不是悬浮在纯色背景上的一块地块。
   // 围合规格按当前场景动态判定（同一引擎实例会 loadScene 切场景）：
   // 室内 house-1 无围合，其余户外地图统一外延。
-  function apronSpec() { return layout.id === "house-1" ? null : { n: 14, s: 10, w: 10, e: 10 }; }
+  function apronSpec() { return layout.id === "house-1" ? null : { n: 18, s: 14, w: 12, e: 12 }; }
   let groundRev = 0; // 地面缓存版本号：地形/场景/占位变化时 +1，块缓存随之失效
   let groundStatic = false; // 分块预渲染中为 true：水纹/岸线/装饰取静态相位
   let camMode = "explore"; // explore | panorama（全景为临时全览，退出恢复探索镜头）
