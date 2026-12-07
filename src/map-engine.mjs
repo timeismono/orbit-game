@@ -3110,10 +3110,29 @@ export function createMap(canvas, map, objects, hooks) {
       groundStatic = true;
       const vrect = { width: w, height: h };
       const toScreen = (p) => isoScreenPoint(p, vrect);
-      // 基底填充：整块先铺一层草甸底色，任何纹理接缝/亚像素间隙都只会
-      // 露出草色而不是背景——白色菱形边框伪影的根除点。
+      // 基底填充（第 18.2.1 阶段修正）：只在本块自有格的菱形下垫一层
+      // 草甸底色（每格菱形向外扩 ~1.5px 封住抗锯齿接缝）。早期版本整块
+      // 画布满铺底色，相邻块后画时其边距区的满铺色会盖掉先画块的纹理
+      // 地面，形成规则的平板绿带与三角碎片——围合截图中地面呈碎片状
+      // 散布的根源。边距区必须保持透明，只留立面/精灵的自然外溢。
       ctx.fillStyle = "#639a49";
-      ctx.fillRect(0, 0, w, h);
+      for (let gy = gy0; gy < gy0 + GROUND_CHUNK; gy += 1) {
+        for (let gx = gx0; gx < gx0 + GROUND_CHUNK; gx += 1) {
+          const cell = groundCellAt(gx, gy);
+          if (!cell) continue;
+          const pts = isoDiamond(toScreen, gx, gy, cell.z);
+          const ccx = (pts[0].sx + pts[2].sx) / 2;
+          const ccy = (pts[0].sy + pts[2].sy) / 2;
+          ctx.beginPath();
+          for (let i = 0; i < pts.length; i += 1) {
+            const px = pts[i].sx + (pts[i].sx - ccx) * 0.03;
+            const py = pts[i].sy + (pts[i].sy - ccy) * 0.06;
+            if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
       for (let gy = gy0; gy < gy0 + GROUND_CHUNK; gy += 1) {
         for (let gx = gx0; gx < gx0 + GROUND_CHUNK; gx += 1) {
           const cell = groundCellAt(gx, gy);
