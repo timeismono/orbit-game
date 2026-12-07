@@ -17,7 +17,12 @@ function ok(name, cond) {
 }
 
 // ---- 方块注册表 ----
-ok("registry has 6 block types", BLOCK_IDS.length === 6);
+ok("legacy block ids 0-6 unchanged", BLOCK.AIR === 0 && BLOCK.GRASS === 1 && BLOCK.DIRT === 2
+  && BLOCK.STONE === 3 && BLOCK.SAND === 4 && BLOCK.WATER === 5 && BLOCK.PLANK === 6);
+ok("registry has 14 block types (20.2A appended)", BLOCK_IDS.length === 14);
+ok("new solid blocks registered", BLOCK.SNOW === 7 && BLOCK.FARMLAND_DRY === 8 && BLOCK.FARMLAND_WET === 9
+  && BLOCK.STONE_PATH === 10 && BLOCK.STONE_BRICK === 11 && BLOCK.MOSS_ROCK === 12
+  && BLOCK.GRASS_SLOPE === 13 && BLOCK.STONE_STEPS === 14);
 ok("water is liquid not solid", (() => {
   const w = new VoxelWorld({});
   return w.get(0, 0, 0) === BLOCK.AIR;
@@ -76,17 +81,31 @@ ok("reserve border is plank", a.get(RESERVE.x0, 4, RESERVE.z0) === BLOCK.PLANK);
 }
 
 // ---- 网格化：隐藏面剔除 ----
+// 20.2A：顶/底面改为扇形拓扑，固定选项（无圆角/无唇/flat）下
+// 单块 = 顶扇 4 + 底扇 4 + 侧面 8 = 16 三角；剔除不变量以
+// “相邻界面上不存在法线沿 ±x 的三角形”为准。
 {
   const w = new VoxelWorld({ sizeX: 16, sizeY: 16, sizeZ: 16, seed: 1 });
+  const FLAT = { cornerSegments: 0, lips: false, textured: false };
   w.set(3, 3, 3, BLOCK.STONE, false);
   const chunk = w.chunkAt(3, 3, 3, false);
-  const data = buildChunkMeshData(w, chunk);
-  ok("single block has 6 faces", data.opaque.indices.length === 6 * 6);
+  const data = buildChunkMeshData(w, chunk, FLAT);
+  ok("single block triangulated (fan topology)", data.opaque.indices.length === 16 * 3);
   w.set(4, 3, 3, BLOCK.STONE, false);
-  const data2 = buildChunkMeshData(w, chunk);
-  ok("two adjacent blocks have 10 faces", data2.opaque.indices.length === 10 * 6);
+  const data2 = buildChunkMeshData(w, chunk, FLAT);
+  ok("two adjacent blocks cull shared faces", data2.opaque.indices.length === 28 * 3);
+  let interfaceTris = 0;
+  for (let t = 0; t < data2.opaque.indices.length; t += 3) {
+    const i0 = data2.opaque.indices[t];
+    const cx = (data2.opaque.positions[i0 * 3]
+      + data2.opaque.positions[data2.opaque.indices[t + 1] * 3]
+      + data2.opaque.positions[data2.opaque.indices[t + 2] * 3]) / 3;
+    const nx = data2.opaque.normals[i0 * 3];
+    if (Math.abs(cx - 4) < 1e-6 && Math.abs(Math.abs(nx) - 1) < 1e-6) interfaceTris += 1;
+  }
+  ok("no triangles on the culled interface plane", interfaceTris === 0);
   w.set(5, 3, 3, BLOCK.WATER, false);
-  const data3 = buildChunkMeshData(w, chunk);
+  const data3 = buildChunkMeshData(w, chunk, FLAT);
   ok("water goes to water channel", data3.water.indices.length > 0);
 }
 

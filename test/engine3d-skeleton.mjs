@@ -55,8 +55,12 @@ function moduleMeta(name) {
 const metas = new Map(EXPECTED.map((n) => [n, moduleMeta(n)]));
 ok("all 16 module dirs present with MODULE meta",
   EXPECTED.every((n) => metas.get(n).name === n));
+// 20.2A：engine/rendering 已推进到 20.2A，其余已实现模块仍为 20.1
+const ADVANCED_202A = new Set(["engine", "rendering"]);
 ok("implemented modules declare stage 20.1",
-  [...IMPLEMENTED_201].every((n) => metas.get(n).stage === "20.1"));
+  [...IMPLEMENTED_201].every((n) => ADVANCED_202A.has(n) || metas.get(n).stage === "20.1"));
+ok("20.2A advanced modules declare stage 20.2A",
+  [...ADVANCED_202A].every((n) => metas.get(n).stage === "20.2A"));
 ok("untouched modules honestly remain 20.0-skeleton",
   [...STILL_SKELETON].every((n) => metas.get(n).stage === "20.0-skeleton"));
 

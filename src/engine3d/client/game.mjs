@@ -100,9 +100,12 @@ async function enterWorld() {
 
   try {
     setProgress("生成体素世界…", 0.3);
+    // ?scene=showcase 进入 20.2A 美术验收世界（独立存档，隔离真实数据）
+    const sceneParam = new URLSearchParams(location.search).get("scene");
     engine = new Engine({
       canvas: $("gl"),
       quality: "medium",
+      scene: sceneParam === "showcase" ? "showcase" : "test",
       onEvent: (type, payload) => {
         if (type === "toast") hud.toast(payload.text, payload.kind);
         if (type === "path") hud.toast("正在前往目的地…", "info", 1400);
@@ -138,7 +141,7 @@ async function enterWorld() {
   buildHotbar(hud);
   $("btnJump").addEventListener("pointerdown", (e) => { e.preventDefault(); input.pressJump(); });
   $("btnInteract").addEventListener("click", () => engine.interactAhead());
-  $("btnBuild").addEventListener("click", () => hud.toast("建造功能将在 20.2 阶段开放，当前未开放", "warn"));
+  $("btnBuild").addEventListener("click", () => hud.toast("建造功能尚未开放（后续阶段），当前为未开放状态", "warn"));
   $("btnExit").addEventListener("click", exitWorld);
   $("btnSettings").addEventListener("click", () => {
     const panel = $("settingsPanel");
@@ -181,15 +184,21 @@ async function enterWorld() {
 
 function buildHotbar(hud) {
   const bar = $("hotbar");
-  const colors = { grass: "#77b255", dirt: "#8a6844", stone: "#8d8d94", sand: "#e3d29b", water: "#3f8fbf", plank: "#b08954" };
+  const colors = {
+    grass: "#77b255", dirt: "#8a6844", stone: "#8d8d94", sand: "#e3d29b",
+    water: "#3f8fbf", plank: "#b08954", snow: "#f2f7f5",
+    farmland_dry: "#9a6b43", farmland_wet: "#6f4c30",
+    stone_brick: "#9a938a", moss_rock: "#7d8f6d"
+  };
   for (const id of BLOCK_IDS) {
     const def = blockDef(id);
+    if (def.previewOnly) continue; // 预览形态只在验收场景展示台陈列
     const slot = document.createElement("div");
     slot.className = "slot";
     slot.style.background = colors[def.id] || "#888";
     slot.textContent = def.name;
     slot.setAttribute("data-hud", "");
-    slot.addEventListener("click", () => hud.toast("建造功能将在 20.2 阶段开放，快捷栏当前仅展示方块目录", "warn"));
+    slot.addEventListener("click", () => hud.toast("建造功能尚未开放，快捷栏当前仅展示方块目录", "warn"));
     bar.appendChild(slot);
   }
   const note = document.createElement("span");

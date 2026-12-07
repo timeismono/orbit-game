@@ -12,20 +12,25 @@ import * as THREE from "three";
 import { chunkKey } from "../voxel/index.mjs";
 import { buildChunkMeshData } from "../voxel/mesher.mjs";
 import { MaterialRegistry } from "./materials.mjs";
+import { buildDecorations, disposeDecorations } from "./decorations.mjs";
 
 export const MODULE = Object.freeze({
   name: "rendering",
-  stage: "20.1",
+  stage: "20.2A",
   dependsOn: Object.freeze(["engine", "voxel", "assets"])
 });
 
 export const QUALITY_TIERS = Object.freeze(["low", "medium", "high"]);
 
-/** 画质档位参数：像素比上限、阴影、抗锯齿（创建时生效）。 */
+/**
+ * 画质档位参数：像素比上限、阴影、抗锯齿（创建时生效），以及
+ * 20.2A 的几何分级：圆角分段 cornerSegments（低 1 / 中 2 /
+ * 高 3）与装饰密度 decorDensity。
+ */
 export const QUALITY_PRESETS = Object.freeze({
-  low: { dprCap: 1, shadows: false, shadowMapSize: 0, antialias: false },
-  medium: { dprCap: 1.5, shadows: true, shadowMapSize: 1024, antialias: true },
-  high: { dprCap: 2, shadows: true, shadowMapSize: 2048, antialias: true }
+  low: { dprCap: 1, shadows: false, shadowMapSize: 0, antialias: false, cornerSegments: 1, decorDensity: 0.45 },
+  medium: { dprCap: 1.5, shadows: true, shadowMapSize: 1024, antialias: true, cornerSegments: 2, decorDensity: 0.75 },
+  high: { dprCap: 2, shadows: true, shadowMapSize: 2048, antialias: true, cornerSegments: 3, decorDensity: 1 }
 });
 
 export class GameRenderer {
@@ -34,9 +39,36 @@ export class GameRenderer {
     this.quality = QUALITY_PRESETS[quality] ? quality : "medium";
     this.materials = new MaterialRegistry();
     this.chunkMeshes = new Map(); // chunkKey -> {opaque?: Mesh, water?: Mesh}
+    this.decorations = null;
     this.disposed = false;
+    this._flowT = 0;
+    // mesher 选项：textured 在 prepare() 后按图集加载结果确定
+    this.meshOptions = {
+      textured: false,
+      cornerSegments: QUALITY_PRESETS[this.quality].cornerSegments,
+      lips: true
+    };
     this._buildThree();
     this._buildScene();
+  }
+
+  /**
+   * 构建世界前调用：加载地形图集。成功 -> textured 模式；
+   * 失败 -> flat 占位色模式（状态经 materialStatus 如实暴露）。
+   */
+  async prepare() {
+    const status = await this.materials.prepareTerrain();
+    this.meshOptions.textured = status === "atlas";
+    return status;
+  }
+
+  /** 材质状态（Debug 面板/测试用）：terrain 与当前 mesher 模式。 */
+  materialStatus() {
+    return {
+      terrain: this.materials.terrainStatus,
+      textured: this.meshOptions.textured,
+      cornerSegments: this.meshOptions.cornerSegments
+    };
   }
 
   _buildThree() {
@@ -48,6 +80,9 @@ export class GameRenderer {
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.dprCap));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    // 20.2A：ACES 电影级色调映射，压制过曝/过饱和
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.12;
     if (preset.shadows) {
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -57,11 +92,11 @@ export class GameRenderer {
   _buildScene() {
     const preset = QUALITY_PRESETS[this.quality];
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x9fc7e8);
-    this.scene.fog = new THREE.Fog(0x9fc7e8, 55, 110);
-    const hemi = new THREE.HemisphereLight(0xdff2ff, 0x6a7f56, 0.95);
+    this.scene.background = new THREE.Color(0x9fd0ee);
+    this.scene.fog = new THREE.Fog(0x9fd0ee, 60, 125);
+    const hemi = new THREE.HemisphereLight(0xe6f3ff, 0x71855a, 1.0);
     this.scene.add(hemi);
-    const sun = new THREE.DirectionalLight(0xfff2d8, 1.6);
+    const sun = new THREE.DirectionalLight(0xffe9c4, 2.0);
     sun.position.set(-18, 30, -12);
     if (preset.shadows) {
       sun.castShadow = true;
@@ -87,13 +122,26 @@ export class GameRenderer {
   buildWorld(world) {
     this.world = world;
     for (const chunk of world.allChunks()) this.rebuildChunk(world, chunk);
+    this._buildDecorations();
+  }
+
+  _buildDecorations() {
+    if (this.decorations) {
+      this.worldGroup.remove(this.decorations);
+      disposeDecorations(this.decorations);
+      this.decorations = null;
+    }
+    if (!this.world || !Array.isArray(this.world.decorSpots)) return;
+    const preset = QUALITY_PRESETS[this.quality];
+    this.decorations = buildDecorations(this.world, { density: preset.decorDensity });
+    this.worldGroup.add(this.decorations);
   }
 
   /** 局部重建一个区块（编辑/脏标记时调用），旧几何释放。 */
   rebuildChunk(world, chunk) {
     const key = chunkKey(chunk.coord);
     this._removeChunkMeshes(key);
-    const data = buildChunkMeshData(world, chunk);
+    const data = buildChunkMeshData(world, chunk, this.meshOptions);
     const entry = {};
     for (const channel of ["opaque", "water"]) {
       const d = data[channel];
@@ -102,6 +150,7 @@ export class GameRenderer {
       geo.setAttribute("position", new THREE.BufferAttribute(d.positions, 3));
       geo.setAttribute("normal", new THREE.BufferAttribute(d.normals, 3));
       geo.setAttribute("color", new THREE.BufferAttribute(d.colors, 3));
+      geo.setAttribute("uv", new THREE.BufferAttribute(d.uvs, 2));
       geo.setIndex(new THREE.BufferAttribute(d.indices, 1));
       geo.computeBoundingSphere();
       const mesh = new THREE.Mesh(geo, this.materials.get(channel === "water" ? "voxel-water" : "voxel-opaque"));
@@ -153,6 +202,22 @@ export class GameRenderer {
     }
     // 材质 needsUpdate 才能让阴影开关生效
     for (const m of this.materials.materials.values()) m.needsUpdate = true;
+    // 20.2A：圆角分段/装饰密度随画质变化 -> 几何全量重建
+    this.meshOptions.cornerSegments = preset.cornerSegments;
+    if (this.world) {
+      for (const chunk of this.world.allChunks()) chunk.dirty = true;
+      this.refreshDirtyChunks(this.world);
+      this._buildDecorations();
+    }
+  }
+
+  /** 每帧更新：水面流动纹理缓慢偏移（世界空间 UV）。 */
+  update(dt) {
+    this._flowT += dt;
+    const flow = this.materials.flowTexture;
+    if (flow) {
+      flow.offset.set((this._flowT * 0.008) % 1, (this._flowT * 0.0053) % 1);
+    }
   }
 
   render(camera) {
@@ -182,6 +247,10 @@ export class GameRenderer {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    if (this.decorations) {
+      disposeDecorations(this.decorations);
+      this.decorations = null;
+    }
     for (const key of [...this.chunkMeshes.keys()]) this._removeChunkMeshes(key);
     this.scene.traverse((obj) => {
       if (obj.geometry && obj.name && !obj.name.startsWith("chunk:")) obj.geometry.dispose();

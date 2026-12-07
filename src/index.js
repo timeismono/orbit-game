@@ -16,6 +16,9 @@ import { handlePet } from "./pet.js";
 import { handleCoop } from "./coop.js";
 import { handleLife } from "./life.js";
 import petAtlas from "./pet-atlas.png";
+import terrainAlbedo from "./engine3d/assets/terrain-v2/atlas/terrain_albedo.png";
+import terrainNormal from "./engine3d/assets/terrain-v2/atlas/terrain_normal.png";
+import terrainRoughness from "./engine3d/assets/terrain-v2/atlas/terrain_roughness.png";
 
 
 import { handleLive } from "./room.js";
@@ -230,6 +233,17 @@ export default {
     }
     if ((request.method === "GET" || head) && path === "/world/pet-atlas.png") {
       return new Response(head ? null : petAtlas, {
+        headers: { "Content-Type": "image/png", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
+      });
+    }
+    // 20.2A：地形图集同源下发（白名单三张运行时图集，height 不下发）
+    const TERRAIN_FILES = {
+      "/world/terrain/terrain_albedo.png": terrainAlbedo,
+      "/world/terrain/terrain_normal.png": terrainNormal,
+      "/world/terrain/terrain_roughness.png": terrainRoughness
+    };
+    if ((request.method === "GET" || head) && Object.prototype.hasOwnProperty.call(TERRAIN_FILES, path)) {
+      return new Response(head ? null : TERRAIN_FILES[path], {
         headers: { "Content-Type": "image/png", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
       });
     }

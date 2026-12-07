@@ -14,6 +14,7 @@
 import * as THREE from "three";
 import { GameRenderer } from "../rendering/index.mjs";
 import { generateTestWorld, DEFAULT_SEED, SPAWN } from "../terrain/index.mjs";
+import { generateShowcaseWorld, SHOWCASE_WORLD_ID, SHOWCASE_SEED } from "../terrain/showcase.mjs";
 import { AssetManager, CHARACTER_ASSETS, getAssetDef } from "../assets/index.mjs";
 import { CharacterController } from "../character/index.mjs";
 import { CameraController } from "../camera/index.mjs";
@@ -24,7 +25,7 @@ import { createLocalStore } from "../persistence/index.mjs";
 
 export const MODULE = Object.freeze({
   name: "engine",
-  stage: "20.1",
+  stage: "20.2A",
   dependsOn: Object.freeze([])
 });
 
@@ -43,7 +44,11 @@ export class Engine {
    */
   constructor(config) {
     this.canvas = config.canvas;
-    this.worldId = config.worldId || "local-test-world";
+    // 20.2A：场景选择——"showcase" 为美术验收世界（独立
+    // worldId/存档键，与测试世界和情侣存档完全隔离）
+    this.sceneKind = config.scene === "showcase" ? "showcase" : "test";
+    this.worldId = config.worldId
+      || (this.sceneKind === "showcase" ? SHOWCASE_WORLD_ID : "local-test-world");
     this.quality = config.quality || "medium";
     this.onEvent = config.onEvent || (() => {});
     this.onFrame = config.onFrame || null; // 客户端每帧钩子（自由镜头移动等）
@@ -85,13 +90,19 @@ export class Engine {
 
   async init() {
     const doc = this.store.load();
-    const seed = doc && Number.isFinite(doc.seed) ? doc.seed : DEFAULT_SEED;
-    this.world = generateTestWorld(seed);
+    const defaultSeed = this.sceneKind === "showcase" ? SHOWCASE_SEED : DEFAULT_SEED;
+    const seed = doc && Number.isFinite(doc.seed) ? doc.seed : defaultSeed;
+    this.world = this.sceneKind === "showcase"
+      ? generateShowcaseWorld(seed)
+      : generateTestWorld(seed);
     if (doc) this.world.applyEdits(doc);
+    this.spawnCol = this.world.spawnPoint || SPAWN;
     this.renderer = new GameRenderer(this.canvas, { quality: this.quality });
+    // 图集先行：加载结果决定 mesher 的 textured/flat 模式
+    await this.renderer.prepare();
     this.renderer.buildWorld(this.world);
     this.camera = new THREE.PerspectiveCamera(58, 1, 0.1, 220);
-    this.camera.position.set(SPAWN.x - 4, 10, SPAWN.z + 8);
+    this.camera.position.set(this.spawnCol.x - 4, 10, this.spawnCol.z + 8);
     this.cameraController = new CameraController({ world: this.world, camera: this.camera });
     // 角色：本地测试世界由当前玩家扮演男孩槽位；女孩/猫咪随
     // 多人与宠物阶段入场（槽位映射见 assets 注册表）。
@@ -108,10 +119,11 @@ export class Engine {
     const def = getAssetDef(assetId);
     const loaded = await this.assets.loadModel(assetId);
     if (!this.character) {
-      const stand = this.world.standHeight(SPAWN.x, SPAWN.z) ?? 5;
+      const sc = this.spawnCol || SPAWN;
+      const stand = this.world.standHeight(sc.x, sc.z) ?? 5;
       this.character = new CharacterController({
         world: this.world,
-        spawn: { x: SPAWN.x + 0.5, y: stand, z: SPAWN.z + 0.5 },
+        spawn: { x: sc.x + 0.5, y: stand, z: sc.z + 0.5 },
         bodySize: def && def.collider
           ? { halfWidth: def.collider.half.x, height: def.collider.height }
           : {}
@@ -187,6 +199,7 @@ export class Engine {
       for (let i = 0; i < sub; i += 1) c.update(dt / sub);
     }
     this.cameraController.update(dt, c.position);
+    this.renderer.update(dt);
     if (this.onFrame) this.onFrame(dt);
     if (!this.contextLost) this.renderer.render(this.camera);
 
@@ -273,10 +286,13 @@ export class Engine {
   /** 重置本地世界：清存档并按默认种子重生（角色回到出生点）。 */
   async resetWorld() {
     this.store.clear();
-    this.world = generateTestWorld(DEFAULT_SEED);
+    this.world = this.sceneKind === "showcase"
+      ? generateShowcaseWorld(SHOWCASE_SEED)
+      : generateTestWorld(DEFAULT_SEED);
+    this.spawnCol = this.world.spawnPoint || SPAWN;
     this.renderer.buildWorld(this.world);
-    const stand = this.world.standHeight(SPAWN.x, SPAWN.z) ?? 5;
-    this.character.teleport(SPAWN.x + 0.5, stand, SPAWN.z + 0.5);
+    const stand = this.world.standHeight(this.spawnCol.x, this.spawnCol.z) ?? 5;
+    this.character.teleport(this.spawnCol.x + 0.5, stand, this.spawnCol.z + 0.5);
     return { ok: true };
   }
 
@@ -288,6 +304,9 @@ export class Engine {
       disposed: this.disposed,
       contextLost: this.contextLost,
       quality: this.quality,
+      scene: this.sceneKind,
+      worldId: this.worldId,
+      material: this.renderer ? this.renderer.materialStatus() : null,
       cameraMode: this.cameraController ? this.cameraController.mode : null,
       character: p ? {
         x: p.x, y: p.y, z: p.z,
