@@ -1,5 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
+import { tmpdir, homedir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const base = process.env.ORBIT_BASE || "http://127.0.0.1:8787";
@@ -52,12 +54,29 @@ async function register(suffix, nick) {
   if (!res.data.ok) throw new Error("register " + suffix + " " + res.status);
   return person;
 }
+// 第 18.2.1 阶段：d1() 跨平台化（原写死 Windows 路径 + npx wrangler@4）。
+// wrangler 解析顺序：ORBIT_WRANGLER 环境变量 → 工作区工具副本 → PATH 上
+// 的 wrangler → npx 兜底；状态目录：ORBIT_STATE_DIR → win32 沿用
+// C:\\Temp\\orbit-state，其它平台 /tmp/orbit-state（与本地 dev 服务一致）。
+// 只改测试基建，断言一字未动。
+function resolveWrangler() {
+  const fromEnv = process.env.ORBIT_WRANGLER;
+  if (fromEnv) return { cmd: fromEnv, prefix: [] };
+  const local = join(homedir(), "workspace", "tools", "wrangler4", "node_modules", ".bin", "wrangler");
+  if (existsSync(local)) return { cmd: local, prefix: [] };
+  const probe = spawnSync("wrangler", ["--version"], { encoding: "utf8" });
+  if (!probe.error && probe.status === 0) return { cmd: "wrangler", prefix: [] };
+  return { cmd: "npx", prefix: ["--yes", "wrangler@4"] };
+}
 function d1(sql) {
-  const file = "C:\\Temp\\orbit-probe\\farm-ripe.sql";
+  const file = join(tmpdir(), "orbit-farm-ripe-" + process.pid + ".sql");
   writeFileSync(file, sql, "utf8");
+  const stateDir = process.env.ORBIT_STATE_DIR || (process.platform === "win32" ? "C:\\Temp\\orbit-state" : "/tmp/orbit-state");
+  const { cmd, prefix } = resolveWrangler();
   const result = spawnSync(
-    "npx --yes wrangler@4 d1 execute waimai-db --local --persist-to C:\\Temp\\orbit-state --file " + file,
-    { cwd: root, encoding: "utf8", shell: true }
+    cmd,
+    [...prefix, "d1", "execute", "waimai-db", "--local", "--persist-to", stateDir, "--file", file],
+    { cwd: root, encoding: "utf8", shell: process.platform === "win32" }
   );
   if (result.status !== 0) throw new Error((result.stderr || result.stdout || "d1").slice(0, 600));
 }
