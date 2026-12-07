@@ -14,27 +14,42 @@ button{cursor:pointer;border:0;background:transparent}
 a{text-decoration:none}
 :focus-visible{outline:2px solid #8d6248;outline-offset:2px}
 .stage{position:relative;height:100svh;height:100dvh;overflow:hidden}
-#map{position:absolute;left:0;right:0;top:calc(52px + env(safe-area-inset-top, 0px));width:100%;height:calc(100% - 120px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));touch-action:none}
-.stage.sheet-open #map{height:calc(100% - 120px - 42vh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))}
-.glass{background:linear-gradient(180deg,rgba(255,252,247,.74),rgba(246,240,232,.56));border:1px solid rgba(255,255,255,.72);box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 10px 28px rgba(70,52,36,.12);backdrop-filter:blur(18px) saturate(1.35);-webkit-backdrop-filter:blur(18px) saturate(1.35)}
-.status{position:absolute;left:8px;right:8px;top:calc(6px + env(safe-area-inset-top, 0px));z-index:3;display:flex;align-items:center;gap:8px;min-height:40px;padding:4px 10px;border-radius:18px;pointer-events:none;animation:breath 5.6s ease-in-out infinite}
-.status strong,.status span,.status a{pointer-events:auto}
-.status strong{font-size:12px;letter-spacing:.06em;white-space:nowrap}
-.status span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
-.status a{min-height:44px;display:inline-flex;align-items:center;white-space:nowrap}
+#map{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.glass{background:linear-gradient(180deg,rgba(255,252,247,.74),rgba(246,240,232,.56));border:1px solid rgba(255,255,255,.72);box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 10px 28px rgba(70,52,36,.12);backdrop-filter:blur(16px) saturate(1.35);-webkit-backdrop-filter:blur(16px) saturate(1.35)}
+/* 第 17.6 阶段：HUD 改为悬浮液态玻璃小组件，画布全屏。 */
+#statusBar{position:absolute;left:8px;top:calc(8px + env(safe-area-inset-top, 0px));z-index:5;display:flex;align-items:center;gap:8px;max-width:min(52vw,430px);padding:5px 12px 5px 7px;border-radius:20px;animation:breath 5.6s ease-in-out infinite}
+.avatars{display:flex;flex:none}
+.avatar{width:30px;height:30px;border-radius:50%;background:rgba(255,250,243,.92);border:1px solid rgba(255,255,255,.85);display:inline-flex;align-items:center;justify-content:center;font-size:15px;line-height:1;overflow:hidden}
+.avatar+.avatar{margin-left:-9px}
+.home-meta{display:flex;flex-direction:column;min-width:0}
+.home-meta strong{font-size:12.5px;letter-spacing:.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.home-sub{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#statusBar a{flex:none;min-height:44px;display:inline-flex;align-items:center;font-size:12px;white-space:nowrap}
 @keyframes breath{50%{box-shadow:inset 0 1px 0 rgba(255,255,255,.95),0 12px 30px rgba(226,194,122,.32)}}
-.dock{position:absolute;left:0;right:0;bottom:0;z-index:3;display:flex;flex-direction:column;gap:8px;padding:0 8px calc(8px + env(safe-area-inset-bottom, 0px));pointer-events:none}
-.dock nav,.dock #sheet{pointer-events:auto}
-.dock nav{display:flex;gap:4px;padding:4px;border-radius:22px}
-.dock nav button{flex:1;min-width:0;min-height:44px;padding:0 2px;border-radius:16px;font-size:14px;white-space:nowrap}
-.dock nav button:active{transform:scale(.96)}
+#sysCluster{position:absolute;right:8px;top:calc(8px + env(safe-area-inset-top, 0px));z-index:5;display:flex;gap:6px;align-items:center}
+#weatherChip{padding:9px 12px;border-radius:999px;font-size:12px;white-space:nowrap}
+.hud-btn{display:inline-flex;align-items:center;gap:5px;min-height:40px;padding:0 12px;border-radius:999px;font-size:12px;white-space:nowrap}
+.hud-btn svg{width:16px;height:16px;flex:none}
+.hud-btn:active{transform:scale(.95)}
+.rail{position:absolute;top:50%;transform:translateY(-50%);z-index:5;display:flex;flex-direction:column;gap:4px;padding:5px;border-radius:19px}
+.rail-left{left:8px}
+.rail-right{right:8px}
+.rail-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;width:52px;min-height:50px;padding:5px 2px;border-radius:14px;font-size:11px;line-height:1.2}
+.rail-btn svg{width:21px;height:21px}
+.rail-btn:active{transform:scale(.94)}
+.rail-btn.on{background:rgba(141,98,72,.88);color:#fffaf3}
+.dock{position:absolute;left:0;right:0;bottom:0;z-index:4;display:flex;flex-direction:column;gap:8px;padding:0 8px calc(8px + env(safe-area-inset-bottom, 0px));pointer-events:none}
+.dock>*{pointer-events:auto}
+#dockBar{display:flex;align-items:center;gap:10px;padding:6px 8px 6px 14px;border-radius:18px}
+#inspector{flex:1;min-width:0;margin:0;font-size:12.5px}
+#stopMove{flex:none;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.8)}
+.stage.building #dockBar{display:none}
 #sheet{max-height:42vh;overflow:auto;border-radius:22px;padding:10px 12px;touch-action:pan-y;transition:max-height .42s cubic-bezier(.2,1.15,.32,1),opacity .28s ease,transform .42s cubic-bezier(.2,1.15,.32,1)}
 #sheet.shut{max-height:0;opacity:0;padding-top:0;padding-bottom:0;overflow:hidden;pointer-events:none;border-width:0;transform:translateY(12px)}
 .quiet,#lookLine,#legacyNote,#playBox p{margin:0 0 8px;font-size:12px;color:#5c4636}
 .tools,#playBox{display:flex;flex-wrap:wrap;gap:8px}
-.tools button,#playBox button{min-height:44px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.72)}
-#buildbar{display:flex;gap:8px;overflow-x:auto;padding-bottom:8px;scrollbar-width:none}
-#buildbar[hidden]{display:none}
+.tools button,#playBox button,.tools a{min-height:44px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.72)}
+.tools a{display:inline-flex;align-items:center}
 #farmbox,#petbox,#lifebox{display:flex;flex-direction:column;gap:8px;max-height:34vh;overflow:auto;margin-bottom:8px;padding:10px 12px;border-radius:16px;background:rgba(255,250,243,.72);border:1px solid rgba(255,255,255,.72)}
 #lifebox{max-height:36vh}
 #farmbox[hidden],#petbox[hidden],#lifebox[hidden],#exploreBox[hidden],#playBox[hidden]{display:none}
@@ -43,73 +58,98 @@ a{text-decoration:none}
 #lifebox textarea{min-height:72px;width:100%;padding:8px 12px;border-radius:16px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.8)}
 #farmbox p,#petbox p,#lifebox p{margin:0;font-size:12px;color:#5c4636}
 #lifebox img{display:block;max-width:100%;border-radius:12px}
-#coopbox{position:absolute;z-index:5;display:flex;flex-direction:column;gap:8px;width:min(280px,calc(100% - 24px));max-height:46vh;overflow:auto;padding:12px;border-radius:22px;background:rgba(255,250,243,.42);border:1px solid rgba(255,255,255,.72);box-shadow:0 18px 40px rgba(90,60,40,.16);backdrop-filter:blur(18px) saturate(1.35);-webkit-backdrop-filter:blur(18px) saturate(1.35)}
+#coopbox{position:absolute;z-index:7;display:flex;flex-direction:column;gap:8px;width:min(280px,calc(100% - 24px));max-height:46vh;overflow:auto;padding:12px;border-radius:22px;background:rgba(255,250,243,.42);border:1px solid rgba(255,255,255,.72);box-shadow:0 18px 40px rgba(90,60,40,.16);backdrop-filter:blur(18px) saturate(1.35);-webkit-backdrop-filter:blur(18px) saturate(1.35)}
 #coopbox[hidden]{display:none}
 #coopbox button{min-height:44px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.72)}
 #coopbox button:disabled{opacity:.45}
 #coopbox p{margin:0;font-size:12px;color:#5c4636}
 #coopbox img{display:block;border-radius:12px}
-#buildbar button,#buildbar span{flex:none;min-height:44px;display:inline-flex;align-items:center;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.8)}
-/* 第 17.5 阶段：建造面板布局（左侧物件面板 / 右侧工具列 / 底部提示胶囊） */
-#buildbar{display:block;overflow:visible;padding:0}
-#buildbar .build-side{position:fixed;left:8px;top:calc(60px + env(safe-area-inset-top, 0px));bottom:calc(158px + env(safe-area-inset-bottom, 0px));width:min(178px,44vw);display:flex;flex-direction:column;gap:6px;padding:8px;border-radius:18px;background:rgba(255,250,243,.85);border:1px solid rgba(255,255,255,.72);box-shadow:0 14px 30px rgba(90,60,40,.18);backdrop-filter:blur(14px) saturate(1.3);-webkit-backdrop-filter:blur(14px) saturate(1.3);pointer-events:auto;z-index:6}
-#buildbar .build-dust{align-self:flex-start;min-height:32px;padding:0 10px;font-size:13px;font-weight:600}
-#buildbar .build-search{min-height:36px;border-radius:999px;border:1px solid rgba(93,70,54,.28);padding:0 12px;background:rgba(255,255,255,.9);font-size:13px;color:#5c4636;flex:none}
-#buildbar .build-cats{display:flex;flex-wrap:wrap;gap:4px;flex:none}
-#buildbar .build-cats button{min-height:28px;padding:0 8px;font-size:12px;border-radius:999px}
-#buildbar .build-cats button.on{background:#8d6248;color:#fffaf3;border-color:#8d6248}
-#buildbar .build-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;overflow-y:auto;align-content:start;padding:2px}
-#buildbar .build-item{flex-direction:column;justify-content:center;gap:2px;min-height:66px;padding:6px 2px;border-radius:14px;font-size:11px;line-height:1.25;text-align:center}
-#buildbar .build-item img{width:40px;height:40px;object-fit:contain;pointer-events:none}
-#buildbar .build-item:disabled{opacity:.45}
-#buildbar .build-tools{position:fixed;right:8px;top:32%;display:flex;flex-direction:column;gap:6px;pointer-events:auto;z-index:6}
-#buildbar .build-tools button{justify-content:center;min-width:54px;border-radius:14px;box-shadow:0 8px 20px rgba(90,60,40,.16)}
-#buildbar .build-tools button:disabled{opacity:.45}
-#buildbar #buildConfirm{background:#8d6248;color:#fffaf3;border-color:#8d6248}
-#buildbar #buildConfirm:disabled{background:rgba(255,250,243,.8);color:#5c4636}
-#buildbar .build-hint{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(112px + env(safe-area-inset-bottom, 0px));max-width:min(540px,88vw);padding:8px 16px;border-radius:999px;background:rgba(61,45,32,.8);color:#fdf6ec;font-size:12px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;z-index:6}
+/* 第 17.6 阶段：建造坞——底部横向资产栏（真实缩略图滑动）+ 分类 + 工具行，17.5 左侧大面板退役。 */
+#buildbar[hidden]{display:none}
+.build-dock{display:flex;flex-direction:column;gap:7px;padding:9px 10px;border-radius:20px}
+.build-head{display:flex;align-items:center;gap:8px}
+.build-dust{flex:none;font-size:13px;font-weight:600;white-space:nowrap}
+.build-head button{flex:none;min-height:36px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.8);font-size:12px;white-space:nowrap}
+.build-search{flex:1;min-width:80px;min-height:36px;border-radius:999px;border:1px solid rgba(93,70,54,.28);padding:0 12px;background:rgba(255,255,255,.9);font-size:13px;color:#5c4636}
+.build-cats{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+.build-cats button{flex:none;min-height:30px;padding:0 10px;font-size:12px;border-radius:999px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.72)}
+.build-cats button.on{background:#8d6248;color:#fffaf3;border-color:#8d6248}
+.build-rail{display:flex;gap:6px;overflow-x:auto;padding:2px;scrollbar-width:none}
+.build-rail>button{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:66px;min-height:64px;padding:5px 2px;border-radius:14px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.8);font-size:11px;line-height:1.25;text-align:center}
+.build-rail>button img{width:38px;height:38px;object-fit:contain;pointer-events:none}
+.build-rail>button:disabled{opacity:.45}
+.build-toolsrow{display:flex;align-items:center;gap:6px}
+.build-hint{flex:1;min-width:0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.build-toolsrow button{flex:none;min-height:40px;padding:0 13px;border-radius:999px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.85)}
+.build-toolsrow button:disabled{opacity:.45}
+.build-toolsrow #buildConfirm{background:#8d6248;color:#fffaf3;border-color:#8d6248}
+.build-toolsrow #buildConfirm:disabled{background:rgba(255,250,243,.8);color:#5c4636}
 #chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:8px;scrollbar-width:none}
+#chips[hidden]{display:none}
 #chips button{flex:none;min-height:44px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.72)}
-.bubble{position:absolute;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom, 0px));z-index:4;margin:0;border-radius:16px;padding:8px 12px;background:rgba(255,250,243,.72);border:1px solid rgba(255,255,255,.8);box-shadow:inset 0 1px 0 rgba(255,255,255,.8);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);font-size:12px;pointer-events:none}
-.stage.sheet-open .bubble{bottom:calc(42vh + 76px + env(safe-area-inset-bottom, 0px))}
-#interact{bottom:calc(118px + env(safe-area-inset-bottom, 0px));pointer-events:auto;max-height:28vh;overflow:auto}
-.stage.sheet-open #interact{bottom:calc(42vh + 118px + env(safe-area-inset-bottom, 0px))}
+.bubble{position:absolute;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom, 0px));z-index:4;margin:0;border-radius:16px;padding:8px 12px;background:rgba(255,250,243,.72);border:1px solid rgba(255,255,255,.8);box-shadow:inset 0 1px 0 rgba(255,255,255,.8);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);font-size:12px;pointer-events:none}
+.stage.sheet-open .bubble{bottom:calc(42vh + 92px + env(safe-area-inset-bottom, 0px))}
+#interact{pointer-events:auto;max-height:28vh;overflow:auto}
 #interact[hidden]{display:none}
 #interact p{margin:4px 0}
 #interact .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 #interact button{min-height:44px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.8)}
 #interact button:disabled{opacity:.45}
 @media (prefers-reduced-motion:reduce){
-  .status{animation:none}
+  #statusBar{animation:none}
   #sheet{transition:none}
-  .dock nav button:active{transform:none}
+  .rail-btn:active,.hud-btn:active{transform:none}
 }
-body.still .status{animation:none}
+body.still #statusBar{animation:none}
 body.still #sheet{transition:none}
-@media (max-width:360px){
-  .dock nav button{font-size:13px}
-  .status strong{font-size:11px}
+@media (max-width:620px){
+  #statusBar a{display:none}
+  #statusBar{max-width:46vw}
+  #sysCluster{flex-wrap:wrap;justify-content:flex-end;max-width:52vw}
+  #weatherChip{order:3}
+}
+@media (max-width:380px){
+  #weatherChip{display:none}
+  .home-meta strong{font-size:11.5px}
 }
 @media(orientation:landscape) and (max-height:500px){
   .quiet{display:none}
-  #map{top:calc(46px + env(safe-area-inset-top, 0px));height:calc(100% - 106px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))}
-  .stage.sheet-open #map{height:calc(100% - 106px - 34vh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))}
   #sheet{max-height:34vh}
-  .stage.sheet-open .bubble{bottom:calc(34vh + 68px + env(safe-area-inset-bottom, 0px))}
-  .stage.sheet-open #interact{bottom:calc(34vh + 108px + env(safe-area-inset-bottom, 0px))}
+  .rail-btn{min-height:42px;width:48px;font-size:10.5px}
+  .rail-btn svg{width:18px;height:18px}
+  .stage.sheet-open .bubble{bottom:calc(34vh + 84px + env(safe-area-inset-bottom, 0px))}
 }
 </style>
 </head>
 <body>
 <main class="stage">
-  <header class="status glass" id="statusBar">
-    <strong>ORBIT · OUR LIFE</strong>
-    <span id="presence">对方的在线状态会显示在这里。</span>
-    <a href="/">返回首页</a>
-  </header>
   <canvas id="map" aria-label="屋前庭院"></canvas>
+  <header class="glass" id="statusBar">
+    <span class="avatars"><span class="avatar" id="avatarMe">我</span><span class="avatar" id="avatarPartner">TA</span></span>
+    <span class="home-meta">
+      <strong id="homeName">ORBIT · OUR LIFE</strong>
+      <span class="home-sub"><span id="presence">对方的在线状态会显示在这里。</span><span id="homeDays"></span></span>
+    </span>
+    <a href="/">首页</a>
+  </header>
+  <div id="sysCluster">
+    <span class="glass" id="weatherChip">天气加载中</span>
+    <button class="glass hud-btn" id="qualityToggle" type="button" aria-label="切换画质"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3.5l1.9 5.1 5.4.3-4.2 3.4 1.4 5.2L12 14.3l-4.5 3.2 1.4-5.2-4.2-3.4 5.4-.3z"/></svg><span class="btn-label">高画质</span></button>
+    <button class="glass hud-btn" id="exploreToggle" type="button" aria-label="设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg><span class="btn-label">设置</span></button>
+  </div>
+  <nav class="rail rail-left glass" aria-label="常用功能">
+    <button class="rail-btn" id="buildToggle" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-7 8 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/></svg><span class="btn-label">建造</span></button>
+    <button class="rail-btn" id="farmToggle" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4C10 4 4 10 4 20c10 0 16-6 16-16z"/><path d="M4 20C7 14 11 10 16 8"/></svg><span class="btn-label">田地</span></button>
+    <button class="rail-btn" id="petToggle" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 10.5L4.6 4.8 9.2 7"/><path d="M18.5 10.5l.9-5.7L14.8 7"/><circle cx="12" cy="13.8" r="6.3"/></svg><span class="btn-label">猫咪</span></button>
+    <button class="rail-btn" id="lifeToggle" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.5H19V20H6.5z"/><path d="M6.5 3.5V20"/><path d="M10 8h5.5M10 12h5.5"/></svg><span class="btn-label">记录</span></button>
+  </nav>
+  <nav class="rail rail-right glass" aria-label="视角与互动">
+    <button class="rail-btn" id="viewToggle" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg><span class="btn-label">2.5D 视图</span></button>
+    <button class="rail-btn" id="resetView" type="button" aria-label="复位视角"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7.5" width="18" height="12.5" rx="2"/><circle cx="12" cy="13.5" r="3.2"/><path d="M8.5 7.5L10 4.5h4l1.5 3"/></svg><span class="btn-label">相机</span></button>
+    <button class="rail-btn" id="followToggle" type="button" aria-label="镜头跟随开关"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/></svg><span class="btn-label">跟随</span></button>
+    <button class="rail-btn" id="playToggle" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5h16v10.5h-9l-4.5 3.5v-3.5H4z"/></svg><span class="btn-label">互动</span></button>
+  </nav>
   <div id="coopbox" hidden></div>
-  <p id="inspector" class="bubble">点地面走路。点物体会走到跟前。拖动和双指缩放只移动画面。</p>
   <div id="interact" class="bubble" hidden></div>
   <div class="dock">
     <div id="sheet" class="glass shut">
@@ -121,29 +161,22 @@ body.still #sheet{transition:none}
         <div class="tools">
           <button id="zoomIn" type="button" aria-label="放大">放大</button>
           <button id="zoomOut" type="button" aria-label="缩小">缩小</button>
-          <button id="resetView" type="button" aria-label="复位视角">复位</button>
-          <button id="stopMove" type="button" aria-label="停下">停下</button>
-          <button id="qualityToggle" type="button">标准画质</button>
           <button id="motionToggle" type="button">动态随系统</button>
-          <button id="viewToggle" type="button">2.5D 视图</button>
+          <a href="/">首页</a>
         </div>
       </div>
       <div id="playBox" hidden>
-        <button id="farmToggle" type="button">田地</button>
-        <button id="petToggle" type="button">猫咪</button>
-        <p>点对方的角色可以一起互动。田地和猫咪从这里打开。</p>
+        <p>点对方的角色可以一起互动。田地和猫咪在左侧栏打开。</p>
       </div>
       <div id="lifebox" hidden></div>
       <div id="petbox" hidden></div>
       <div id="farmbox" hidden></div>
     </div>
     <div id="buildbar" hidden></div>
-    <nav class="glass" aria-label="操作">
-      <button id="exploreToggle" type="button">探索</button>
-      <button id="playToggle" type="button">互动</button>
-      <button id="buildToggle" type="button">建造</button>
-      <button id="lifeToggle" type="button">记录</button>
-    </nav>
+    <div id="dockBar" class="glass">
+      <p id="inspector">点地面走路。点物体会走到跟前。拖动和双指缩放只移动画面。</p>
+      <button id="stopMove" type="button" aria-label="停下">停下</button>
+    </div>
   </div>
 </main>
 <script type="module" src="/world/engine.js"></script>

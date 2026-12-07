@@ -4416,7 +4416,7 @@ async function boot() {
         loadLife().then((data) => { if (lifeOpen && data && data.ok) renderLife(data); });
         if (message.mailbox) {
           const button = document.getElementById("lifeToggle");
-          if (button) button.textContent = "记录 · 新信";
+          setBtnLabel(button, "记录 · 新信");
           if (panel) panel.textContent = "信箱有新的信。";
         }
       }
@@ -4945,22 +4945,27 @@ async function boot() {
     const bar = document.getElementById("buildbar");
     const toggle = document.getElementById("buildToggle");
     const chips = document.getElementById("chips");
-    if (toggle) toggle.textContent = snap.mode ? "完成" : "建造";
+    setBtnLabel(toggle, snap.mode ? "完成" : "建造");
+    const stageEl = document.querySelector(".stage");
+    if (stageEl) stageEl.classList.toggle("building", !!snap.mode);
     if (chips) chips.hidden = !!snap.mode;
     if (!bar) return;
     bar.hidden = !snap.mode;
     bar.replaceChildren();
     if (!snap.mode) return;
-    // 左侧物件面板
-    const side = document.createElement("div");
-    side.className = "build-side";
+    // 第 17.6 阶段：建造坞——底部横向资产栏（真实素材缩略图滑动选择）+ 分类行
+    // + 工具行；17.5 的左侧大面板退役，搜索保留为资产栏上方的可折叠小输入。
+    const dock = document.createElement("div");
+    dock.className = "build-dock glass";
+    const head = document.createElement("div");
+    head.className = "build-head";
     const dust = document.createElement("span");
     dust.className = "build-dust";
     dust.textContent = "星尘 " + snap.dust;
-    side.appendChild(dust);
+    head.appendChild(dust);
     const upcoming = snap.stages.find((item) => item.id === snap.stage + 1);
     if (upcoming) {
-      side.appendChild(buildButton(upcoming.status === "open" ? "扩建为" + upcoming.name : upcoming.name + "未开放", () => {
+      head.appendChild(buildButton(upcoming.status === "open" ? "扩建为" + upcoming.name : upcoming.name + "未开放", () => {
         postBuild({ op: "expand", revision: view.buildState().revision });
       }));
     }
@@ -4970,7 +4975,8 @@ async function boot() {
     search.placeholder = "Search";
     search.setAttribute("aria-label", "Search");
     search.value = buildQuery;
-    side.appendChild(search);
+    head.appendChild(search);
+    dock.appendChild(head);
     const cats = document.createElement("div");
     cats.className = "build-cats";
     for (const cat of BUILD_CATS) {
@@ -4981,9 +4987,9 @@ async function boot() {
       if (cat === buildTab) node.classList.add("on");
       cats.appendChild(node);
     }
-    side.appendChild(cats);
-    const grid = document.createElement("div");
-    grid.className = "build-grid";
+    dock.appendChild(cats);
+    const rail = document.createElement("div");
+    rail.className = "build-rail";
     if (buildTab === "地形") {
       for (const entry of TERRAIN_TOOLS) {
         const node = thumbButton(entry.thumb, entry.label + " 2", () => {
@@ -4991,7 +4997,7 @@ async function boot() {
           if (panel && chosen.message) panel.textContent = chosen.message;
         });
         node.dataset.name = entry.label;
-        grid.appendChild(node);
+        rail.appendChild(node);
       }
     }
     for (const item of snap.catalog) {
@@ -5010,7 +5016,7 @@ async function boot() {
         });
       node.dataset.name = item.name;
       node.disabled = item.unlockStage > snap.stage;
-      grid.appendChild(node);
+      rail.appendChild(node);
     }
     if (snap.mapId === "house-1") {
       for (const surface of snap.surfaces) {
@@ -5020,33 +5026,29 @@ async function boot() {
         });
         node.dataset.name = surface.name;
         node.disabled = current === surface.id;
-        grid.appendChild(node);
+        rail.appendChild(node);
       }
     }
-    side.appendChild(grid);
+    dock.appendChild(rail);
     search.addEventListener("input", () => {
       buildQuery = search.value;
       const query = buildQuery.trim();
-      for (const node of grid.children) {
+      for (const node of rail.children) {
         const name = node.dataset.name || "";
         node.style.display = !query || name.includes(query) ? "" : "none";
       }
     });
-    bar.appendChild(side);
-    // 右侧工具列
     const tools = document.createElement("div");
-    tools.className = "build-tools";
-    const confirm = buildButton("确认", () => postBuild(view.confirmOp()));
-    confirm.id = "buildConfirm";
-    confirm.disabled = !snap.draft || !snap.draft.valid;
-    tools.appendChild(confirm);
+    tools.className = "build-toolsrow";
+    const hint = document.createElement("span");
+    hint.className = "build-hint";
+    hint.textContent = snap.draft
+      ? (snap.draft.message || "拖动预览对准格子，点确认放下。")
+      : "选下面的物件放下预览 · 拖动对准格子 · 点已放下的东西可以挪动";
+    tools.appendChild(hint);
     tools.appendChild(buildButton("旋转", () => {
       const turned = view.rotateDraft();
       if (panel && turned.message) panel.textContent = turned.message;
-    }));
-    tools.appendChild(buildButton("取消", () => {
-      view.clearDraft();
-      if (panel) panel.textContent = "已取消。";
     }));
     const recycle = buildButton("收回", () => postBuild(view.recycleOp()));
     recycle.disabled = !snap.draft || !snap.draft.movingId;
@@ -5054,14 +5056,16 @@ async function boot() {
     const undo = buildButton("撤销", () => undoBuild());
     undo.disabled = !buildHistory.length;
     tools.appendChild(undo);
-    bar.appendChild(tools);
-    // 底部中央操作提示胶囊
-    const hint = document.createElement("div");
-    hint.className = "build-hint";
-    hint.textContent = snap.draft
-      ? (snap.draft.message || "拖动预览对准格子，点确认放下。")
-      : "选左侧物件放下预览 · 拖动对准格子 · 点已放下的东西可以挪动";
-    bar.appendChild(hint);
+    tools.appendChild(buildButton("取消", () => {
+      view.clearDraft();
+      if (panel) panel.textContent = "已取消。";
+    }));
+    const confirm = buildButton("确认", () => postBuild(view.confirmOp()));
+    confirm.id = "buildConfirm";
+    confirm.disabled = !snap.draft || !snap.draft.valid;
+    tools.appendChild(confirm);
+    dock.appendChild(tools);
+    bar.appendChild(dock);
   }
   function placeMenu(clientX, clientY) {
     const stage = document.querySelector(".stage");
@@ -5257,6 +5261,30 @@ async function boot() {
     if (sheet) sheet.classList.add("shut");
     if (stage) stage.classList.remove("sheet-open");
   }
+  function fillHomeChip(who) {
+    const name = document.getElementById("homeName");
+    if (!name) return;
+    const days = document.getElementById("homeDays");
+    const me = document.getElementById("avatarMe");
+    const partner = document.getElementById("avatarPartner");
+    if (who && who.state === "bound" && who.home) {
+      name.textContent = who.home.name || "我们的家园";
+      const mine = who.home.me || {};
+      const theirs = who.home.partner || {};
+      if (me) me.textContent = mine.emoji || (mine.nickName ? mine.nickName.slice(0, 1) : "我");
+      if (partner) partner.textContent = theirs.emoji || (theirs.nickName ? theirs.nickName.slice(0, 1) : "TA");
+      if (days) days.textContent = who.home.days != null ? " · " + (who.home.daysLabel || "相伴天数") + " " + who.home.days + " 天" : "";
+    } else {
+      name.textContent = "ORBIT · OUR LIFE";
+      if (days) days.textContent = "";
+    }
+  }
+  function setBtnLabel(node, text) {
+    if (!node) return;
+    const span = node.querySelector ? node.querySelector(".btn-label") : null;
+    if (span) span.textContent = text;
+    else node.textContent = text;
+  }
   function paintLook() {
     const look = view.lookState();
     const quality = document.getElementById("qualityToggle");
@@ -5264,7 +5292,12 @@ async function boot() {
     const line = document.getElementById("lookLine");
     const seasonName = { spring: "春", summer: "夏", autumn: "秋", winter: "冬" };
     const weatherName = { clear: "晴", rain: "雨", snow: "雪" };
-    if (quality) quality.textContent = look.quality === "low" ? "低画质" : "标准画质";
+    setBtnLabel(quality, look.quality === "low" ? "低画质" : look.quality === "mid" ? "中画质" : "高画质");
+    const chip = document.getElementById("weatherChip");
+    if (chip) {
+      const phaseName = { dawn: "清晨", noon: "正午", dusk: "黄昏", night: "夜晚" };
+      chip.textContent = (seasonName[look.season] || look.season) + " · " + (weatherName[look.weather] || look.weather) + " · " + (phaseName[look.phase] || "") + (look.festival ? " · " + look.festival : "");
+    }
     if (motion) motion.textContent = look.motion === "reduce" ? "减少动态" : look.motion === "full" ? "保留动态" : "动态随系统";
     if (line) line.textContent = (seasonName[look.season] || look.season) + " · " + (weatherName[look.weather] || look.weather) + (look.night ? " · 夜里" : " · 白天") + (look.festival ? " · " + look.festival : "") + "。节日装饰不改变走路和记录。";
   }
@@ -5291,8 +5324,11 @@ async function boot() {
   });
   document.getElementById("qualityToggle")?.addEventListener("click", () => {
     const look = view.lookState();
-    view.setLook({ quality: look.quality === "low" ? "full" : "low" });
+    const order = ["low", "mid", "full"];
+    const next = order[(order.indexOf(look.quality) + 1) % order.length];
+    view.setLook({ quality: next });
     paintLook();
+  setInterval(() => { paintLook(); }, 30000);
   });
   document.getElementById("motionToggle")?.addEventListener("click", () => {
     const look = view.lookState();
@@ -5302,12 +5338,24 @@ async function boot() {
   });
   const viewToggle = document.getElementById("viewToggle");
   function paintViewToggle() {
-    if (viewToggle) viewToggle.textContent = view.viewMode() === "iso" ? "2.5D 视图" : "平面视图";
+    setBtnLabel(viewToggle, view.viewMode() === "iso" ? "2.5D 视图" : "平面视图");
   }
   paintViewToggle();
   viewToggle?.addEventListener("click", () => {
     view.setViewMode(view.viewMode() === "iso" ? "flat" : "iso");
     paintViewToggle();
+  });
+  const followToggle = document.getElementById("followToggle");
+  function paintFollow() {
+    if (!followToggle) return;
+    followToggle.classList.toggle("on", view.followEnabled());
+    followToggle.setAttribute("aria-pressed", view.followEnabled() ? "true" : "false");
+  }
+  paintFollow();
+  followToggle?.addEventListener("click", () => {
+    view.setFollowEnabled(!view.followEnabled());
+    paintFollow();
+    if (panel) panel.textContent = view.followEnabled() ? "镜头会跟着你走。" : "镜头先停在这里，走路时不会跟随。";
   });
   document.getElementById("petToggle")?.addEventListener("click", () => {
     if (petOpen) {
@@ -5343,7 +5391,7 @@ async function boot() {
       bodies: items.map((item) => item.body || "")
     };
     const button = document.getElementById("lifeToggle");
-    if (button) button.textContent = data && data.unread ? "记录 · 新信" : "记录";
+    setBtnLabel(button, data && data.unread ? "记录 · 新信" : "记录");
   }
   async function loadLife() {
     const res = await fetch("/api/world/life", { credentials: "same-origin" });
@@ -5646,6 +5694,7 @@ async function boot() {
   paintLook();
   const who = await fetch("/api/world", { credentials: "same-origin" }).then((res) => res.json()).catch(() => null);
   view.setRelation(who || { state: "guest", home: null, activity: null });
+  fillHomeChip(who);
   if (who && who.state === "bound" && who.home) {
     view.setActors({ "slot-a": { emoji: who.home.me.emoji || "·", name: who.home.me.nickName } });
     await loadBuild();
