@@ -130,6 +130,20 @@ import asset_terrain_slope_01 from "./assets/terrain_slope_01.webp";
 import asset_terrain_top_grass_a from "./assets/terrain_top_grass_a.webp";
 import asset_terrain_top_grass_b from "./assets/terrain_top_grass_b.webp";
 import asset_terrain_top_grass_c from "./assets/terrain_top_grass_c.webp";
+import asset_terrain_top_grass_d from "./assets/terrain_top_grass_d.webp";
+import asset_terrain_top_grass_e from "./assets/terrain_top_grass_e.webp";
+import asset_terrain_top_grass_f from "./assets/terrain_top_grass_f.webp";
+import asset_decor_tuft_01 from "./assets/decor_tuft_01.webp";
+import asset_decor_flower_01 from "./assets/decor_flower_01.webp";
+import asset_decor_pebble_01 from "./assets/decor_pebble_01.webp";
+import asset_decor_leaf_01 from "./assets/decor_leaf_01.webp";
+import asset_prop_bed_01 from "./assets/prop_bed_01.webp";
+import asset_prop_sofa_01 from "./assets/prop_sofa_01.webp";
+import asset_prop_shelf_01 from "./assets/prop_shelf_01.webp";
+import asset_prop_kitchen_01 from "./assets/prop_kitchen_01.webp";
+import asset_plant_tree_oak_01 from "./assets/plant_tree_oak_01.webp";
+import asset_plant_bush_01 from "./assets/plant_bush_01.webp";
+import asset_prop_rock_01 from "./assets/prop_rock_01.webp";
 import asset_terrain_waterfall_01 from "./assets/terrain_waterfall_01.webp";
 
 const WORLD_ASSETS = {
@@ -248,6 +262,20 @@ const WORLD_ASSETS = {
   "terrain_top_grass_a.webp": asset_terrain_top_grass_a,
   "terrain_top_grass_b.webp": asset_terrain_top_grass_b,
   "terrain_top_grass_c.webp": asset_terrain_top_grass_c,
+  "terrain_top_grass_d.webp": asset_terrain_top_grass_d,
+  "terrain_top_grass_e.webp": asset_terrain_top_grass_e,
+  "terrain_top_grass_f.webp": asset_terrain_top_grass_f,
+  "decor_tuft_01.webp": asset_decor_tuft_01,
+  "decor_flower_01.webp": asset_decor_flower_01,
+  "decor_pebble_01.webp": asset_decor_pebble_01,
+  "decor_leaf_01.webp": asset_decor_leaf_01,
+  "prop_bed_01.webp": asset_prop_bed_01,
+  "prop_sofa_01.webp": asset_prop_sofa_01,
+  "prop_shelf_01.webp": asset_prop_shelf_01,
+  "prop_kitchen_01.webp": asset_prop_kitchen_01,
+  "plant_tree_oak_01.webp": asset_plant_tree_oak_01,
+  "plant_bush_01.webp": asset_plant_bush_01,
+  "prop_rock_01.webp": asset_prop_rock_01,
   "terrain_waterfall_01.webp": asset_terrain_waterfall_01
 };
 

@@ -1,6 +1,6 @@
 {
  "version": 2,
- "stage": "17.3",
+ "stage": "18.2",
  "assets": [
   {
    "id": "building_cathouse_01",
@@ -2689,7 +2689,7 @@
     "frames": 1,
     "fps": 0
    },
-   "source": "stage17.3",
+   "source": "stage18.2",
    "terrainPart": "top",
    "width": 512,
    "height": 512
@@ -2714,6 +2714,310 @@
    },
    "animation": "static",
    "source": "stage17.4"
+  },
+  {
+   "id": "terrain_top_grass_d",
+   "file": "terrain_top_grass_d.webp",
+   "href": "/world/assets/terrain_top_grass_d.webp",
+   "width": 512,
+   "height": 512,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "tile",
+   "layer": "terrain-part",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "stage18.2",
+   "terrainPart": "top"
+  },
+  {
+   "id": "terrain_top_grass_e",
+   "file": "terrain_top_grass_e.webp",
+   "href": "/world/assets/terrain_top_grass_e.webp",
+   "width": 512,
+   "height": 512,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "tile",
+   "layer": "terrain-part",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "stage18.2",
+   "terrainPart": "top"
+  },
+  {
+   "id": "terrain_top_grass_f",
+   "file": "terrain_top_grass_f.webp",
+   "href": "/world/assets/terrain_top_grass_f.webp",
+   "width": 512,
+   "height": 512,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "tile",
+   "layer": "terrain-part",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "stage18.2",
+   "terrainPart": "top"
+  },
+  {
+   "id": "decor_tuft_01",
+   "file": "decor_tuft_01.webp",
+   "href": "/world/assets/decor_tuft_01.webp",
+   "width": 176,
+   "height": 176,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "tile",
+   "layer": "terrain-part",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "stage18.2",
+   "terrainPart": "decor"
+  },
+  {
+   "id": "decor_flower_01",
+   "file": "decor_flower_01.webp",
+   "href": "/world/assets/decor_flower_01.webp",
+   "width": 176,
+   "height": 176,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "tile",
+   "layer": "terrain-part",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "stage18.2",
+   "terrainPart": "decor"
+  },
+  {
+   "id": "decor_pebble_01",
+   "file": "decor_pebble_01.webp",
+   "href": "/world/assets/decor_pebble_01.webp",
+   "width": 176,
+   "height": 176,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "tile",
+   "layer": "terrain-part",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "stage18.2",
+   "terrainPart": "decor"
+  },
+  {
+   "id": "decor_leaf_01",
+   "file": "decor_leaf_01.webp",
+   "href": "/world/assets/decor_leaf_01.webp",
+   "width": 176,
+   "height": 176,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "tile",
+   "layer": "terrain-part",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "stage18.2",
+   "terrainPart": "decor"
+  },
+  {
+   "id": "prop_bed_01",
+   "file": "prop_bed_01.webp",
+   "href": "/world/assets/prop_bed_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 2,
+    "h": 2
+   },
+   "iw": 2.0,
+   "anchor": "bottom-center",
+   "layer": "furniture",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "stage18.2"
+  },
+  {
+   "id": "prop_sofa_01",
+   "file": "prop_sofa_01.webp",
+   "href": "/world/assets/prop_sofa_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 2,
+    "h": 1
+   },
+   "iw": 1.9,
+   "anchor": "bottom-center",
+   "layer": "furniture",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "stage18.2"
+  },
+  {
+   "id": "prop_shelf_01",
+   "file": "prop_shelf_01.webp",
+   "href": "/world/assets/prop_shelf_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "iw": 0.95,
+   "anchor": "bottom-center",
+   "layer": "furniture",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "stage18.2"
+  },
+  {
+   "id": "prop_kitchen_01",
+   "file": "prop_kitchen_01.webp",
+   "href": "/world/assets/prop_kitchen_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 2,
+    "h": 1
+   },
+   "iw": 1.9,
+   "anchor": "bottom-center",
+   "layer": "furniture",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "stage18.2"
+  },
+  {
+   "id": "plant_tree_oak_01",
+   "file": "plant_tree_oak_01.webp",
+   "href": "/world/assets/plant_tree_oak_01.webp",
+   "width": 512,
+   "height": 512,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "iw": 1.6,
+   "anchor": "bottom-center",
+   "layer": "plant",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "stage18.2",
+   "seasonVariants": {
+    "spring": "plant_tree_oak_01",
+    "summer": "plant_tree_oak_01"
+   },
+   "seasonNote": "秋冬变体未生成（18.2 取舍），引擎按当季回退基图"
+  },
+  {
+   "id": "plant_bush_01",
+   "file": "plant_bush_01.webp",
+   "href": "/world/assets/plant_bush_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "iw": 1.05,
+   "anchor": "bottom-center",
+   "layer": "plant",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "stage18.2",
+   "seasonVariants": {
+    "spring": "plant_bush_01",
+    "summer": "plant_bush_01"
+   },
+   "seasonNote": "秋冬变体未生成（18.2 取舍），引擎按当季回退基图"
+  },
+  {
+   "id": "prop_rock_01",
+   "file": "prop_rock_01.webp",
+   "href": "/world/assets/prop_rock_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "iw": 1.2,
+   "anchor": "bottom-center",
+   "layer": "furniture",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "stage18.2"
   }
  ]
 }
