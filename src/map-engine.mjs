@@ -330,7 +330,17 @@ export const ISO_ASSET_MAP = {
   chair: { id: "prop_table_chair_01", iwPerCell: 1.2 },
   nest: { id: "prop_catbed_01", iwPerCell: 1 },
   shed: { id: "building_warehouse_01", iwPerCell: 1.15 },
+  greenhouse: { id: "building_greenhouse_01", iwPerCell: 1.15 },
+  pavilion: { id: "building_pavilion_01", iwPerCell: 1.15 },
+  cathouse: { id: "building_cathouse_01", iwPerCell: 1.15 },
   bridge: { id: "prop_bridge_wood_01", iwPerCell: 0.9, deckLine: { base: 0.655, dip: 0.14 } }
+};
+
+// 第 17.3 阶段：建造物品旋转 90/270 时的侧向变体（iw 为绝对占格宽）。
+// 缺变体的物品保持原图（在 isoAssetFor 里按 built + rot 命中）。
+export const ISO_ROT_VARIANTS = {
+  bench: { id: "prop_bench_side_01", iw: 1.9 },
+  fence: { id: "prop_fence_wood_y_01", iw: 1.1 }
 };
 
 const ISO_TREES = [
@@ -362,6 +372,10 @@ export function isoAssetFor(object) {
     const pick = object.id === "vis-tree" ? ISO_TREES[0] : ISO_TREES[hash(String(object.id || "")) % ISO_TREES.length];
     return { id: pick.id, href: isoAssetHref(pick.id), iw: pick.iwPerCell * (Number(object.w) || 1) };
   }
+  if (object.built && (object.rot === 90 || object.rot === 270)) {
+    const variant = ISO_ROT_VARIANTS[shape] || ISO_ROT_VARIANTS[object.kind] || null;
+    if (variant) return { id: variant.id, href: isoAssetHref(variant.id), iw: variant.iw };
+  }
   const entry = ISO_ASSET_MAP[shape] || ISO_ASSET_MAP[object.kind] || null;
   if (!entry) return null;
   const out = { id: entry.id, href: isoAssetHref(entry.id), iw: entry.iwPerCell * (Number(object.w) || 1) };
@@ -374,6 +388,51 @@ export function isoIsDeck(object) {
   if (!object) return false;
   const art = object.art || {};
   return !!(art.deck || art.shape === "bridge" || object.kind === "bridge");
+}
+
+// 第 17.3 阶段：角色/宠物多帧选帧。按 mover 的 facing（s/n/e/w）与 pose 状态选帧组：
+// walk 四方向 4 帧循环（约 8fps，按传入时间步进）、run 正面用 run 帧组、其余方向
+// 用 walk 帧组加速（约 12fps）、动作姿势（sit/wave/hug/hand/use 等）用单帧、
+// idle 用对应方向静止帧（呼吸由绘制层做轻微纵向伸缩）。右向帧为左向的镜像
+// 素材文件（manifest 标 mirrored），绘制时不需要再翻转。无帧的对象返回 null，
+// 调用方回退 isoAssetFor / 原 painter。now 为毫秒时间戳（performance.now）。
+const ISO_DIR_OF_FACING = { s: "front", n: "back", e: "right", w: "left" };
+function isoFrameOf(id) {
+  return { id, href: isoAssetHref(id), iw: 0.9 };
+}
+export function isoFrameFor(object, now) {
+  if (!object) return null;
+  const t = Number(now) || 0;
+  if (object.id === "pet-bell") {
+    const pose = (object.art && object.art.pose) || "idle";
+    if (pose === "sleep") return isoFrameOf("char_cat_sleep");
+    if (pose === "eat") return isoFrameOf("char_cat_eat");
+    if (pose === "play") return isoFrameOf("char_cat_play");
+    if (pose === "pet") return isoFrameOf("char_cat_pet");
+    if (pose === "walk") return isoFrameOf("char_cat_walk_" + (Math.floor(t / 125) % 4));
+    return isoFrameOf("char_cat_sit_front");
+  }
+  const art = object.art || {};
+  if (object.layer === "character" && (object.kind === "person" || art.shape === "person")) {
+    const who = object.id === "slot-b" || object.id === "remote-partner" ? "char_girl_" : "char_boy_";
+    const pose = object.pose || { state: "idle", facing: "s" };
+    const dir = ISO_DIR_OF_FACING[pose.facing] || "front";
+    if (pose.state === "walk") return isoFrameOf(who + "walk_" + dir + "_" + (Math.floor(t / 125) % 4));
+    if (pose.state === "run") {
+      if (dir === "front") return isoFrameOf(who + "run_front_" + (Math.floor(t / 84) % 4));
+      return isoFrameOf(who + "walk_" + dir + "_" + (Math.floor(t / 84) % 4));
+    }
+    if (pose.state === "sit") return isoFrameOf(who + "sit");
+    if (pose.state === "wave") return isoFrameOf(who + "wave");
+    if (pose.state === "hug") return isoFrameOf(who + "hug");
+    if (pose.state === "hand") return isoFrameOf(who + "hold");
+    if (pose.state === "water" || pose.state === "watering") return isoFrameOf(who + "watering");
+    if (pose.state === "fish" || pose.state === "fishing") return isoFrameOf(who + "fishing");
+    if (pose.state === "build") return isoFrameOf(who + "build");
+    if (pose.state === "photo") return isoFrameOf(who + "wave");
+    return isoFrameOf(who + "idle_" + dir);
+  }
+  return null;
 }
 
 export function buildGrid(cols, rows, objects) {
@@ -1933,6 +1992,41 @@ export function createMap(canvas, map, objects, hooks) {
       project(object.x, object.y + object.h, 0)
     ].map(toScreen);
   }
+  // 第 17.3 阶段：地面纹理拆分。旧 3 种是带土层的立体块图（只作低透明叠纹），
+  // 新 3 种是纯地面顶部纹理，按格子基向量仿射贴进菱形并随机镜像。
+  const ISO_GRASS_LEGACY = ["terrain_grass_flat_01", "terrain_grass_flower_01", "terrain_grass_plain_01"];
+  const ISO_GRASS_TOPS = ["terrain_top_grass_a", "terrain_top_grass_b", "terrain_top_grass_c"];
+  const ISO_GRASS_FILL = ["#79b657", "#71ad50", "#7dbc60", "#76b25a", "#6fae52", "#82bd63"];
+  let isoWaterCells = new Set();
+  let isoGrassCells = new Set();
+  // 把方形纹理按格子基向量仿射贴进菱形：菱形是平行四边形，单位正方形可精确
+  // 映射，纹理方向与格子方向一致。flipX/flipY/swap 提供镜像与旋转变体。
+  function isoCellTexture(img, toScreen, gx, gy, flipX, flipY, swap) {
+    const t = toScreen(project(gx, gy, 0));
+    const r = toScreen(project(gx + 1, gy, 0));
+    const l = toScreen(project(gx, gy + 1, 0));
+    let ux = r.sx - t.sx;
+    let uy = r.sy - t.sy;
+    let vx = l.sx - t.sx;
+    let vy = l.sy - t.sy;
+    let ox = t.sx;
+    let oy = t.sy;
+    if (swap) { const px = ux; const py = uy; ux = vx; uy = vy; vx = px; vy = py; }
+    if (flipX) { ox += ux; oy += uy; ux = -ux; uy = -uy; }
+    if (flipY) { ox += vx; oy += vy; vx = -vx; vy = -vy; }
+    const base = ctx.getTransform();
+    ctx.save();
+    ctx.setTransform(base.multiply(new DOMMatrix([ux, uy, vx, vy, ox, oy])));
+    ctx.drawImage(img, 0, 0, 1, 1);
+    ctx.restore();
+  }
+  function isoWaterDir(x, y) {
+    if (isoWaterCells.has(x + ":" + (y + 1))) return "s";
+    if (isoWaterCells.has(x + ":" + (y - 1))) return "n";
+    if (isoWaterCells.has((x + 1) + ":" + y)) return "e";
+    if (isoWaterCells.has((x - 1) + ":" + y)) return "w";
+    return "";
+  }
   function isoGroundCell(object, toScreen, showGrid) {
     const pts = isoDiamond(toScreen, object.x, object.y);
     isoTrace(pts);
@@ -1940,20 +2034,47 @@ export function createMap(canvas, map, objects, hooks) {
       ctx.fillStyle = (object.art && object.art.fill) || "#e7d3b8";
       ctx.fill();
     } else {
-      const variant = (object.x * 7 + object.y * 13) % 3;
-      ctx.fillStyle = ["#79b657", "#71ad50", "#7dbc60"][variant];
+      const pick = (((object.x * 7 + object.y * 13) % 6) + 6) % 6;
+      ctx.fillStyle = ISO_GRASS_FILL[pick];
       ctx.fill();
-      const img = loadIsoImage(isoAssetHref(["terrain_grass_flat_01", "terrain_grass_flower_01", "terrain_grass_plain_01"][variant]));
-      if (img) {
-        const minX = Math.min(pts[0].sx, pts[1].sx, pts[2].sx, pts[3].sx);
-        const maxX = Math.max(pts[0].sx, pts[1].sx, pts[2].sx, pts[3].sx);
-        const minY = Math.min(pts[0].sy, pts[1].sy, pts[2].sy, pts[3].sy);
-        const maxY = Math.max(pts[0].sy, pts[1].sy, pts[2].sy, pts[3].sy);
-        ctx.save();
-        ctx.clip();
-        ctx.globalAlpha = 0.5;
-        ctx.drawImage(img, minX, minY, maxX - minX, maxY - minY);
-        ctx.restore();
+      if (pick < 3) {
+        const img = loadIsoImage(isoAssetHref(ISO_GRASS_LEGACY[pick]));
+        if (img) {
+          const minX = Math.min(pts[0].sx, pts[1].sx, pts[2].sx, pts[3].sx);
+          const maxX = Math.max(pts[0].sx, pts[1].sx, pts[2].sx, pts[3].sx);
+          const minY = Math.min(pts[0].sy, pts[1].sy, pts[2].sy, pts[3].sy);
+          const maxY = Math.max(pts[0].sy, pts[1].sy, pts[2].sy, pts[3].sy);
+          ctx.save();
+          ctx.clip();
+          ctx.globalAlpha = 0.5;
+          ctx.drawImage(img, minX, minY, maxX - minX, maxY - minY);
+          ctx.restore();
+        }
+      } else {
+        const img = loadIsoImage(isoAssetHref(ISO_GRASS_TOPS[pick - 3]));
+        if (img) {
+          ctx.save();
+          ctx.clip();
+          ctx.globalAlpha = 0.92;
+          isoCellTexture(img, toScreen, object.x, object.y, (object.x * 3 + object.y) % 2 === 0, (object.x + object.y * 5) % 2 === 0, false);
+          ctx.restore();
+        }
+      }
+      // 与水相邻的草格叠加河岸过渡纹理，纹理的水侧按邻居方向旋转/镜像对齐。
+      const waterDir = isoWaterDir(object.x, object.y);
+      if (waterDir) {
+        const edge = loadIsoImage(isoAssetHref("terrain_edge_water"));
+        if (edge) {
+          ctx.save();
+          isoTrace(pts);
+          ctx.clip();
+          ctx.globalAlpha = 0.85;
+          if (waterDir === "s") isoCellTexture(edge, toScreen, object.x, object.y, false, false, false);
+          else if (waterDir === "n") isoCellTexture(edge, toScreen, object.x, object.y, false, true, false);
+          else if (waterDir === "e") isoCellTexture(edge, toScreen, object.x, object.y, false, false, true);
+          else isoCellTexture(edge, toScreen, object.x, object.y, false, true, true);
+          ctx.restore();
+        }
       }
     }
     if (showGrid) {
@@ -1961,6 +2082,44 @@ export function createMap(canvas, map, objects, hooks) {
       ctx.strokeStyle = "rgba(255,255,255,0.35)";
       ctx.lineWidth = 1;
       ctx.stroke();
+    }
+  }
+  function isoDrawSkirt(toScreen) {
+    // 地图外围裙边：草格朝向非草格的前缘（南西 B-L 边、南东 R-B 边）挂一层
+    // 泥土立面，整张地块因此有厚度。立面纹理按边基向量仿射贴图，底部加一层
+    // 暗色收尾；转角处两边用同一立面纹理收尾（近似，corner 件已备在资产里，
+    // 引擎暂未单独贴角件）。草格邻接水面时裙边即为土岸。
+    const img = loadIsoImage(isoAssetHref("terrain_face_soil"));
+    const drop = LEVEL_H * 1.6 * isoCam.zoom;
+    for (const key of isoGrassCells) {
+      const parts = key.split(":");
+      const gx = Number(parts[0]);
+      const gy = Number(parts[1]);
+      const edges = [];
+      if (!isoGrassCells.has(gx + ":" + (gy + 1))) edges.push([project(gx, gy + 1, 0), project(gx + 1, gy + 1, 0)]);
+      if (!isoGrassCells.has((gx + 1) + ":" + gy)) edges.push([project(gx + 1, gy, 0), project(gx + 1, gy + 1, 0)]);
+      for (const edge of edges) {
+        const p1 = toScreen(edge[0]);
+        const p2 = toScreen(edge[1]);
+        ctx.beginPath();
+        ctx.moveTo(p1.sx, p1.sy);
+        ctx.lineTo(p2.sx, p2.sy);
+        ctx.lineTo(p2.sx, p2.sy + drop);
+        ctx.lineTo(p1.sx, p1.sy + drop);
+        ctx.closePath();
+        ctx.fillStyle = "#8a6a48";
+        ctx.fill();
+        if (img) {
+          const base = ctx.getTransform();
+          ctx.save();
+          ctx.clip();
+          ctx.setTransform(base.multiply(new DOMMatrix([p2.sx - p1.sx, p2.sy - p1.sy, 0, drop, p1.sx, p1.sy])));
+          ctx.drawImage(img, 0, 0, 1, 1);
+          ctx.restore();
+        }
+        ctx.fillStyle = "rgba(60,40,20,0.16)";
+        ctx.fill();
+      }
     }
   }
   function isoGroundTexture(object, toScreen) {
@@ -2032,7 +2191,7 @@ export function createMap(canvas, map, objects, hooks) {
     return 0;
   }
   function isoObjectBox(object, toScreen) {
-    const info = isoAssetFor(object);
+    const info = (object.layer === "character" ? isoFrameFor(object, performance.now()) : null) || isoAssetFor(object);
     const img = info && loadIsoImage(info.href);
     if (info && img) {
       const a = anchorFor({ x: object.x, y: object.y, w: object.w, h: object.h, iw: info.iw, z: isoDeckZ(object), aspect: img.naturalHeight / img.naturalWidth });
@@ -2072,13 +2231,28 @@ export function createMap(canvas, map, objects, hooks) {
     } else if (shape === "stone" || object.layer === "water" || shape === "pond") {
       isoGroundTexture(object, toScreen);
     } else if (box.img) {
-      if (object.layer !== "character" && box.info && box.info.iw <= 2.2) {
+      if (object.layer === "building") {
+        // 第 17.3 阶段：建筑接触阴影。日光自左上，影子落向右下，按占地放大
+        // 一层柔和椭圆垫在建筑脚底，替代大建筑原先无垫影的悬浮感。
+        ctx.fillStyle = "rgba(20,40,16,0.16)";
+        ctx.beginPath();
+        ctx.ellipse(box.bottom.sx + box.w * 0.1, box.bottom.sy + box.h * 0.02, box.w * 0.42, box.w * 0.17, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (object.layer !== "character" && box.info && box.info.iw <= 2.2) {
         ctx.fillStyle = "rgba(20,40,16,0.13)";
         ctx.beginPath();
         ctx.ellipse(box.bottom.sx, box.bottom.sy, box.w * 0.26, box.w * 0.11, 0, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.drawImage(box.img, box.x, box.y + bob, box.w, box.h);
+      let drawY = box.y + bob;
+      let drawH = box.h;
+      if (object.layer === "character" && object.id !== "pet-bell" && (!object.pose || object.pose.state === "idle")) {
+        // 站立呼吸：整图绕脚底做极轻微的纵向伸缩（脚底锚点不动）。
+        const breathe = 1 + Math.sin(performance.now() / 560 + hash(object.id)) * 0.012;
+        drawH = box.h * breathe;
+        drawY = box.y + bob + (box.h - drawH);
+      }
+      ctx.drawImage(box.img, box.x, drawY, box.w, drawH);
     } else if (ISO_FILL_SHAPES[shape]) {
       isoFillFootprint(object, toScreen);
       if (shape === "sprout") paintObject(ctx, Object.assign({}, object, { bob }), box.x, box.y, box.w, box.h);
@@ -2134,11 +2308,26 @@ export function createMap(canvas, map, objects, hooks) {
     const glowId = focus.target && (focus.phase === "approach" || focus.phase === "ready") ? (focus.target.visual || focus.target.id) : "";
     const showGrid = isoGridWanted || build.mode;
     let drawn = 0;
+    isoGrassCells = new Set();
+    isoWaterCells = new Set();
+    for (const object of visible) {
+      if (object.layer === "water" || (object.art && object.art.shape === "pond")) {
+        for (let cy = 0; cy < (object.h || 1); cy += 1) {
+          for (let cx = 0; cx < (object.w || 1); cx += 1) isoWaterCells.add((object.x + cx) + ":" + (object.y + cy));
+        }
+      }
+      if (object.layer === "terrain" && object.kind !== "wood") {
+        for (let cy = 0; cy < (object.h || 1); cy += 1) {
+          for (let cx = 0; cx < (object.w || 1); cx += 1) isoGrassCells.add((object.x + cx) + ":" + (object.y + cy));
+        }
+      }
+    }
     for (const object of visible) {
       if (object.layer !== "terrain" || object.hidden) continue;
       isoGroundCell(object, toScreen, showGrid);
       drawn += 1;
     }
+    isoDrawSkirt(toScreen);
     const ordered = visible
       .filter((item) => item.layer !== "terrain" && item.layer !== "collision" && item.layer !== "interaction")
       .sort((a, b) => isoDepthOf(a) - isoDepthOf(b) || String(a.id).localeCompare(String(b.id)));
