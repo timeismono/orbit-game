@@ -11,16 +11,45 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone as skeletonClone } from "three/addons/utils/SkeletonUtils.js";
-import { ASSET_REGISTRY, CHARACTER_ASSETS, getAssetDef, listAssets } from "./registry.mjs";
+import {
+  ASSET_REGISTRY, ASSET_CATEGORIES, CHARACTER_ASSETS,
+  getAssetDef, listAssets, validateRegistry
+} from "./registry.mjs";
 
 export const MODULE = Object.freeze({
   name: "assets",
-  stage: "20.1",
+  stage: "20.2B",
   dependsOn: Object.freeze([])
 });
 
 export const ASSET_KINDS = Object.freeze(["model", "texture", "animation", "audio"]);
-export { ASSET_REGISTRY, CHARACTER_ASSETS, getAssetDef, listAssets };
+export {
+  ASSET_REGISTRY, ASSET_CATEGORIES, CHARACTER_ASSETS,
+  getAssetDef, listAssets, validateRegistry
+};
+
+/** 注册表 facing -> 绕 Y 修正角（把模型正前方统一到 +Z）。 */
+const FACING_YAW = Object.freeze({ "+z": 0, "-z": Math.PI, "+x": -Math.PI / 2, "-x": Math.PI / 2 });
+
+/**
+ * 按注册表对克隆体做接入变换：整体均匀缩放（def.scale，唯一
+ * 允许的缩放入口）、朝向修正、原点补偿（def.originOffset，
+ * 模型源单位）。变换只作用于包装组，不改模型本体。
+ */
+function applyDefTransform(group, def) {
+  if (!def) return group;
+  const scale = def.scale || 1;
+  const yaw = FACING_YAW[def.facing] || 0;
+  const off = def.originOffset || null;
+  if (scale === 1 && yaw === 0 && !off) return group;
+  const wrap = new THREE.Group();
+  wrap.name = `asset-transform:${def.assetId}`;
+  if (off) group.position.set(off.x || 0, off.y || 0, off.z || 0);
+  group.scale.setScalar(scale);
+  group.rotation.y = yaw;
+  wrap.add(group);
+  return wrap;
+}
 
 /**
  * 资产管理器。
@@ -68,7 +97,16 @@ export class AssetManager {
       // override 为 null 表示强制走占位
       return { group: buildPlaceholder(assetId), animations: [], placeholder: true };
     }
-    if (this.cache.has(assetId)) return cloneLoaded(await this.cache.get(assetId));
+    if (this.cache.has(assetId)) {
+      try {
+        const loaded = cloneLoaded(await this.cache.get(assetId));
+        loaded.group = applyDefTransform(loaded.group, getAssetDef(assetId));
+        return loaded;
+      } catch (err) {
+        this.cache.delete(assetId);
+        return this._fallback(assetId, err);
+      }
+    }
     const def = getAssetDef(assetId);
     if (!def) throw new Error(`未登记的资产：${assetId}`);
     if (!def.glb) {
@@ -79,7 +117,28 @@ export class AssetManager {
       return { group: gltf.scene, animations: gltf.animations || [], placeholder: false };
     })();
     this.cache.set(assetId, promise);
-    return cloneLoaded(await promise);
+    try {
+      const loaded = cloneLoaded(await promise);
+      loaded.group = applyDefTransform(loaded.group, def);
+      return loaded;
+    } catch (err) {
+      this.cache.delete(assetId);
+      return this._fallback(assetId, err);
+    }
+  }
+
+  /** 正式 GLB 加载失败的如实降级（占位几何 + fallback 标记）。 */
+  _fallback(assetId, err) {
+    const def = getAssetDef(assetId);
+    console.warn(`[orbit3d] 正式模型加载失败，降级为占位：${assetId}`, err);
+    const phId = (def && def.placeholderAsset) || assetId;
+    return {
+      group: buildPlaceholder(phId),
+      animations: [],
+      placeholder: true,
+      fallback: true,
+      fallbackFor: assetId
+    };
   }
 
   /** 解析内存 GLB（检验工具/测试用）。返回 {group, animations, info}。 */
@@ -112,7 +171,8 @@ export function buildPlaceholder(assetId) {
     group.add(mesh);
     return mesh;
   };
-  if (assetId === "char-cat-placeholder") {
+  const def = getAssetDef(assetId);
+  if (assetId === "char-cat-placeholder" || (def && def.category === "PET")) {
     mk(new THREE.SphereGeometry(0.26, 12, 10), 0xf2f2f2, 0, 0.26, 0);          // 体
     mk(new THREE.SphereGeometry(0.17, 12, 10), 0xf2f2f2, 0, 0.48, 0.22);       // 头
     mk(new THREE.ConeGeometry(0.06, 0.14, 6), 0xf2f2f2, -0.1, 0.64, 0.22);     // 耳

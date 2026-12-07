@@ -19,6 +19,9 @@ import petAtlas from "./pet-atlas.png";
 import terrainAlbedo from "./engine3d/assets/terrain-v2/atlas/terrain_albedo.png";
 import terrainNormal from "./engine3d/assets/terrain-v2/atlas/terrain_normal.png";
 import terrainRoughness from "./engine3d/assets/terrain-v2/atlas/terrain_roughness.png";
+import charBoyGlb from "./assets3d/char-boy-v1.glb";
+import charGirlGlb from "./assets3d/char-girl-v1.glb";
+import petCatGlb from "./assets3d/pet-cat-v1.glb";
 
 
 import { handleLive } from "./room.js";
@@ -245,6 +248,18 @@ export default {
     if ((request.method === "GET" || head) && Object.prototype.hasOwnProperty.call(TERRAIN_FILES, path)) {
       return new Response(head ? null : TERRAIN_FILES[path], {
         headers: { "Content-Type": "image/png", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
+      });
+    }
+    // 20.2B：正式角色 GLB 同源下发（白名单三件，与资产注册表
+    // registry.mjs 的 glb 路径逐一对应）
+    const MODEL_FILES = {
+      "/assets3d/char-boy-v1.glb": charBoyGlb,
+      "/assets3d/char-girl-v1.glb": charGirlGlb,
+      "/assets3d/pet-cat-v1.glb": petCatGlb
+    };
+    if ((request.method === "GET" || head) && Object.prototype.hasOwnProperty.call(MODEL_FILES, path)) {
+      return new Response(head ? null : MODEL_FILES[path], {
+        headers: { "Content-Type": "model/gltf-binary", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
       });
     }
     const legacyWorld = path.startsWith("/world/") ? path.slice("/world/".length) : "";

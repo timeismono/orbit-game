@@ -150,5 +150,5 @@ fallthrough = false
 
 [[rules]]
 type = "Data"
-globs = ["**/pet-atlas.png", "**/engine3d/assets/terrain-v2/atlas/*.png"]
+globs = ["**/pet-atlas.png", "**/engine3d/assets/terrain-v2/atlas/*.png", "**/assets3d/*.glb"]
 fallthrough = false
