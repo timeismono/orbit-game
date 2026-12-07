@@ -580,3 +580,62 @@ Edge 无头浏览器，390×844，两个真实登录：ALL LIFE UI PASSED。底�
   docs/ENGINE3D.md 新增；ARCHITECTURE/HANDOFF/COMPAT 已更新。
 - 下一步：等第 20.2 阶段任务（建造玩法等）；20.1 部署与否
   由用户另行决定（部署需新的临时 API 令牌，旧令牌已吊销）。
+
+## 第 20.2A 阶段：软陶风体素地形与世界美术底座（本地完成，未部署）
+
+2026-12-07 完成，分支 orbit-3.0，生产与生产数据库零触碰。
+生产仍为 20.1 版 dbd0e89d；部署须用户另行授权。
+
+- 材质系统：用户软陶材质包 V2 入库 src/engine3d/assets/terrain-v2/
+  （70 文件 1,519,505B：terrain-materials.json + atlas 四张 +
+  tiles 源图 + 规范）。运行时同源加载 albedo/normal/roughness
+  三张（655,394B；height 不加载），albedo=sRGB、其余
+  NoColorSpace、flipY 与 JSON 约定一致、法线强度 0.7、金属度
+  0、MeshStandardMaterial，全世界共享一份 GPU 纹理；加载失败
+  如实降级 flat 占位色（状态 fallback-flat 经 Debug 暴露，
+  E2E 拦截实测）。Worker 新增 /world/terrain/*.png 白名单路由
+  + wrangler Data 规则，禁止 CDN。
+- 方块与形态：ID 0–6 不变（旧存档零改动，有断言）；追加
+  7 snow、8 farmland_dry、9 farmland_wet、10 stone_path(slab)、
+  11 stone_brick、12 moss_rock（独立类型，不覆盖普通 rock）、
+  13 grass_slope(wedge)、14 stone_steps(steps)。形态注册表
+  cube/slab/wedge/steps；后三者为 previewOnly 非实体原型，
+  无碰撞适配、不可通行，仅验收场景水环展示台陈列。
+- 圆润 mesher（本阶段核心）：仅暴露外轮廓圆角（顶边 rim 弧 +
+  竖直边弧 + 球面角片，半径 0.05U，分段随画质 1/2/3），内部
+  相邻面完整平面无缝（顶面覆盖与接缝顶点测试断言）；草/雪
+  唇边（厚 0.15–0.24U、凸出 ≤0.035U，直边段+凸角扫掠+内凹
+  端帽+同唇续接），纯视觉与逻辑分离；顶点 AO（邻接遮蔽四
+  档）；世界空间连续低频色调（±6.5%）破除重复；跨 Chunk
+  邻接读取与跨界标脏联动重建原本已有，本阶段补齐边缘几何
+  的跨界连续性验证。
+- 水体与光影：水深色差（浅 #66bdb8→深 #175c7d）+ 近岸泡沫
+  过渡 + 程序化流动纹理缓慢偏移 + Phong 柔和高光，无实时
+  反射；W1 规则不变。暖色方向光 + 半球补光 + ACESFilmic
+  （曝光 1.12）+ 天空色/远景雾。装饰：种子确定性草簇/小花/
+  碎石，3 个 InstancedMesh，密度随画质 0.45/0.75/1。
+- 验收场景：terrain/showcase.mjs（worldId dev-showcase-v1、
+  种子 20261208、独立存档键）：平原/三级台地/岩壁（苔藓岩
+  点缀）/弯曲河流+沙岸+木桥/雪区雪丘/农田干湿/L 形转角台/
+  展示池台（池心深 2 使水深色差可见）/建筑与植被预留地；
+  ?scene=showcase 进入，出生点 (6,14)。
+- 验收：新增 test/engine3d-materials.mjs（30 项）；既有
+  engine3d-skeleton（27）/engine3d-world（37，断言按新拓扑
+  更新）与业务回归（规则 7 套 + 流程 7 套）全绿；Playwright
+  WebGL 验收 20/20（stage20.2a/，截图 11 张含高低画质对比
+  与降级对照，PERF.md/TEST-REPORT.md）。性能（软件渲染）：
+  中画质 DrawCall 15、全图约 1.9 万三角、FPS 4–6
+  （SwiftShader 口径，真机未验收）、单区块重建 55–85ms、
+  JS 堆 16.3MB。
+- 阶段内修复的真实缺陷：①草唇在同唇邻居接缝处被错误封口
+  （端帽凸入接缝上空），改为直边续接并加回归断言；②init
+  期 resize 竞态：图集异步加载放大了 camera 未建的窗口，
+  OrientationManager 的 resize 回调触发 TypeError，engine
+  .resize 加守卫并单独复现验证。
+- 已知问题：水体软件渲染下偏乳白（色差在数据层成立，视觉
+  温和）；圆角半径未按方块类型区分；法线强度 0.7 未做真机
+  对比调优；FPS 真机未验收。
+- 提交（orbit-3.0）：5d70f1e 材质包+方块+mesher → bc6aea5
+  渲染/场景/下发/测试 → ae49026 草唇续接修复 →（本节文档与
+  验收产物提交）。下一步：等用户验收与 20.2B 任务；部署
+  20.2A 须另行授权与新临时令牌。

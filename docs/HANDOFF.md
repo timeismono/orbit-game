@@ -1,6 +1,44 @@
 # 星轨空间交接说明
 
-## 2026-12-07 第 20.1 阶段补充（先读这一节，现行）
+## 2026-12-07 第 20.2A 阶段补充（先读这一节，现行）
+
+第 20.2A 阶段（软陶风体素地形与世界美术底座）已在本地
+`orbit-3.0` 分支完成，**未部署**；生产仍为 20.1 版
+（dbd0e89d，2026-12-07 上线）。部署 20.2A 须用户另行授权
+且需新的临时 Cloudflare API 令牌（走 Secure Vault 录入）。
+
+接手须知：
+
+- 材质：用户软陶材质包 V2 已入库 `src/engine3d/assets/terrain-v2/`
+  （含 terrain-materials.json、atlas 四张、tiles 源图、接入
+  规范）。运行时经 Worker 同源路由 `/world/terrain/*.png`
+  加载三张（albedo/normal/roughness ≈655KB；height 不加载），
+  映射唯一定义在 `src/engine3d/voxel/tiles.mjs` 并与 JSON
+  逐值同步（测试断言）。图集加载失败自动降级 flat 占位色，
+  状态经 Debug 面板 `material` 字段如实暴露。
+- 造型：mesher 只对暴露外轮廓生成圆角（半径 0.05U，画质分段
+  1/2/3），草/雪唇边、顶点 AO、世界空间低频色调均在数据层；
+  逻辑碰撞/寻路/落脚高度零改动。方块 ID 0–6 不变，7–14 为
+  新增（snow/farmland_dry/farmland_wet/stone_path/stone_brick/
+  moss_rock/grass_slope/stone_steps），细则见
+  docs/VOXEL-FORMAT.md（含形态注册表）。
+- 坡道/石阶/薄板是**预览原型**（previewOnly、非实体、无碰撞
+  适配），只在验收场景展示台陈列，**不得宣称可通行**；正式
+  GLB 仍由用户自制后经 AssetRegistry 替换。
+- 验收场景：`/world?scene=showcase`（worldId
+  `dev-showcase-v1`，独立存档，与情侣真实存档隔离）；默认
+  入口仍是测试世界。验收证据在 stage20.2a/（e2e 20/20、
+  截图 11 张、TEST-REPORT.md、PERF.md；FPS 为 SwiftShader
+  软件渲染口径，真机未验收）。
+- 阶段内修复：草唇在同唇邻居接缝处错误封口（已改直边续接）；
+  init 期 resize 竞态（图集异步加载放大窗口，已加守卫）。
+- 业务回归全绿（规则+流程+引擎三套件）；本地 D1 重建注意
+  非幂等迁移的应用顺序与 auth_attempts 限流计数（见 20.1 节）。
+
+下文 20.1 及更早章节为历史记录（其中 20.1 节首段的生产版本
+描述已被本节更新）。
+
+## 2026-12-07 第 20.1 阶段补充
 
 第 20.1 阶段（实时 3D 引擎 + 横屏游戏框架）已在本地 `orbit-3.0`
 分支完成，**未部署**；生产仍运行 3.0 骨架版（d7c229e4，/world

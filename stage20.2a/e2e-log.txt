@@ -1,0 +1,24 @@
+PASS showcase scene active
+PASS terrain atlas loaded (not fallback)
+PASS character spawned on showcase plains
+PERF medium: {"drawCalls":15,"triangles":19442,"fps":6,"heapMB":16.3,"geometries":12,"textures":7}
+PERF chunk rebuild ms: 85.4
+PASS shot 01 panorama
+PASS shot 02 grass closeup
+PASS shot 03 continuous joining
+PASS shot 04 inner/outer corners
+PASS shot 05 multi-level terrain + cliff
+PASS shot 06 river & banks & bridge
+PASS shot 07 farmland dry/wet
+PASS quality tiers change geometry (high tris > low tris)
+PASS character is pathfinding for move shot
+PASS shot 09 character movement
+PASS character arrived at target
+PASS pathfinding into pond water refused
+PASS preview platform unreachable by pathfinding
+PASS shot 10 slope & steps preview platform
+PASS atlas failure falls back to flat honestly
+PASS fallback still renders world
+PASS no page errors
+
+20.2A E2E: 20 passed, 0 failed

@@ -1,4 +1,4 @@
-# 3D 引擎模块结构与横竖屏实现（ORBIT 3.0，第 20.1 阶段）
+# 3D 引擎模块结构与横竖屏实现（ORBIT 3.0，第 20.2A 阶段）
 
 ## 技术选型与构建
 
@@ -18,6 +18,10 @@
   （GLB 检验工具）、`/world/engine3d.js`、`/world/engine3d-inspect.js`
   （wrangler.toml 的 Text 规则装配 dist 产物，与旧 /world/engine.js
   同一模式；旧路径保持 405 下线）。
+- 地形图集（20.2A）：`GET /world/terrain/terrain_albedo.png`、
+  `terrain_normal.png`、`terrain_roughness.png` 三张运行时图集
+  同源下发（wrangler.toml Data 规则 + `src/index.js` 白名单，
+  image/png；height 图集只入库作源文件、不下发不加载）。
 
 ## 模块结构（src/engine3d/，与 20.0 骨架一一映射）
 
@@ -25,11 +29,12 @@
 |---|---|---|
 | Engine | `engine/index.mjs` | 生命周期编排：世界装配、主循环（dt 钳制+子步）、输入意图翻译、拾取/寻路调度、存档、事件出口、释放 |
 | Debug | `engine/debug.mjs` | 调试面板（FPS/帧时/DrawCall/三角面/几何/纹理/堆/区块/坐标/监听数），数据全来自真实统计 |
-| Renderer | `rendering/index.mjs` | three 场景/光照/阴影、区块 Mesh 装配与局部重建、画质三档、上下文丢失恢复、GPU 释放 |
-| MaterialRegistry | `rendering/materials.mjs` | 体素材质（不透明顶点色/水半透明）集中管理，正式材质在此替换 |
+| Renderer | `rendering/index.mjs` | three 场景/光照/阴影、区块 Mesh 装配与局部重建、画质三档、上下文丢失恢复、GPU 释放；20.2A：ACES 色调映射、水流更新、装饰装配、材质状态出口 |
+| MaterialRegistry | `rendering/materials.mjs` | 体素材质集中管理；20.2A：软陶图集加载（Standard 材质）与失败降级 flat、水面 Phong + 程序化流动纹理 |
+| Decorations | `rendering/decorations.mjs` | 20.2A 新增：草簇/小花/碎石 InstancedMesh（种子确定性、画质密度分级、纯视觉） |
 | World | `voxel/index.mjs`（VoxelWorld） | 体素存储（区块索引）、高度数据、编辑增量 |
-| Voxel / Chunk | `voxel/blocks.mjs`、`voxel/mesher.mjs` | 类型注册表；区块合并网格+隐藏面剔除（数据层，与 three 解耦） |
-| Terrain | `terrain/index.mjs` | 种子确定性地形生成（平原/台地/河流/桥/预留区） |
+| Voxel / Chunk | `voxel/blocks.mjs`、`voxel/mesher.mjs`、`voxel/tiles.mjs` | 类型/形态注册表与图集映射；区块合并网格+隐藏面剔除+圆润外轮廓/草唇/顶点 AO（数据层，与 three 解耦） |
+| Terrain | `terrain/index.mjs`、`terrain/showcase.mjs` | 种子确定性地形生成（平原/台地/河流/桥/预留区）；20.2A 新增美术验收世界（隔离存档） |
 | AssetManager | `assets/index.mjs` | GLB 加载/解析/克隆、占位几何工厂、运行时替换注入口 |
 | AssetRegistry | `assets/registry.mjs` | 资产集中登记（字段见 MODEL-SPEC.md），路径不散落业务模块 |
 | Physics | `physics/index.mjs` | AABB 碰撞、重力、台阶、水域规则 W1、DDA 射线（纯逻辑） |
@@ -46,7 +51,30 @@
 
 仍为骨架（后续阶段）：building、inventory、multiplayer、simulation
 （20.0 接口保留，调用抛 NOT_IMPLEMENTED）；HUD 建造按钮与工具栏
-点击均提示「未开放（20.2）」，无假成功。
+点击均提示「未开放」，无假成功。
+
+## 材质与造型（20.2A）
+
+- 图集：用户软陶材质包 V2 入库于 `src/engine3d/assets/terrain-v2/`
+  （terrain-materials.json + atlas 四张 + tiles 源图 + 规范）。
+  运行时只加载 albedo/normal/roughness 三张（合计约 655KB）：
+  albedo=sRGB、normal/roughness=NoColorSpace、flipY=true 与
+  JSON 的 uvConvention 一致、法线强度 0.7、金属度 0、
+  MeshStandardMaterial + 顶点色（AO×世界色调）。全世界共享
+  一份 GPU 纹理（MaterialRegistry 持有，dispose 时释放）。
+- 降级：图集任一加载失败 → 保持 20.1 顶点色 Lambert，
+  mesher 切 flat 模式，状态 `fallback-flat` 经
+  `renderer.materialStatus()` 暴露到 Debug 面板与控制台，
+  不静默。
+- 造型：mesher 只对暴露外轮廓生成圆角（半径 0.05U，分段随
+  画质 1/2/3），草/雪唇边、顶点 AO、世界空间低频色调、水深
+  色差与近岸泡沫均在数据层完成（细则见 VOXEL-FORMAT.md）。
+  装饰（草簇/小花/碎石）由 Decorations 以 3 个 InstancedMesh
+  渲染，密度随画质（0.45/0.75/1）。
+- 光影：暖色方向光（#ffe9c4，2.0）+ 半球补光、ACESFilmic
+  色调映射（曝光 1.12）、天空色 #9fd0ee + 远景雾（60–125）。
+- 验收场景：`/world?scene=showcase` 进入（worldId
+  `dev-showcase-v1` 独立存档）；默认仍为测试世界。
 
 依赖方向：纯逻辑层（voxel/terrain/physics/navigation）零 three
 依赖、可 Node 测试；three 只出现在 rendering/assets/character
@@ -93,6 +121,10 @@
 - 画质三档（设置面板切换）：低（像素比 ≤1、无阴影）/ 中
   （≤1.5、1024 阴影）/ 高（≤2、2048 阴影）；区块合并 + 隐藏面
   剔除使全世界 ≤ 8 个 Mesh，three 按 Mesh 做视锥裁剪。
+  20.2A 起画质同时分级几何：圆角分段 1/2/3、装饰密度
+  0.45/0.75/1；切换画质触发全量网格重建（区块小、成本可控）。
 - 页面隐藏自动暂停渲染循环；WebGL 上下文丢失时显示恢复提示，
   恢复后全量重建区块网格。
 - 不引入后处理管线。
+- 20.2A 实测（软件渲染口径，真机未验收）：见
+  `stage20.2a/PERF.md` 与 `stage20.2a/TEST-REPORT.md`。

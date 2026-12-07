@@ -764,8 +764,8 @@ function emitWedge(ctx, wx, wy, wz, def) {
 
 // ---------- 水体 ----------
 
-const WATER_SHALLOW = [0.55, 0.83, 0.80];
-const WATER_DEEP = [0.13, 0.42, 0.52];
+const WATER_SHALLOW = [0.40, 0.74, 0.72];
+const WATER_DEEP = [0.09, 0.36, 0.49];
 const WATER_FOAM = [0.93, 0.98, 0.96];
 
 function emitWater(ctx, wx, wy, wz, def) {
@@ -793,7 +793,7 @@ function emitWater(ctx, wx, wy, wz, def) {
       const p = [wx + c[0], wy + c[1], wz + c[2]];
       const isTop = c[1] === 1;
       const d = depthTotal + (isTop ? 0 : 0.7);
-      let t = Math.min(1, Math.max(0, (d - 0.6) / 2.2));
+      let t = Math.min(1, Math.max(0, (d - 0.4) / 1.7));
       let col = [
         WATER_SHALLOW[0] + (WATER_DEEP[0] - WATER_SHALLOW[0]) * t,
         WATER_SHALLOW[1] + (WATER_DEEP[1] - WATER_SHALLOW[1]) * t,

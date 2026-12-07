@@ -1,0 +1,23 @@
+{
+  "renderer": "SwiftShader (software WebGL)",
+  "realDevice": "真机未验收",
+  "medium": {
+    "drawCalls": 15,
+    "triangles": 19442,
+    "fps": 6,
+    "heapMB": 16.3,
+    "geometries": 12,
+    "textures": 7
+  },
+  "chunkRebuildMs": 85.4,
+  "high": {
+    "drawCalls": 10,
+    "triangles": 17059,
+    "fps": 2
+  },
+  "low": {
+    "drawCalls": 7,
+    "triangles": 11805,
+    "fps": 2
+  }
+}

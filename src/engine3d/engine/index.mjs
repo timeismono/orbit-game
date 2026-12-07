@@ -226,7 +226,9 @@ export class Engine {
   }
 
   resize(width, height) {
-    if (!this.renderer || width <= 0 || height <= 0) return;
+    // init 未完成（图集加载中）时 camera 尚不存在，尺寸事件忽略，
+    // init 完成后装配层会按实际尺寸再调一次。
+    if (!this.renderer || !this.camera || width <= 0 || height <= 0) return;
     this.renderer.setSize(width, height);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();

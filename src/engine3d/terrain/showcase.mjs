@@ -107,10 +107,13 @@ export function generateShowcaseWorld(seed = SHOWCASE_SEED) {
         fillColumn(world, x, z, topY, BLOCK.SNOW);
         continue;
       }
-      // 预览展示池（平台在后续步骤覆盖）
+      // 预览展示池（平台在后续步骤覆盖）：池心加深一层，
+      // 使水深色差在验收场景中真实可见（池心深 2、池沿深 1）
       if (inRect(x, z, Z.pond)) {
-        fillColumn(world, x, z, 3, BLOCK.DIRT);
-        world.set(x, 4, z, BLOCK.WATER, false);
+        const deep = x >= 11 && x <= 15 && z >= 24 && z <= 28;
+        fillColumn(world, x, z, deep ? 2 : 3, BLOCK.DIRT);
+        world.set(x, deep ? 3 : 4, z, BLOCK.WATER, false);
+        if (deep) world.set(x, 4, z, BLOCK.WATER, false);
         continue;
       }
       // L 形草台（转角特写）：缺东南 2×2 形成内凹角

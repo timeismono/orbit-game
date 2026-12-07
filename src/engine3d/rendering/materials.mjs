@@ -65,8 +65,8 @@ export class MaterialRegistry {
       vertexColors: true
     }));
     this.materials.set("voxel-water", new THREE.MeshPhongMaterial({
-      vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false,
-      shininess: 90, specular: new THREE.Color(0xcfeee8),
+      vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false,
+      shininess: 60, specular: new THREE.Color(0x7fb5ac),
       map: this.flowTexture
     }));
     // 占位实体材质（角色/道具占位几何用，颜色在几何工厂内指定，
