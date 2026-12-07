@@ -1,4 +1,4 @@
-# 模型制作及接入规范（ORBIT 3.0，第 20.1 阶段）
+# 模型制作及接入规范（ORBIT 3.0，第 20.2B 阶段）
 
 本规范供制作者（用户本人）制作正式 3D 美术资产时对照。所有正式
 资产由用户自制；引擎只提供导入、注册、动画状态机与检验工具，
@@ -25,48 +25,78 @@
 
 ## 动画片段（角色）
 
-状态机（`character/animation.mjs`）按片段名匹配状态，命名约定：
+状态机（`character/animation.mjs` + 纯逻辑映射 `character/clipmap.mjs`）
+按片段名匹配状态。20.2B 起状态契约共 **10 个**，命名约定
+（大小写不敏感，允许前缀/后缀，含其一即可）：
 
-| 状态 | 片段名（含其一即可，大小写不敏感） |
-|------|-----------------------------------|
-| idle | `idle`、`stand`、`待机` |
-| walk | `walk`、`walking`、`走` |
-| run | `run`、`running`、`跑` |
-| jump | `jump`、`跳` |
+| 状态 | 片段名匹配 | 播放方式 |
+|------|-----------|---------|
+| idle | `idle`、`stand`、`breath` | 循环 |
+| walk | `walk` | 循环，播放速度按移动速度/步频同步 |
+| run | `run`、`sprint`、`dash` | 循环，同上 |
+| jump | `jump`、`hop`、`leap` | 起跳触发；空中 vy 转负切 fall |
+| fall | `fall`、`drop` | 循环（无此片段时回退 jump 片段保持） |
+| land | `land` | 一次性，落地事件（vy < −3.2）触发 |
+| sit | `sit`、`squat` | 循环（坐下保持） |
+| wave | `wave`、`hello`、`greet` | 一次性，播完回当前移动状态 |
+| happy | `happy`、`joy`、`excited`、`celebrat` | 一次性 |
+| interact | `interact`、`touch`、`use`、`pet` | 一次性 |
 
-- 片段应设为循环（idle/walk/run）或一次性（jump，引擎播完回落）。
-- 状态间 0.18s 交叉淡入淡出由引擎负责，模型侧无需处理。
-- 没有骨骼/动画的模型也能接入：引擎自动回退程序化占位动效
-  （起伏/前倾），控制逻辑不受影响。
+- 状态间 crossfade 0.15–0.3s（默认 0.22s）由引擎负责，模型侧无需处理。
+- 片段应为**原地动画**（无水平根位移），脚底保持在原点。
+- **缺失片段如实标注**：引擎维护《缺失动作待补清单》（见
+  stage20.2b/MODEL-REPORT.md §5），UI 触发缺失动作时明确提示
+  「待补」，**禁止用程序化位移冒充骨骼动画**。
+- 程序化占位动效（起伏/前倾）**仅允许用于 placeholder 占位模型**
+  （注册表 `placeholder: true`）；正式模型无骨骼/无片段时引擎以
+  `static` 模式静态呈现并在 Debug 面板如实标注（例：猫咪蓝铃）。
 
 ## 注册表登记（接入方式）
 
 注册表文件：`src/engine3d/assets/registry.mjs`（ASSET_REGISTRY）。
-每项资产登记以下字段（规格来自项目约定，缺项检验会提示）：
+20.2B 起分类升级为**九大类**（`ASSET_CATEGORIES`，大写）：
+`CHARACTER / PET / TERRAIN / VEGETATION / BUILDING / FURNITURE /
+DECORATION / RESOURCE / INTERACTIVE`。每项资产登记以下字段
+（`validateRegistry()` 在测试中校验必填与交叉引用）：
 
 ```js
 {
   assetId: "char-boy",            // 唯一 ID，替换时保持不变
-  name: "男孩",
-  category: "character",          // character|building|vegetation|furniture|prop|block|fixture
+  name: "男孩（蓝羽）",
+  category: "CHARACTER",          // 九大分类之一
   glb: "/assets3d/char-boy-v1.glb", // null 表示尚无正式模型（用占位）
   version: 1,
-  size: { x: 0.7, y: 1.8, z: 0.7 },  // 包围盒（单位=体素）
-  scale: 1,                          // 额外缩放（默认 1）
+  size: { x: 0.62, y: 1.75, z: 0.62 },  // 包围盒（单位=体素）
+  scale: 0.416,                      // 整体均匀缩放（模型本体不改比例）
   origin: "feet-center",             // 角色 feet-center / 物件 ground-corner
+  originOffset: { x: 0, y: 0, z: 0 }, // 可选：源原点不在脚底时补偿
   facing: "+z",
   footprint: { x: 1, z: 1 },         // 网格占用（整格）
   rotatable: true,                   // 是否允许 90° 旋转摆放
-  collider: { type: "aabb", halfWidth: 0.32, height: 1.8 },
+  collider: { type: "aabb", halfWidth: 0.31, height: 1.75 },
   connectors: [],                    // 连接点（名称+本地坐标，后续阶段用）
-  interactPoints: [],                // 交互点（同上）
-  animations: ["idle", "walk", "run", "jump"],
+  interactPoints: [],                // 交互点（如猫咪的「抚摸」）
+  animations: ["Idle", "Walk", "Run", "Jump", "Wave"], // GLB 实际片段
+  animationConfig: {                 // 可选：状态机参数
+    walkNominalSpeed: 3.2,           // 片段步频对应的标称速度（速度同步用）
+    runNominalSpeed: 5.6,
+    blendSeconds: 0.22               // crossfade（引擎钳制 0.15–0.3）
+  },
   loadPriority: 10,                  // 越小越先加载
-  placeholderAsset: "char-boy-placeholder",
+  placeholderAsset: "char-boy-placeholder", // 加载失败/未就绪时的降级占位
   lod: null                          // 预留：{ distances:[...], assets:[...] }
   placeholder: false                 // 正式资产必须为 false
+  note: "…"                          // 来源、处理与已知问题（如实记录）
 }
 ```
+
+- 同一 GLB 全局只加载一份（GLTFLoader 共享缓存），多实体共享
+  几何/材质，各实体独立 AnimationMixer 与状态。
+- GLB 加载失败时引擎自动降级为对应占位资产，并在 Debug 面板与
+  控制台如实标注 `fallback`，不静默假装正式模型。
+- 高频装饰（花草、树木等）走 InstancedMesh 实例化渲染并登记在
+  DECORATION/VEGETATION 分类下，不逐个加载 GLB；普通体素方块
+  永远零 GLB 实例（Chunk 合并网格）。
 
 替换流程：把新 GLB 按同 assetId 登记（或用检验工具/运行时
 `registerRuntimeOverride` 先行验证），引擎按注册表加载，角色控制、

@@ -639,3 +639,70 @@ Edge 无头浏览器，390×844，两个真实登录：ALL LIFE UI PASSED。底�
   渲染/场景/下发/测试 → ae49026 草唇续接修复 →（本节文档与
   验收产物提交）。下一步：等用户验收与 20.2B 任务；部署
   20.2A 须另行授权与新临时令牌。
+
+（注：20.2A 其后已于 2026-12-07 经用户授权部署上线，
+生产版本 3c4c037d；20.2A 节内「未部署」为写作时状态。）
+
+## 第 20.2B 阶段：正式角色资产、动画系统与场景资产框架（本地完成，未部署）
+
+2026-12-07 完成，分支 orbit-3.0，生产与生产数据库零触碰。
+生产仍为 20.2A 版 3c4c037d；部署须用户另行授权。
+
+- 阶段 A 遗留修复：/world 落地页文案对齐 20.2B 现状；草皮
+  侧边叠层修复（被覆盖方块侧面改 dirt_layers，多层崖壁仅
+  顶层带草侧+草唇，UV 断言+截图 09 双证）；方块底部/转角
+  接缝审计（底面扇弧对齐、顶面单侧 rim 角 [T,D] 边界、形态
+  方块压顶抑制 rim；流形审计 12 构型闭合，L 形内角 ≤0.05
+  细缝为已知限制并以边界断言锁定）；法线强度三档
+  0.4/0.7/1.0（默认 0.7，设置面板切换+三档对比图）；水体
+  向青绿微调（**未做真机验收**）。
+- 正式模型接入（检验报告 stage20.2b/MODEL-REPORT.md）：
+  男孩蓝羽 char-boy（源 mascot.glb 检验确认归属；头发烘焙
+  0.5 Decimate 渲染对比无可见差异，18.5MB→11.0MB，
+  256k 三角面）；女孩 char-girl（源 blend 与 12-05 吉祥物
+  逐字节相同，复用其 17 骨绑骨+5 程序化动作，6.2MB）；
+  猫蓝铃 pet-cat（无骨骼无动作；毛发为 Hair Curves，
+  GLB 不承载已如实标注待补；7.7MB/382k 三角面/80 对象）。
+  三者均脚底原点、glTF +Z 朝向、注册表 scale 对齐身高
+  （人 1.75 / 猫坐高 0.45）。蓝羽 .blend 为 Blender 5.0.3
+  格式本机打不开（已知限制，以 GLB 成品为准）。
+- 动画状态机：10 状态契约（Idle/Walk/Run/Jump/Fall/Land/
+  Sit/Wave/Happy/Interact），片段名正则映射（clipmap.mjs）；
+  模式 clips/procedural/static 严格区分（程序化动效仅占位
+  模型；猫 static 不冒充）；速度同步播放、转向角速度上限
+  8 rad/s、crossfade 0.22s、Jump/Fall 按 vy、Land 按落地
+  事件。实际支持：男孩/女孩各 5（Idle/Walk/Run/Jump/Wave），
+  缺失 Fall/Land/Sit/Happy/Interact 列入待补清单（含命名
+  规范）；猫全部缺失。
+- 猫咪伙伴（本地）：PetBrain FSM（rest/wander/follow/
+  approach/stay）+ 独立小碰撞体、寻路避障、点击接近+气泡
+  反馈；女孩为本地同伴（停留/面向/回应挥手）。**均不联网**，
+  UI/文档如实标注。
+- 家园测试地图（dev-home-v1，独立存档）：八区（住宅/花园/
+  河流木桥/农田/森林/猫咪活动区/建造预留/自然高地），
+  草地边缘+河流+高地自然过渡（无石墙圈），住宅为体素
+  prototype 占位并标注；与 showcase 分工（地形材质测试
+  vs 生活场景构图）在 ENGINE3D 文档写明。
+- 注册表九大分类（CHARACTER/PET/TERRAIN/VEGETATION/
+  BUILDING/FURNITURE/DECORATION/RESOURCE/INTERACTIVE）+
+  validateRegistry 校验；GLB 共享缓存一份、加载失败降级
+  占位并标注（E2E 拦截实测）；树木装饰并入 InstancedMesh。
+- 镜头：默认俯角 0.62 rad（≈35.5°）；默认偏航修正
+  π·0.85→−0.47（原值在家园出生点正对屋顶被避障缩距）；
+  防入地钳制补强；「恢复默认镜头」实测可用。调试面板扩充
+  实体/动画/法线/猫行为等行。
+- 验收：新增 test/engine3d-stage202b.mjs（48）+
+  engine3d-seams.mjs（18）；既有引擎测试（27/37/30）与
+  业务回归共 19/19 套件全绿；Playwright WebGL 验收
+  **34/34**（stage20.2b/，截图 15 张，PERF.md/
+  TEST-REPORT.md/MODEL-REPORT.md）。性能（软件渲染）：
+  跟随视角 DrawCall 54、三角面 452,000（正式模型占 81 万
+  中的大头）、FPS 1（SwiftShader 口径，真机未验收）、
+  JS 堆 77.6MB。
+- 已知问题：L 形内角 ≤0.05 细缝；猫模型 382k 三角面/
+  80 对象未合并精简（不擅动用户模型，建议见 PERF.md）；
+  缺失动作与猫毛发待用户补做（清单在 MODEL-REPORT）；
+  水体调色与 FPS 均待真机验收。
+- 提交（orbit-3.0）：7a7f38d GLB+注册表 → e68c728 引擎
+  功能+阶段 A → 5079f07 测试 →（文档/验收/交接包 v5
+  提交）。下一步：等用户验收；部署须另行授权与新临时令牌。

@@ -1,4 +1,4 @@
-# 3D 引擎模块结构与横竖屏实现（ORBIT 3.0，第 20.2A 阶段）
+# 3D 引擎模块结构与横竖屏实现（ORBIT 3.0，第 20.2B 阶段）
 
 ## 技术选型与构建
 
@@ -128,3 +128,55 @@
 - 不引入后处理管线。
 - 20.2A 实测（软件渲染口径，真机未验收）：见
   `stage20.2a/PERF.md` 与 `stage20.2a/TEST-REPORT.md`。
+
+## 正式资产与动画（20.2B）
+
+- **资产注册表**（`assets/registry.mjs`）：九大分类与字段见
+  MODEL-SPEC 登记节。正式资产：char-boy（蓝羽）/char-girl/
+  pet-cat（蓝铃）三份 GLB 位于 `src/assets3d/`，经 `/assets3d/*`
+  路由分发；加载走 GLTFLoader 共享缓存（同 GLB 一份），实体间
+  共享几何/材质、各自独立 AnimationMixer；加载失败降级占位并
+  在 Debug/控制台标注 `fallback`。接入变换（scale/朝向/原点
+  补偿）由注册表驱动，模型本体不改。
+- **动画状态机**（`character/clipmap.mjs` 纯逻辑映射 +
+  `character/animation.mjs` 控制器）：10 状态契约
+  （Idle/Walk/Run/Jump/Fall/Land/Sit/Wave/Happy/Interact）；
+  模式三档严格区分：`clips`（正式模型骨骼片段）/
+  `procedural`（仅占位模型）/`static`（正式模型无片段，如
+  猫——静态呈现不冒充）。Walk/Run 播放速度按
+  实际速度/标称步频速度同步（钳制 0.55–1.7）；转向角速度
+  上限 8 rad/s；crossfade 默认 0.22s（钳制 0.15–0.3）；
+  Jump/Fall 按垂直速度切换、Land 按落地事件（vy<−3.2）触发，
+  缺失片段如实返回「待补」。
+- **猫咪伙伴**（`character/pet.mjs`）：纯逻辑 FSM
+  （rest/wander/follow/approach/stay）+ 控制器复用
+  Navigation 寻路与 Physics 碰撞（独立小碰撞体、不能跳）；
+  跟随/停留距离阈值见 pet.mjs；点击猫咪触发 approach +
+  名牌气泡反馈。**仅本地行为，不做联网同步**；女孩同理为
+  本地同伴（停留/面向玩家/回应挥手），非情侣联网化身。
+- **家园测试地图**（`terrain/home.mjs`，worldId `dev-home-v1`，
+  独立存档键）：八区（住宅/花园/河流木桥/农田/森林/猫咪活动区/
+  建造预留区/自然高地），边界为草地边缘+河流+高地等自然过渡；
+  住宅为体素 prototype 搭建并标注占位。与验收场景分工：
+  showcase = 地形/材质测试，home = 生活场景构图与同伴行为测试，
+  test = 基础地形。**三者均为本地世界，与情侣真实存档隔离**。
+- **镜头**：默认第三人称跟随俯角 **0.62 rad ≈ 35.5°**、距离
+  8.5、焦点高 1.55（`camera/index.mjs` FOLLOW_DEFAULTS）；
+  20.2B 补镜头防入地（按地形 standHeight 钳制最低高度）；
+  遮挡拉近沿用 20.1 射线缩距；设置中「恢复默认镜头」真实可用。
+- **网格化修复（阶段 A）**：被覆盖方块侧面改用 dirt_layers
+  贴图（多层崖壁仅顶层带草侧+草唇，下层连续土层）；底面扇
+  与顶面单侧 rim 角的边界弧对齐（流形审计
+  `test/engine3d-seams.mjs`，18 项）；形态方块压顶时抑制 rim
+  防错位缝。已知限制：L 形内角处 rim 边在同高邻居顶面终止时
+  存在 ≤0.05 单位的跨块细缝（需跨方块协同三角化，20.2A 既有，
+  审计中以边界断言锁定范围）。
+- **法线强度**：设置面板三档 0.4/0.7/1.0（默认 0.7），实时
+  调整全部地形材质 normalScale；**水体颜色**向青绿微调
+  （顶点色浅 ≈#54B5A3 / 深 ≈#0D5475，见 mesher.mjs 水色
+  常数）——未做真机验收，待真机反馈。
+- **调试面板**：新增实体数、骨骼动画数、法线强度、各实体
+  动画状态/模式（降级标注）、猫行为状态行。
+- 20.2B 实测（软件渲染口径，真机未验收）：见
+  `stage20.2b/PERF.md` 与 `stage20.2b/TEST-REPORT.md`；
+  模型检验与待补清单见 `stage20.2b/MODEL-REPORT.md`。

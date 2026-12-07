@@ -24,6 +24,10 @@ export const CAMERA_MODES = Object.freeze(["follow", "overhead", "free"]);
 const FOLLOW = {
   minDistance: 3.5, maxDistance: 16, defaultDistance: 8.5,
   minPitch: 0.12, maxPitch: 1.35, defaultPitch: 0.62,
+  // 默认偏航：offset=(sinYaw, ·, cosYaw)，取 -0.47 使相机落在
+  // 角色西南侧（家园出生点南侧开阔；原值 π·0.85 使相机朝向
+  // 东北，正对住宅屋顶，出生即被避障缩距到 ~3.4，20.2B 实测修正）
+  defaultYaw: -0.47,
   targetHeight: 1.55
 };
 /** 默认跟随镜头参数（20.2B 文档化）：俯角 0.62 rad ≈ 35.5°，
@@ -35,7 +39,7 @@ export class CameraController {
     this.world = world;
     this.camera = camera;
     this.mode = "follow";
-    this.yaw = Math.PI * 0.85;   // 出生时从西南侧看向角色
+    this.yaw = FOLLOW.defaultYaw;   // 出生时从西南侧看向角色（家园出生点南侧开阔，不被住宅屋顶遮挡）
     this.pitch = FOLLOW.defaultPitch;
     this.distance = FOLLOW.defaultDistance;
     this.target = new THREE.Vector3(5.5, 6.5, 25.5); // 平滑后的焦点
@@ -97,7 +101,7 @@ export class CameraController {
   }
 
   reset() {
-    this.yaw = Math.PI * 0.85;
+    this.yaw = FOLLOW.defaultYaw;
     this.pitch = FOLLOW.defaultPitch;
     this.distance = FOLLOW.defaultDistance;
     if (this.mode !== "follow") this.setMode("follow");
