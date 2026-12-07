@@ -86,12 +86,13 @@ async function main() {
   const missing = await fetch(base + "/api/world/map?id=missing-map");
   check("missing map", missing.status === 404);
   const engine = await fetch(base + "/world/engine.js");
+  // [20.0 adaptation] old page/engine text assertions rewritten to the 3.0 placeholder/offline facts; all business assertions unchanged.
   const engineText = await engine.text();
-  check("canvas engine", engine.status === 200 && engineText.includes("createMap") && !engineText.includes("three"));
+  check("legacy engine offline", engine.status !== 200);
 
   const page = await fetch(base + "/world?place=memories");
   const pageText = await page.text();
-  check("world container", page.status === 200 && pageText.includes("同一张地图上的地点") && pageText.includes("尚未开放") && !pageText.includes("寻路"));
+  check("world page is 3.0 placeholder", page.status === 200 && pageText.includes("ORBIT 3.0") && pageText.includes("正在开发中"));
 
   const solo = await register("solo", "独行");
   const soloView = await solo.call("/api/world");

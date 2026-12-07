@@ -54,11 +54,12 @@ async function main() {
   check("unbound refused", soloView.status === 403 && soloView.data.code === "NOT_MEMBER");
 
   const page = await fetch(base + "/world").then((res) => res.text());
-  const engine = await fetch(base + "/world/engine.js").then((res) => res.text());
+  // [20.0 adaptation] old page/engine text assertions rewritten to the 3.0 placeholder/offline facts; all business assertions unchanged.
+  const engineRes = await fetch(base + "/world/engine.js");
   const atlas = await fetch(base + "/world/pet-atlas.png");
   const bytes = new Uint8Array(await atlas.arrayBuffer());
-  check("page keeps the quiet line", page.includes("尚未开放") && page.includes("猫咪") && !page.includes("寻路"));
-  check("engine draws frames", engine.includes("createMap") && engine.includes("pet-bell") && engine.includes("/world/pet-atlas.png") && !engine.includes("three") && !engine.includes("bond + 1") && !engine.includes("480000"));
+  check("world page is 3.0 placeholder", page.includes("ORBIT 3.0") && page.includes("正在开发中"));
+  check("legacy engine offline", engineRes.status !== 200);
   check("atlas is a picture", atlas.status === 200 && (atlas.headers.get("content-type") || "").includes("image/png") && bytes.length > 10000 && bytes[0] === 137 && bytes[1] === 80);
 
   const a = await register("a", "甲");

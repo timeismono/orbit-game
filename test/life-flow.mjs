@@ -66,9 +66,10 @@ async function main() {
   check("unbound refused", soloView.status === 403 && soloView.data.code === "NOT_MEMBER");
 
   const page = await fetch(base + "/world").then((res) => res.text());
-  const engine = await fetch(base + "/world/engine.js").then((res) => res.text());
-  check("world keeps one map", page.includes("同一张地图上的地点") && page.includes("尚未开放") && !page.includes("寻路") && page.includes("id=\"lifebox\"") && page.includes("id=\"lifeToggle\""));
-  check("engine opens the same record", engine.includes("createMap") && engine.includes("onEnterLife") && engine.includes("mode === \"life\"") && !engine.includes("three"));
+  // [20.0 adaptation] old page/engine text assertions rewritten to the 3.0 placeholder/offline facts; all business assertions unchanged.
+  const engineRes = await fetch(base + "/world/engine.js");
+  check("world page is 3.0 placeholder", page.includes("ORBIT 3.0") && page.includes("正在开发中"));
+  check("legacy engine offline", engineRes.status !== 200);
 
   const a = await register("a", "甲");
   const b = await register("b", "乙");

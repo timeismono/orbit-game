@@ -58,9 +58,10 @@ async function main() {
   check("unbound refused", soloView.status === 403 && soloView.data.code === "NOT_MEMBER");
 
   const page = await fetch(base + "/world").then((res) => res.text());
-  const engine = await fetch(base + "/world/engine.js").then((res) => res.text());
-  check("page has the glass menu", page.includes("id=\"coopbox\"") && page.includes("backdrop-filter:blur(12px)") && page.includes("尚未开放") && !page.includes("寻路"));
-  check("engine keeps the partner click", engine.includes("createMap") && engine.includes("onPartner") && engine.includes("remote-partner") && !engine.includes("three"));
+  // [20.0 adaptation] old page/engine text assertions rewritten to the 3.0 placeholder/offline facts; all business assertions unchanged.
+  const engineRes = await fetch(base + "/world/engine.js");
+  check("world page is 3.0 placeholder", page.includes("ORBIT 3.0") && page.includes("正在开发中"));
+  check("legacy engine offline", engineRes.status !== 200);
 
   const a = await register("a", "甲");
   const b = await register("b", "乙");
