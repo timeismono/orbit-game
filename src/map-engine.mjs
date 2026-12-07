@@ -5696,7 +5696,7 @@ async function boot() {
   });
   document.getElementById("zoomIn")?.addEventListener("click", () => view.zoomBy(1.12));
   document.getElementById("zoomOut")?.addEventListener("click", () => view.zoomBy(0.88));
-  document.getElementById("resetView")?.addEventListener("click", () => view.reset());
+  document.getElementById("resetView")?.addEventListener("click", () => view.focusHome());
   let buildSaving = false;
   async function loadBuild() {
     const res = await fetch("/api/world/build", { credentials: "same-origin" });
@@ -5930,6 +5930,12 @@ async function boot() {
     naming.appendChild(save);
     box.appendChild(naming);
   }
+  function paintLiving() {
+    const farm = document.getElementById("farmToggle");
+    const pet = document.getElementById("petToggle");
+    if (farm) farm.classList.toggle("on", !!farmOpen);
+    if (pet) pet.classList.toggle("on", !!petOpen);
+  }
   async function openPet() {
     petOpen = true;
     farmOpen = false;
@@ -5938,7 +5944,8 @@ async function boot() {
     renderFarm(null, false);
     if (view.buildState().mode) view.enterBuild(false);
     const data = await loadPet();
-    showSheet("play");
+    paintLiving();
+    showSheet("living");
     if (panel) panel.textContent = data && data.ok ? (data.name || "猫咪") + "在庭院里。" : ((data && data.error) || "匹配之后才能一起养猫。");
   }
   let petSaving = false;
@@ -5957,7 +5964,8 @@ async function boot() {
       return;
     }
     renderFarm(data, true);
-    showSheet("play");
+    paintLiving();
+    showSheet("living");
   }
   // 第 17.5 阶段：建造会话撤销栈。撤销 = 把逆操作当新 op 提交（服务端
   // 仍按 revision 乐观锁验证）；栈深 50（要求 ≥20）。expand 无逆操作。
@@ -6089,6 +6097,21 @@ async function boot() {
     const toggle = document.getElementById("buildToggle");
     const chips = document.getElementById("chips");
     setBtnLabel(toggle, snap.mode ? "完成" : "建造");
+    if (toggle) toggle.classList.toggle("on", !!snap.mode);
+    // 第 18.2.1 阶段：星尘余额上移到右上系统簇常驻显示；背包抽屉里
+    // 同步一份仓库（stock）清单——与建造坞内的星尘/仓库口径一致。
+    const dustChip = document.getElementById("dustChip");
+    if (dustChip) dustChip.textContent = "星尘 " + snap.dust;
+    const packStock = document.getElementById("packStock");
+    if (packStock) {
+      const names = Object.entries(snap.stock || {}).filter(([, n]) => Number(n) > 0).map(([id, n]) => {
+        const item = (snap.catalog || []).find((c) => c.id === id);
+        return (item ? item.name : id) + " ×" + n;
+      });
+      packStock.textContent = names.length
+        ? "背包（仓库）：" + names.join("、") + "。在「建造」里可以把它们重新摆出来。"
+        : "背包（仓库）：还没有存放的物品。在「建造」里收起来的东西会放进这里。";
+    }
     const stageEl = document.querySelector(".stage");
     if (stageEl) stageEl.classList.toggle("building", !!snap.mode);
     if (chips) chips.hidden = !!snap.mode;
@@ -6383,15 +6406,29 @@ async function boot() {
       coopSaving = false;
     }
   }
+  // 第 18.2.1 阶段：底部五入口与抽屉模式的对应——生活=living（田地/猫咪
+  // 子导航）、建造=build（独立建造坞）、互动=play、手账=life（lifebox 自
+  // 管理显隐）、背包=explore（地点+仓库+设置）。showSheet 统一维护抽屉
+  // 显隐与拇指栏的 .on 高亮。
+  const TAB_FOR_MODE = { living: "livingToggle", play: "playToggle", life: "lifeToggle", explore: "packToggle" };
+  function paintTabs(mode) {
+    for (const [m, id] of Object.entries(TAB_FOR_MODE)) {
+      const node = document.getElementById(id);
+      if (node) node.classList.toggle("on", mode === m);
+    }
+  }
   function showSheet(mode) {
     const sheet = document.getElementById("sheet");
     const stage = document.querySelector(".stage");
     const explore = document.getElementById("exploreBox");
     const play = document.getElementById("playBox");
+    const living = document.getElementById("livingBox");
     if (sheet) sheet.classList.remove("shut");
     if (stage) stage.classList.add("sheet-open");
     if (explore) explore.hidden = mode !== "explore";
     if (play) play.hidden = mode !== "play";
+    if (living) living.hidden = mode !== "living";
+    paintTabs(mode);
     if (mode === "explore") paintLook();
   }
   function hideSheet() {
@@ -6399,8 +6436,11 @@ async function boot() {
     const stage = document.querySelector(".stage");
     const explore = document.getElementById("exploreBox");
     const play = document.getElementById("playBox");
+    const living = document.getElementById("livingBox");
     if (explore) explore.hidden = true;
     if (play) play.hidden = true;
+    if (living) living.hidden = true;
+    paintTabs("");
     if (sheet) sheet.classList.add("shut");
     if (stage) stage.classList.remove("sheet-open");
   }
@@ -6500,10 +6540,76 @@ async function boot() {
     paintFollow();
     if (panel) panel.textContent = view.followEnabled() ? "镜头会跟着你走。" : "镜头先停在这里，走路时不会跟随。";
   });
+  // 第 18.2.1 阶段：底部五入口的新增接线——生活（抽屉+子导航）、背包
+  // （地点/仓库/设置抽屉，与右上设置共用同一面板）、全景（镜头组）。
+  document.getElementById("livingToggle")?.addEventListener("click", () => {
+    const living = document.getElementById("livingBox");
+    const sheet = document.getElementById("sheet");
+    const open = living && !living.hidden && sheet && !sheet.classList.contains("shut");
+    if (open) {
+      farmOpen = false;
+      petOpen = false;
+      renderFarm(null, false);
+      renderPet(null, false);
+      paintLiving();
+      hideSheet();
+      return;
+    }
+    showSheet("living");
+  });
+  document.getElementById("packToggle")?.addEventListener("click", () => {
+    const explore = document.getElementById("exploreBox");
+    const sheet = document.getElementById("sheet");
+    const open = explore && !explore.hidden && sheet && !sheet.classList.contains("shut");
+    if (open) hideSheet();
+    else showSheet("explore");
+  });
+  const panoramaToggle = document.getElementById("panoramaToggle");
+  function paintPanorama() {
+    if (!panoramaToggle) return;
+    const on = view.camMode() === "panorama";
+    panoramaToggle.classList.toggle("on", on);
+    panoramaToggle.setAttribute("aria-pressed", on ? "true" : "false");
+    setBtnLabel(panoramaToggle, on ? "退出" : "全景");
+  }
+  paintPanorama();
+  panoramaToggle?.addEventListener("click", () => {
+    view.setCamMode(view.camMode() === "panorama" ? "explore" : "panorama");
+    paintPanorama();
+    if (panel) panel.textContent = view.camMode() === "panorama" ? "家园全景。再点一次回到刚才的镜头。" : "回到刚才的镜头。";
+  });
+  // 提示小浮丸：inspector 文案变化时浮现，3.4 秒后自动收起（不再常驻占位）。
+  const dockBarEl = document.getElementById("dockBar");
+  if (dockBarEl && panel) {
+    let hintTimer = 0;
+    const armHint = () => {
+      dockBarEl.classList.remove("gone");
+      clearTimeout(hintTimer);
+      hintTimer = setTimeout(() => dockBarEl.classList.add("gone"), 3400);
+    };
+    new MutationObserver(armHint).observe(panel, { childList: true, characterData: true, subtree: true });
+    armHint();
+  }
+  // 首次进入简短引导：localStorage 标记，只出一次；卡片不拦截画布。
+  const guideCard = document.getElementById("guideCard");
+  if (guideCard) {
+    let seen = false;
+    try { seen = !!localStorage.getItem("orbit-guide-v1"); } catch { seen = true; }
+    if (!seen) {
+      guideCard.hidden = false;
+      const closeGuide = () => {
+        guideCard.hidden = true;
+        try { localStorage.setItem("orbit-guide-v1", "1"); } catch { /* 隐私模式下放弃记忆 */ }
+      };
+      document.getElementById("guideClose")?.addEventListener("click", closeGuide);
+      setTimeout(closeGuide, 12000);
+    }
+  }
   document.getElementById("petToggle")?.addEventListener("click", () => {
     if (petOpen) {
       petOpen = false;
       renderPet(null, false);
+      paintLiving();
       if (panel) panel.textContent = "回到走动。";
       return;
     }
@@ -6513,6 +6619,7 @@ async function boot() {
     if (farmOpen) {
       farmOpen = false;
       renderFarm(null, false);
+      paintLiving();
       if (panel) panel.textContent = "回到走动。";
       return;
     }
@@ -6534,7 +6641,7 @@ async function boot() {
       bodies: items.map((item) => item.body || "")
     };
     const button = document.getElementById("lifeToggle");
-    setBtnLabel(button, data && data.unread ? "记录 · 新信" : "记录");
+    setBtnLabel(button, data && data.unread ? "手账 · 新信" : "手账");
   }
   async function loadLife() {
     const res = await fetch("/api/world/life", { credentials: "same-origin" });
