@@ -53,6 +53,32 @@ async function memberOf(env, userId) {
      WHERE m.user_id = ?1 AND m.status = 'active' AND s.status = 'active'`
   ).bind(userId).first();
 }
+// 第 18.1 阶段：双人活动点位按情侣所在世界模板解析。目录里点位类活动
+// 除基础行（id 不带后缀）外可有 "<id>@<mapId>" 变体行；解析后统一以
+// 基础 id 呈现，点位/地图取该情侣 home_map 对应变体，无变体时用基础行。
+function resolveActions(actions, mapId) {
+  const byCanon = new Map();
+  for (const action of actions || []) {
+    const at = action.id.indexOf("@");
+    const canon = at > 0 ? action.id.slice(0, at) : action.id;
+    const score = action.id === canon + "@" + mapId ? 3
+      : action.id === canon && action.mapId === mapId ? 2
+      : action.id === canon && !action.mapId ? 1
+      : action.id === canon ? 0 : -1;
+    if (score < 0) continue;
+    const current = byCanon.get(canon);
+    if (!current || score > current.score) {
+      byCanon.set(canon, { score, action: Object.assign({}, action, { id: canon }) });
+    }
+  }
+  return [...byCanon.values()].map((entry) => entry.action);
+}
+async function homeMapOfCouple(env, coupleId) {
+  try {
+    const row = await env.DB.prepare("SELECT home_map FROM couple_spaces WHERE id = ?1").bind(coupleId).first();
+    return row && row.home_map === "yard-2" ? "yard-2" : "yard-1";
+  } catch { return "yard-1"; }
+}
 async function partnerId(env, coupleId, userId) {
   const row = await env.DB.prepare(
     "SELECT user_id FROM couple_members WHERE couple_id = ?1 AND user_id != ?2 AND status = 'active'"
@@ -258,6 +284,7 @@ export async function handleCoop(request, env, path) {
     let book;
     try { book = await catalog(env); } catch { return fail("互动目录还没有写入当前数据库。", 500, "CATALOG"); }
     if (!book.actions.length) return fail("互动目录还没有写入当前数据库。", 500, "CATALOG");
+    book = Object.assign({}, book, { actions: resolveActions(book.actions, await homeMapOfCouple(env, member.couple_id)) });
     const doc = await ensureDoc(env, member.couple_id);
     if (!doc) return fail("互动暂时没有准备好", 500, "SERVER");
     const partner = await partnerId(env, member.couple_id, auth.user.id);

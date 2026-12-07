@@ -491,7 +491,7 @@ export default {
     if (path === "/api/world/pet") return handlePet(request, env);
     if (path === "/api/world/coop" || path.startsWith("/api/world/coop/")) return handleCoop(request, env, path);
     if (path === "/api/world/life") return handleLife(request, env);
-    if (path === "/api/world" || path === "/api/world/map") return handleWorld(request, env, path);
+    if (path === "/api/world" || path === "/api/world/map" || path === "/api/world/upgrade") return handleWorld(request, env, path);
     if ((request.method === "GET" || head) && path === "/admin/legacy") {
       return legacyAdmin(head);
     }

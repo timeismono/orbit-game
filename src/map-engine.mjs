@@ -2277,10 +2277,12 @@ export function createMap(canvas, map, objects, hooks) {
     };
   }
   // 第 18.1 阶段：进入世界时的初始镜头——聚焦本人与附近建筑，而不是把
-  // 整张地图缩成一团。目标可视宽度约 11 格（390px 宽下 zoom≈0.37）；
-  // 室内（house-1）面积小，仍用 fit 全览。reset() 保持 fit 全览语义不变。
+  // 整张地图缩成一团。目标可视宽度约 11 格（390px 宽下 zoom≈0.37）。
+  // 只对新正式世界 yard-2 生效：yard-1 是老情侣的世界，按 18.1 要求
+  // 行为零变化（继续 fit 全览）；室内与 demo-1 同理。reset() 保持
+  // fit 全览语义不变。
   function focusStart() {
-    if (layout.id === "house-1") return;
+    if (layout.id !== "yard-2") return;
     const actor = localActor();
     if (!actor) return;
     const rect = canvas.getBoundingClientRect();
