@@ -1,0 +1,46 @@
+PASS A landing visible (portrait)
+PASS A portrait shows rotate guide
+PASS A input paused in portrait
+PASS A character does not move while guide shown
+PASS B api register pair
+PASS B api bind couple
+PASS B engine running in landscape
+PASS B guide hidden in landscape
+PASS B rendering stats live
+PASS B HUD shows real couple names
+PASS B HUD honestly marks presence not connected
+PASS B keyboard W moves character
+PASS B jump rises and lands
+PASS B joystick engages on drag
+PASS B joystick moves character
+PASS B click-path crosses river via bridge
+PASS B crossing never entered water
+PASS B path climbs terraces to highland top
+PASS B tap on ground starts pathfinding
+PASS B tap path arrives near bridge
+PASS B overhead mode active
+PASS B free mode active
+PASS B follow mode restored
+PASS B rotate to portrait shows guide
+PASS B rotate back hides guide
+PASS B character state kept across rotation
+PASS C 932x430 renders
+PASS C 640x360 renders
+PASS D placeholder uses capsule geometry
+PASS D GLB replaced placeholder (capsule gone, GLB mesh in)
+PASS D GLB animation clip bound to state machine
+PASS D control unaffected after replacement
+PASS E inspector reports triangles
+PASS E inspector reports animation
+PASS E inspector reports size 1.4 high
+PASS E inspector confirms feet origin
+PASS E splice test places second model
+PASS F degraded APIs: game still enters in landscape
+PASS F degraded APIs: no page errors
+PASS G exit 1 returns to site and clears engine
+PASS G exit 2 returns to site and clears engine
+PASS G exit 3 returns to site and clears engine
+PASS G no resource growth across re-entries
+INFO re-entry runs: [{"geo":7,"tex":2,"heap":9.5,"calls":10},{"geo":7,"tex":2,"heap":9.5,"calls":10},{"geo":8,"tex":2,"heap":9.5,"calls":10}]
+PASS no page errors across suites
+E2E DONE: 44 passed, 0 failed
