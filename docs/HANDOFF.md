@@ -4,6 +4,15 @@
 
 网站现在是「星轨空间」。两个人用邀请码结成一对，在同一张 Canvas 二维庭院里走路、建造、种田、养猫、互动和写记录。没有三维引擎。`src/map-engine.mjs` 里不能出现子串 `three`。
 
+## 2026-12-07 第 17.7 阶段补充（先读这一节）
+
+- **生产基线未变**：线上仍是下方表格的版本 `a8be90e8`（2026-12-07 08:05）。第 17.2–17.7 阶段的全部成果只在开发副本 `~/workspace/orbit-game`（git 提交至 17.7），**未部署、未碰生产库**。部署与生产执行 `db/20261207_world_terrain.sql`、`db/20261207_world_build2.sql` 都需要用户单独授权，执行前先按下方规程导出备份。
+- **画面已换正式素材**：默认视图为 2.5D 等距（iso），素材在 `src/assets/*.webp`（115 项，含 manifest.json），经既有 `/world/assets/` 路径下发；`wrangler.toml` 的 Data 规则已含 `**/assets/*.webp`（下方正文旧述以此为准）。平面（flat）视图保留为回退。原「画面是程序绘制的绘本笔触」只剩室内少数家具的矢量回退。
+- **新增模块**：`src/terrain-rules.mjs`（地形与通行规则，服务端/引擎同源）、`src/render-iso.mjs`（投影原型，引擎内联同版）。建造支持地形升降、木桥、木台阶与四阶段住宅；HUD 为 17.6 的全屏画布 + 液态玻璃侧栏/底部坞。
+- **测试现状（17.7 实测）**：规则/单元 13 套、接口流程 7 套、UI 8 套（含 stage17.6-probe、stage17.7-accept、stage17.7-visual）在本机全部通过。UI 测试的 Windows 路径/msedge 通道用垫片适配（见 DEVELOPMENT_STATUS 17.7 节），断言等价更新均有记录；最终仍建议在用户 Windows 环境复跑一次 UI 套件确认。
+- **17.7 验收结论**：联机七项（移动/跨高度/建筑/地形同步、刷新恢复、断线恢复、情侣隔离）全过；设备四视口交互全过；视觉逐项结论与未完成清单见 DEVELOPMENT_STATUS 17.7 节。验收中修复两个真实缺陷（横屏按钮触控高度、行走被布局刷新打断），均已提交并全量回归。
+- 红线不变：不部署（除非用户明确要求）、不动资金/订单/旧社区表、`LOCAL_AUTH` 不进 toml、不新增 `tiantianhuzhu.top/*` 路由、管理接口只用 `/api/orbit-admin*`。
+
 ## 代码在哪里
 
 唯一可改、可部署的源码目录：
@@ -109,7 +118,7 @@ npx --yes wrangler@4 d1 export waimai-db --remote --output 备份路径.sql
 
 所有 `db/*.sql` 都没有 `DROP`。不要新增删除 `users`、`sessions`、`couple_spaces`、`couple_members`、`couple_invites`、`couple_settings`、`couple_events` 的脚本。代码回滚是重新发布上一版 Worker。世界表是新增的，旧页面不读它们，回退代码后可以留在库里。
 
-`wrangler.toml` 里的 Text 规则只包含 `**/*.html` 和 `**/map-engine.mjs`。Data 规则只包含 `**/pet-atlas.png`。不要把 `life-rules.mjs` 或其他规则模块放进 Text 规则。地图引擎按文本下发，不能在里面使用会在浏览器里解析的额外 import。
+`wrangler.toml` 里的 Text 规则只包含 `**/*.html` 和 `**/map-engine.mjs`。Data 规则包含 `**/pet-atlas.png` 和 `**/assets/*.webp`（17.2 加入，后者是正式素材图，不要删）。不要把 `life-rules.mjs` 或其他规则模块放进 Text 规则。地图引擎按文本下发，不能在里面使用会在浏览器里解析的额外 import。
 
 这台电脑的 Wrangler 已经登录。登录配置在用户目录里，不要复制进仓库或交接包。
 
@@ -160,7 +169,7 @@ npx --yes wrangler@4 d1 export waimai-db --remote --output 备份路径.sql
 | `test/visual-ui.mjs` | 390 宽手机布局、四个底部按钮 |
 | `test/accept-probe.mjs` | 注册登录、越权、伪造星尘、断网后地图还在 |
 
-页面上必须继续能找到这些原文或 id，测试直接比对它们：`同一张地图上的地点`、`尚未开放`、不能出现 `寻路`、`id="lifebox"`、`id="lifeToggle"`、`id="coopbox"`、`id="farmToggle"`、`id="petToggle"`、`id="buildToggle"`，以及 `#coopbox` 上的 `backdrop-filter:blur(18px)`。田地按钮在互动面板里，测试会先点 `#playToggle` 再点 `#farmToggle`。画布高度要写明 `height`，`env()` 要带 `0px` 回退，否则手机上画布会塌成一半高。
+页面上必须继续能找到这些原文或 id，测试直接比对它们：`同一张地图上的地点`、`尚未开放`、不能出现 `寻路`、`id="lifebox"`、`id="lifeToggle"`、`id="coopbox"`、`id="farmToggle"`、`id="petToggle"`、`id="buildToggle"`，以及 `#coopbox` 上的 `backdrop-filter:blur(18px)`。17.6 起田地/猫咪按钮改为左侧栏常驻（id 不变），visual-ui 的对应断言已按等价原则更新（清单见 DEVELOPMENT_STATUS 17.6 节）。画布为全屏定位，`env()` 要带 `0px` 回退，否则手机上画布会塌成一半高。
 
 ## 产品边界
 

@@ -239,3 +239,71 @@ Edge 无头浏览器，390×844，两个真实登录：ALL LIFE UI PASSED。底�
 - 验证：规则/单元 13 套全过（ambience、map-engine、stage17-iso、stage17-anim、stage17-integration 43 项、terrain-rules 27 项、build-terrain、build-rules、farm-rules、pet-rules、coop-rules、life-rules、interact）；接口流程 7/7（world-flow + couple/build/farm/pet/coop/life 六套，farm-flow 需本机 npx 垫片与路径符号链接才可跑通其自带的 Windows 时间旅行 setup，与 17.5 记录的环境问题相同，API 断言全过）；新增 test/stage17.6-probe.mjs 17 项全过（HUD 结构与数据填充、点地面移动、点伴侣出互动菜单、捏合缩放不走路、建造资产栏缩略图与工具齐全、注入时间夜晚时段）。visual-ui.mjs 本身写死 Windows Playwright 路径与 msedge 通道，本机不可直接跑（同 17.5），其断言已按上表更新，本地等价覆盖由 probe 提供。map-engine 无 three 子串；LOCAL_AUTH 未进 toml；情侣存档零影响（仅用新注册测试账号验证）。
 - 真实运行截图（本地 wrangler dev、Playwright Chromium、已登录测试情侣）：stage17/stage17.6-hud.png（390×844 竖屏探索：新 HUD 全貌）、stage17/stage17.6-build.png（390×844 建造模式：底部资产栏 + 分类 + 工具行）、stage17/stage17.6-wide.png（844×390 横屏）、stage17/stage17.6-night.png（390×844 夜晚：addInitScript 注入固定 Date.now=2026-12-07 22:40 +08:00 实现，窗光与灯晕、炊烟可见，天气芯片显示「夜晚」）。
 - 已知遗留：visual-ui.mjs 与 build-ui.mjs 等 Windows 向 UI 测试仍需在用户 Windows 环境跑最终确认（断言已同步新结构）；跟随开关为会话内状态（不持久化，刷新后默认开启，与既有 userHold 语义一致）；天气芯片在 ≤380px 宽度下隐藏（信息仍在设置面板 lookLine 中）；石桥素材仍缺（17.4 遗留不变）；生产部署与生产库 SQL（terrain/build2）仍待单独授权。
+
+## 第十七点七阶段（2.5D 世界全面验收，本地完成，未发布）
+
+记录时间：2026-12-07。本阶段是验收阶段：全部结论基于真实源码在本机实跑（本地 wrangler dev + 本地 D1 + Playwright Chromium），不引用 17.2–17.6 的开发报告下结论。未部署、未碰生产库。
+
+### 环境说明（本机适配，非产品问题）
+
+- UI 类测试写死 Windows 路径（file:///d:/ai/grok/winter-qa 的 playwright + msedge 通道）：本机用垫片模块映射到 playwright-core + Chromium headless shell（忽略 msedge 通道）后全部可跑；farm-flow 的 Windows wrangler 时间旅行 setup 用 npx 垫片（翻译 wrangler@4 与 C:\Temp 路径到本机等价物）跑通。最终仍建议在用户 Windows 环境复跑一次 UI 套件确认。
+- 验收中途运行环境重启过一次，/tmp 本地状态被清空；已按 TAKEOVER 顺序重新初始化本地 D1（local-base → … → world_life → admin_logs → terrain → build2），服务与数据均恢复后继续。生产环境与此无关。
+
+### 验收中修复的两个真实缺陷（已提交，全量回归通过）
+
+1. **横屏侧栏按钮触控高度不足**（src/world.html）：横屏矮高（≤500px）时 .rail-btn min-height 为 42px，低于产品自身 44px 触控标准，visual-ui「landscape farm and pet panels stay shut」实测 farmH=42 失败。改为 44px（提交 142a6c7）。
+2. **行走被布局刷新无故打断**（src/map-engine.mjs）：syncPlacements 重建网格时 `mover = null`，把行走中的目标一并丢弃；对方编辑建造、农场同步、作物计时刷新都会触发，角色走到一半无故停下（联机验收第 2 项实测复现：moveTo 返回完整路径，角色走出 0.16 格即停）。修复：作废 mover 前把未完成目标存入 resumeGoal，ensureMover 重建后按新网格重新寻路续行；loadScene 时清除（提交 142a6c7）。修复后联机验收全过，单元与 UI 回归全清。
+
+### 测试适配（如实记录，非产品缺陷）
+
+- test/build-ui.mjs、coop-ui.mjs、pet-ui.mjs 的点击坐标原本用平面专用 `tileToClient`，在 iso 默认视图下落点错误（点猫、点伴侣、建造拖拽三处实测失败）。先以模式感知坐标 `worldToClient` 独立复刻同一用户操作，三项产品行为全部正确（点猫开照料、点伴侣开菜单、拖拽吸附、拾起已放置物），确认是旧测试坐标假设过期后，才把三处测试改为 worldToClient（提交 4032c99）。
+- test/coop-ui.mjs 点伴侣前增加「等对方停稳」：原测试在对方行走途中按其瞬时位置点击，点到的是身后地面（触发走路不开菜单）——iso 下行走时序与平面不同而暴露。产品行为经停稳后点击验证正确。
+- test/build-ui.mjs 首跑有 1 项「inside the house」时限失败，立即重跑 ALL BUILD UI PASSED，与第十二阶段记录过的偶发时限问题同类。
+
+### 一、视觉验收（截图 stage17/stage17.7-*.png，逐张目检）
+
+- 已消除（通过）：基础矩形建筑（住宅/工坊为精细素材图）、火柴人人物（Q 版精灵帧）、纯色池塘（水面纹理+岸线，河流有泡沫动画）、缺少遮挡的物体（深度排序实测：树冠压角色、住宅压地形、桥三层绘制）、户外廉价占位素材（yard-1/demo-1 物体全部映射真实素材，manifest 115 项）。
+- 已具备（通过）：高质量建筑与统一素材风格、立体地形（demo-1 高地/悬崖立面/土层裙边、情侣自建抬升格）、河流桥梁台阶（河、木桥、木台阶、斜坡、瀑布均入镜）、沉浸式建造界面（底部资产栏+真实缩略图+分类+网格）、完整角色动画（行走时 pose.frame 实测 0.27→4.47 推进、画布局部两帧像素不同、猫帧 52→54 变化，另有 stage17-anim 42 项帧映射断言）。
+- **未完全消除（如实记录）**：① 地面棋盘格——草格明暗两色按格交替，远景仍明显呈棋盘格纹理（stage17.7-yard.png、stage17.7-demo.png 可见），格内有纹理但交替规律占主导，判定未通过，待大尺度纹理变化弱化；② 物体名称标签在小缩放下互相重叠并压住建筑（17.2 遗留仍在）；③ 室内 house-1 的床/沙发/书架在 iso 下仍走矢量 painter 回退，户外已无占位、室内未清。
+- 自然光影：接触阴影与夜间灯晕路径在（17.6 夜晚截图已验），正午画面光影偏柔和，判定通过但不算强项。
+- 历史问题逐项复核：石桥素材仍缺（src/assets 无石桥文件，demo-1 只有木桥）；terrain_edge_grass 与 terrain_corner_in/out 素材仍未被引擎引用（map-engine 引用计数 0，立面仍用 face 纹理实现）；女孩 walk_front 两帧略带侧脸、拥抱帧手臂后小块白边、猫 walk 帧头部偏大——三项素材均未重做，现状与 17.3 记录一致；flat 视图住宅外观仍不随阶段换图（阶段选图只在 iso 路径，HOUSE_STAGE_IDS 仅 iso 使用）。
+- 附带观察：B 端截图中家园芯片在线文案显示「对方不在线」，但同一时刻位置同步正常（netState online 为真）——presence 文案更新滞后于实际同步状态，属显示层小问题，未在本阶段修。
+
+### 二、功能验收（逐项实跑结果）
+
+- 规则/单元 13/13：map-engine、interact、ambience、build-rules、farm-rules、pet-rules、coop-rules、life-rules、terrain-rules（27）、build-terrain（50）、stage17-iso、stage17-anim（42）、stage17-integration（43）——全部 ALL PASSED。
+- 接口流程 7/7：couple-flow、world-flow、build-flow、pet-flow、coop-flow、life-flow、farm-flow——全部 ALL PASSED（farm-flow 含其 Windows 时间旅行 setup，经垫片跑通）。
+- UI/浏览器 8/8：build-ui、farm-ui、pet-ui、coop-ui、life-ui、live-two、visual-ui、accept-probe——全部 ALL PASSED；stage17.6-probe 17 项 ALL PASSED；新增 stage17.7-accept（联机七项）与 stage17.7-visual（视觉+设备）ALL PASSED。
+- 红线自检：map-engine 无 three 子串（grep 计数 0）；world.html 既有锚点原文/id 全在；LOCAL_AUTH 未进 toml；业务模块 rules 与接口零改动（本阶段只改 world.html 一行 CSS 与 map-engine 的 mover 保留逻辑）。
+
+### 三、真实联机验收（test/stage17.7-accept.mjs，双账号双会话实测）
+
+1. 移动同步：通过。A 停下后 B 端 remote 与 A 位置差 ≤0.35 格，滞后 ≤22ms（本机回环）。
+2. 跨高度同步：通过（在情侣真实世界 yard-1 内验证：A 抬升 (13,7) 并设台阶连接、走上高台，B 端位置一致且该格 z=1）。demo-1 联机不适用：登录用户被存档位置锚定、进不去 demo-1（见 DECISIONS 17.7 条），demo-1 地形完整性由游客态单独核查通过（高地 z=1、台阶 link、桥面 deck、水面）。
+3. 建筑编辑同步：通过。A 经 API 放置石板路，B 不刷新即见，revision 一致（1）。
+4. 地形修改同步：通过。A 抬升一格，B 端 terrainCellAt 同格 z=1、revision 一致（4）。
+5. 刷新恢复：通过。双方刷新后位置（6,5）、放置物、地形 z=1 全部恢复。
+6. 断线恢复：通过。B 断开后 A 端显示离线；B 重连后状态重新同步，放置物恰好 1 件、星尘与 revision 无变化（50/4 前后一致），无重复扣费。
+7. 情侣隔离：通过。第二对情侣看不到第一对的放置物与地形编辑（placed=0、目标格 z=0），自家存档为空。
+
+### 四、设备验收（test/stage17.7-visual.mjs 设备矩阵）
+
+| 视口 | 截图 | 点按移动 | 拖动 | 捏合缩放 | 打开建造 | 页面错误 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 320×700 | stage17.7-dev-320x700.png | 通过 | 通过 | 通过（0.30→0.71） | 通过 | 无 |
+| 390×844 | stage17.7-dev-390x844.png | 通过 | 通过 | 通过（0.30→0.72） | 通过 | 无 |
+| 430×900 | stage17.7-dev-430x900.png | 通过 | 通过 | 通过（0.33→0.79） | 通过 | 无 |
+| 844×390 | stage17.7-dev-844x390.png | 通过 | 通过 | 通过（0.45→1.08） | 通过 | 无 |
+
+高处命中：通过——先走到高台附近、镜头停稳后，点抬升格 (15,9) 的投影点（z=0 投影上移 LEVEL_H*zoom），命中高台格并经台阶走上去（stage17.7-elevated.png）。注：镜头跟随缓动期间投影点会漂移，远处直接点算出的坐标可偏一格；另外抬升格若位于模板互动区（如猫咪活动区域 (12..14,6..7)）范围内，点按会先命中互动点走接近格——均为命中优先级与时序的实测事实，非缺陷。320 宽下庭院受左右侧栏挤压、名称标签出界截断（目检观察，交互不受影响）。
+
+### 已完成 / 未完成 / 仅临时演示（三清单）
+
+- 已完成：2.5D 等距渲染与正式素材体系（115 项）、多帧角色/猫动画、多层地形与通行（台阶/斜坡/桥面/高度命中）、沙盘建造编辑器（地形/桥/台阶/四阶段住宅/撤销/服务端全套验证）、星尘收入三渠道、17.6 沉浸式 HUD 与手机交互、四时段环境与画质三档、双人实时同步（位置/建造/地形/宠物/互动/记录）、本机全套测试绿灯。
+- 未完成：石桥素材；terrain_edge/corner 素材未接入引擎；女孩 walk_front 侧脸、拥抱帧白边、猫头比例三处素材瑕疵未重做；flat 视图住宅阶段外观；地面棋盘格弱化；名称标签按缩放分级显示；可玩的共同钓鱼/烹饪（仍只有邀请接口）；小事清单仍 12 条（目标 100）；定时信件无后台任务；脸部照片无业务接口；模板路灯/长椅状态刷新不保存（17 前遗留）；生产部署与生产库 terrain/build2 SQL 未执行（待用户授权）。
+- 仅临时演示：demo-1 示范地图（无互动/业务入口，登录用户被存档位置锚定进不去，游客可看）；本地库 yard-1 的 (12..14,3) 三格水面是 17.5 截图时为本地庭院临时设的桥基底（仅本地库，生产 SQL 里 yard-1 是等价平地）；17.6 夜晚截图用注入固定时间实现；stage17/iso-standalone.html 是 17.1 的独立预览存档，不进生产。
+
+### 交接包
+
+`handoff/ORBIT-handoff-20261207.zip`：含 src/（含 assets）、test/、db/ 全部 SQL、docs/、stage17/ 验收截图与素材脚本、wrangler.toml、TAKEOVER 记录。打包后已做 unzip -l 全量清单自检与敏感模式 grep 扫描（password/secret/token/cookie/session/.env），结果见 17.7 验收报告；包内不含真实账号密码、会话 Cookie、API 密钥、生产库备份与 wrangler 登录凭证。仓库根另有一份早期误提交的测试残片文件（字面名 C:\Temp\orbit-probe\farm-ripe.sql，内容是 farm-flow 时间旅行用的成熟时间 UPDATE），已从交接包排除，仓库内保留原样未动。
+

@@ -139,7 +139,7 @@ Worker 内部：
 
 天气由当天的年月日决定。节日彩带来自引擎里的月日表，或记录接口已经返回的 `decor.active`。一条节日笔记不会把 `decor.active` 设为真。
 
-底部四个按钮是探索、互动、建造、记录。田地和猫咪仍是原来的按钮，放在互动面板里。画质和动态写入 `localStorage` 的 `orbit-world-look-v1`，只留在这台设备。
+（17.6 已改版，见文末「第 17 阶段架构补充」：底部按钮栏取消，改为全屏画布 + 液态玻璃侧栏与底部动态坞；田地、猫咪为左侧栏常驻入口，id 不变。）画质和动态写入 `localStorage` 的 `orbit-world-look-v1`，只留在这台设备。
 
 ## 实时
 
@@ -174,3 +174,12 @@ Worker 内部：
 未登录访问农场、建造、宠物、互动、记录和情侣资料返回 401。未匹配返回 403。`GET /api/profile` 只接受保存，游客得到 405，读当前用户走 `GET /api/auth/me`。管理列表在未登录时返回 401，普通成员返回 403。情侣列表不查询信件、相册和记录正文。
 
 房间内部的 `/life`、`/coop`、`/pet`、`/build`、`/who` 只由 Worker 通过 Durable Object 调用，没有公开路由转发。WebSocket 必须带登录会话，并且成员的 `couple_id` 与房间一致。
+
+## 第 17 阶段架构补充（17.2–17.7）
+
+- **渲染**：`src/render-iso.mjs` 是等距投影的单一原型（TILE_W=96、TILE_H=48、LEVEL_H=24），核心函数内联进 map-engine（注明来源、需同步）。iso 为默认视图，flat 为回退；深度按 depthKey 排序，桥分支撑/桥面/近侧栏杆三层绘制。素材在 `src/assets/`（WebP + manifest.json），index.js 按 pet-atlas 先例在 `/world/assets/<file>` 下发，未知文件 404。角色/猫按 facing+pose 多帧选帧（isoFrameFor）。
+- **地形**：`src/terrain-rules.mjs` 为纯函数单一事实来源（parseTerrain/canStep/findTerrainPath/screenToWorldH/deckHeightAt），引擎内联同版，world.js 只做规范化透传。地形存 world_maps.terrain_json（稀疏）；情侣编辑存 couple_builds.terrain_json；有效地形 = effectiveTerrainData(基础 + 编辑 + 已放置桥/台阶)，校验、寻路、渲染共用。
+- **建造**：build doc 新增 terrain 稀疏字段与 terrain op；服务端验证含连通性对比语义、BUILDING_SUNK、BRIDGE_SPAN、STAIRS_FLAT（见 build-rules.mjs）。星尘日收入由 build-rules 的 applyDustAward 单一裁决（收获/制作/打卡，北京时间日界）。build.js/farm.js/life.js 对 build2 新列全部 try/catch 降级，旧库行为不变。
+- **HUD（17.6）**：world.html 画布全屏；左上家园芯片（statusBar）、右上天气/画质/设置、左右玻璃侧栏、底部动态坞；建造为底部滑动资产栏。backdrop-filter 只用于小面积组件。画质三档（low/mid/full）带粒子与 DPR 上限分级，document.hidden 停绘。
+- **移动健壮性（17.7）**：syncPlacements 作废 mover 前把未完成步行目标存入 resumeGoal，ensureMover 重建后按新网格重新寻路续行；loadScene 清除。修复了布局刷新（对方编辑/农场同步）打断行走的缺陷。
+- **同步**：位置走房间 state 报文（不变）；建造/农场写库后由业务模块 notify 房间 `/build` 广播 revision，对方 refreshBuild 按 revision 重拉。地形修改同路。快照锚定：未主动移动前按快照恢复场景与坐标（placeSelf 的 selfMoved 守卫）。
