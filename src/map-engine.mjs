@@ -2174,6 +2174,10 @@ export function createMap(canvas, map, objects, hooks) {
       });
     }
     grid = buildGrid(layout.cols, layout.rows, state.objects.filter((item) => !item.hidden && !item.ghost));
+    // 17.7 验收修复：布局刷新（对方编辑、农场同步等）重建网格时会作废 mover，
+    // 此前行走中的目标随之丢失、角色会无故停下。作废前记下未完成的步行目标，
+    // ensureMover 重建 mover 后按新网格重新寻路续行（目标被堵死时自然停下）。
+    if (mover && mover.motion && mover.motion.goal) resumeGoal = { x: mover.motion.goal.x, y: mover.motion.goal.y };
     mover = null;
     draw();
     if (!quiet) emitBuild();
@@ -2199,6 +2203,7 @@ export function createMap(canvas, map, objects, hooks) {
     return { ok: true };
   }
   let mover = null;
+  let resumeGoal = null;
   let userHold = false;
   let followEnabled = true;
   const savedLook = readLook(typeof localStorage === "undefined" ? null : localStorage);
@@ -2223,6 +2228,11 @@ export function createMap(canvas, map, objects, hooks) {
         findPath: viewMode === "iso" ? terrainFindPath : undefined
       });
       mover.actor = actor;
+      if (resumeGoal) {
+        const goal = resumeGoal;
+        resumeGoal = null;
+        mover.command(goal.x, goal.y);
+      }
     }
     return mover;
   }
@@ -3845,6 +3855,7 @@ export function createMap(canvas, map, objects, hooks) {
     }
     grid = buildGrid(layout.cols, layout.rows, state.objects);
     mover = null;
+    resumeGoal = null;
     visit.rebuild(state.objects);
     for (const item of listInteractables(state.objects)) syncItem(visit.item(item.id));
     panelNote = [];
