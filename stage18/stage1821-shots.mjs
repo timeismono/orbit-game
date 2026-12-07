@@ -53,6 +53,8 @@ if (!who.data.home) {
   if (invite.data.invite) await b.call("/api/couple/accept", { code: invite.data.invite.code });
 }
 sql("UPDATE couple_builds SET dust = 999 WHERE dust < 999");
+await a.call("/api/world/build");
+sql("UPDATE couple_builds SET dust = 999 WHERE dust < 999");
 log("couple ready:", who.data.home ? who.data.home.name : "(bound in a previous run)");
 // 室内布置（与 18.2 截图同口径）：摆满家具供室内景截图；已摆的会被拒，忽略。
 async function place(itemId, x, y) {
@@ -96,18 +98,24 @@ async function until(page, fn, ms) {
   return null;
 }
 async function ensureOutdoors(page) {
-  const mapId = await page.evaluate(() => window.__orbitMap.interactState().mapId);
-  if (mapId !== "house-1") return;
-  await page.evaluate(() => window.__orbitMap.approach("int-door"));
-  const box = await until(page, () => {
-    const el = document.getElementById("interact");
-    return el && !el.hidden && el.textContent.includes("离开") ? true : null;
-  }, 15000);
-  if (box) {
-    await page.locator("#interact button").first().click();
-    await until(page, () => window.__orbitMap.interactState().mapId === "yard-2" ? true : null, 10000);
-    await page.waitForTimeout(1200);
+  // 先关掉首次引导卡，避免它的按钮挡住互动菜单的点击。
+  const guide = page.locator("#guideClose");
+  if (await guide.isVisible().catch(() => false)) await guide.click().catch(() => {});
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const mapId = await page.evaluate(() => window.__orbitMap.interactState().mapId);
+    if (mapId !== "house-1") { log("ensureOutdoors ok:", mapId); return; }
+    await page.evaluate(() => window.__orbitMap.approach("int-door"));
+    const box = await until(page, () => {
+      const el = document.getElementById("interact");
+      return el && !el.hidden && el.textContent.includes("离开") ? true : null;
+    }, 15000);
+    if (box) {
+      await page.locator("#interact button").first().click();
+      await until(page, () => window.__orbitMap.interactState().mapId === "yard-2" ? true : null, 10000);
+      await page.waitForTimeout(1200);
+    }
   }
+  log("ensureOutdoors final:", await page.evaluate(() => window.__orbitMap.interactState().mapId));
 }
 async function walkTo(page, tx, ty, timeout) {
   const started = Date.now();
@@ -132,7 +140,18 @@ async function walkTo(page, tx, ty, timeout) {
   }
   return null;
 }
+async function settle(page, ms) {
+  // 等地面分块烤制完成（帧时回落）再截图，避免拍到预热中的半成品画面。
+  const end = Date.now() + (ms || 16000);
+  while (Date.now() < end) {
+    const st = await page.evaluate(() => window.__orbitMap ? window.__orbitMap.stats() : null).catch(() => null);
+    if (st && st.frames >= 40 && st.avgMs < 60) break;
+    await page.waitForTimeout(500);
+  }
+  await page.waitForTimeout(800);
+}
 async function shot(page, name) {
+  await settle(page);
   await page.screenshot({ path: outDir + "/" + name + ".png" });
   log("shot", name);
 }
@@ -174,6 +193,7 @@ async function coverage(page) {
   await ensureOutdoors(page);
   const start = await page.evaluate(() => window.__orbitMap.actorState());
   log("entry actor at", start.x + "," + start.y, "zoom", start.camera.zoom.toFixed(3));
+  await settle(page, 20000);
   const cov = await coverage(page);
   log("COVERAGE scenery ratio:", (cov.scenery * 100).toFixed(1) + "%", "(bg " + cov.bg + "/" + cov.total + ")");
   const stats0 = await page.evaluate(() => window.__orbitMap.stats());
@@ -208,9 +228,11 @@ async function coverage(page) {
   await page.waitForTimeout(700);
   await shot(page, "stage18.2.1-05");
 
-  // 06 河流与瀑布：下高地、过木桥 (11,7)、沿东岸北上到瀑布边 (13,4)
-  const river = await walkTo(page, 13, 4, 120000);
-  log("OPS bridge crossing + riverbank to waterfall:", river ? river.x + "," + river.y : "timeout");
+  // 06 河流与瀑布：分段走位点——先到木桥西口 (10,7)，过桥到东口 (12,7)，再沿东岸北上到瀑布边 (13,4)
+  const w1 = await walkTo(page, 10, 7, 60000);
+  const w2 = await walkTo(page, 12, 7, 60000);
+  const river = await walkTo(page, 13, 4, 60000);
+  log("OPS bridge crossing + riverbank to waterfall:", (w1 ? w1.x + "," + w1.y : "timeout"), "->", (w2 ? w2.x + "," + w2.y : "timeout"), "->", river ? river.x + "," + river.y : "timeout");
   await page.waitForTimeout(700);
   await shot(page, "stage18.2.1-06");
 
