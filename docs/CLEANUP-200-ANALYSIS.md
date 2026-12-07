@@ -110,9 +110,9 @@ import；其余部分（地形数据模型 `normalizeTerrain/parseTerrain`、通
 
 **保留不动（纯领域规则）**：`build-terrain`、`coop-rules`、`farm-rules`、
 `life-rules`、`pet-rules`。
-**保留不动（API 业务流）**：`couple-flow`、`world-flow`、`life-flow`、
-`farm-flow`、`pet-flow`、`build-flow`、`coop-flow`。
-**最小适配（仅摘除已删表现层的镜像断言，业务断言逐字保留）**：
+**保留不动（API 业务流）**：`couple-flow`、`farm-flow`、`build-flow`
+（清理前后均零改动全过）。
+**最小适配（仅摘除/改写已删表现层的断言，业务断言逐字保留）**：
 
 - `test/build-rules.mjs`：删除对 map-engine 镜像函数
   （`placementIssue/rotatedSize` 的 shown 版本）的 2 条一致性断言与 import
@@ -120,6 +120,12 @@ import；其余部分（地形数据模型 `normalizeTerrain/parseTerrain`、通
 - `test/terrain-rules.mjs`：删除第 7 节「高度感知命中」断言组（测
   `screenToWorldH`，已随拆分移除）与 render-iso import；地形数据/通行/寻路
   断言全保留。
+- `test/world-flow.mjs`、`life-flow.mjs`、`pet-flow.mjs`、`coop-flow.mjs`
+  （回归阶段实测发现的混合文件，分析阶段按头部 import 误判为纯业务流，
+  在此更正）：每套含 2 条抓取旧 /world 页面与 /world/engine.js 文本的
+  表现断言。处置：页面断言改写为「3.0 占位页」断言、引擎断言改写为
+  「旧引擎已下线」断言（断言数不变），其余 API 业务断言逐字未动；
+  pet-flow 的 pet-atlas 图集断言因图集保留而原样保留。
 
 **删除（仅测旧渲染/旧世界表现）**，逐条理由：
 
