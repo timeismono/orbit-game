@@ -61,7 +61,7 @@ export const LOOK = {
   leaf: "#6e8f62",
   gold: "#e2c27a",
   pink: "#e3b7c0",
-  water: "#8fb4b0"
+  water: "#87cdbf"
 };
 
 const lookPref = { quality: "full", motion: "auto", garland: false };
@@ -954,8 +954,11 @@ export const ISO_SEASON_VARIANTS = {
 export function isoAssetFor(object) {
   if (!object) return null;
   if (object.id === "pet-bell") {
-    // 第 18.2.1 阶段：猫绘制缩放 0.9 → 0.36（原与人物等高；实测内容高约为人物 0.40）。
-    return { id: "char_cat_sit_front", href: isoAssetHref("char_cat_sit_front"), iw: 0.36 };
+    // 第 18.2.1 阶段：猫绘制缩放 0.9 → 0.36（原与人物等高）。
+    // 第 18.2.1 第二轮校准：人物 iw 提升至 1.1 后，猫微调为 0.35——按可见
+    // 像素实测猫/人高比 sit 0.319 / walk 0.334，落入 design-tokens 的
+    // 0.25–0.4（第一轮以旧人物高计为 0.401/0.419，超上限）。仅绘制尺寸。
+    return { id: "char_cat_sit_front", href: isoAssetHref("char_cat_sit_front"), iw: 0.35 };
   }
   const art = object.art || {};
   if (object.layer === "character" && (object.kind === "person" || art.shape === "person")) {
@@ -964,7 +967,11 @@ export function isoAssetFor(object) {
     const girl = slotRole(object) === "b" || object.id === "remote-partner";
     const moving = object.pose && (object.pose.state === "walk" || object.pose.state === "run");
     const id = (girl ? "char_girl_" : "char_boy_") + (moving ? "walk" : "idle") + "_front";
-    return { id, href: isoAssetHref(id), iw: 0.9 };
+    // 第 18.2.1 第二轮校准：人物 iw 0.9 → 1.1。可见像素实测：人物高
+    // 79.2 → 96.8 世界 px，住宅门洞高 ≈121.9 世界 px（门叶 106 img px ×
+    // 绘制比 1.15），人/门高比 0.65 → 0.794，落入 design-tokens 的
+    // 0.75–0.95。仅绘制尺寸，碰撞/坐标/锚点不变。
+    return { id, href: isoAssetHref(id), iw: 1.1 };
   }
   if (art.source === "image" && art.href) {
     return { id: "", href: art.href, iw: Number(art.iw) > 0 ? Number(art.iw) : (Number(object.w) || 1) };
@@ -1000,14 +1007,16 @@ export function isoIsDeck(object) {
 // 调用方回退 isoAssetFor / 原 painter。now 为毫秒时间戳（performance.now）。
 const ISO_DIR_OF_FACING = { s: "front", n: "back", e: "right", w: "left" };
 function isoFrameOf(id) {
-  return { id, href: isoAssetHref(id), iw: 0.9 };
+  // 人物帧统一 iw 1.1（与 isoAssetFor 人物分支一致，见彼处第二轮校准注）。
+  return { id, href: isoAssetHref(id), iw: 1.1 };
 }
 export function isoFrameFor(object, now) {
   if (!object) return null;
   const t = Number(now) || 0;
   if (object.id === "pet-bell") {
-    // 第 18.2.1 阶段：猫帧统一缩放 0.36（人物 0.9 的 0.4 倍），仅绘制尺寸。
-    const catFrame = (id) => { const f = isoFrameOf(id); f.iw = 0.36; return f; };
+    // 第 18.2.1 阶段：猫帧统一缩放（仅绘制尺寸）；第二轮校准 0.36 → 0.35
+    // （配合人物 iw 1.1，猫/人高比实测 0.32–0.33，见 isoAssetFor 注）。
+    const catFrame = (id) => { const f = isoFrameOf(id); f.iw = 0.35; return f; };
     const pose = (object.art && object.art.pose) || "idle";
     if (pose === "sleep") return catFrame("char_cat_sleep");
     if (pose === "eat") return catFrame("char_cat_eat");
@@ -2890,6 +2899,11 @@ export function createMap(canvas, map, objects, hooks) {
   // 室内 house-1 无围合，其余户外地图统一外延。
   function apronSpec() { return layout.id === "house-1" ? null : { n: 18, s: 14, w: 12, e: 12 }; }
   let groundRev = 0; // 地面缓存版本号：地形/场景/占位变化时 +1，块缓存随之失效
+  // 第 18.2.1 第二轮校准：地面分层排查开关（验收诊断专用，默认全开，
+  // 全开时渲染结果与无开关完全一致）。texture=草纹+色调和，decor=地表
+  // 装饰贴花，path=石/土/沙路径层（关时回退草地渲染），shore=岸线叠加。
+  // 经 view.setLayerFlags 切换，切换后 invalidateGround 触发分块重烘焙。
+  const layerFlags = { texture: true, decor: true, path: true, shore: true };
   let groundStatic = false; // 分块预渲染中为 true：水纹/岸线/装饰取静态相位
   let camMode = "explore"; // explore | panorama（全景为临时全览，退出恢复探索镜头）
   let savedCam = null;
@@ -3151,7 +3165,7 @@ export function createMap(canvas, map, objects, hooks) {
       // 画布满铺底色，相邻块后画时其边距区的满铺色会盖掉先画块的纹理
       // 地面，形成规则的平板绿带与三角碎片——围合截图中地面呈碎片状
       // 散布的根源。边距区必须保持透明，只留立面/精灵的自然外溢。
-      ctx.fillStyle = "#639a49";
+      ctx.fillStyle = "#6f8f4e";
       for (let gy = gy0; gy < gy0 + GROUND_CHUNK; gy += 1) {
         for (let gx = gx0; gx < gx0 + GROUND_CHUNK; gx += 1) {
           const cell = groundCellAt(gx, gy);
@@ -3522,6 +3536,29 @@ export function createMap(canvas, map, objects, hooks) {
     }
     ctx.drawImage(img, c.sx - w / 2 + dx, c.sy - h + TILE_H * isoCam.zoom * 0.16, w, h);
   }
+  // 第 18.2.1 第二轮校准：河岸石块与水草——与水相邻的草/沙格在靠水一侧
+  // 点缀水草簇（decor_tuft）或石块簇（decor_pebble），呼应参考图的河岸
+  // 石块与水草。isoGroundDecor 按设计避开近水格（防贴花压岸线），故岸边
+  // 装饰独立一层：确定性哈希分布、约四成留白、纯视觉零碰撞；占用格不落。
+  function isoBankDecor(object, toScreen, cell) {
+    if (layout.id === "house-1") return;
+    if (isoOccupiedCells.has(object.x + ":" + object.y)) return;
+    const dir = isoWaterDir(object.x, object.y);
+    if (!dir) return;
+    const gate = hash("bk" + object.x + "," + object.y) % 100;
+    if (gate >= 62) return;
+    const reed = gate % 10 < 5;
+    const img = loadIsoImage(isoAssetHref(reed ? "decor_tuft_01" : "decor_pebble_01"));
+    if (!img) return;
+    const dv = { s: [0, 1], n: [0, -1], e: [1, 0], w: [-1, 0] }[dir];
+    const jx = 0.5 + dv[0] * 0.30 + ((hash("bjx" + object.x + "," + object.y) % 21) - 10) / 100;
+    const jy = 0.5 + dv[1] * 0.30 + ((hash("bjy" + object.x + "," + object.y) % 21) - 10) / 100;
+    const c = toScreen(project(object.x + jx, object.y + jy, cell.z));
+    const sizeBase = reed ? 0.36 : 0.30;
+    const w = TILE_W * isoCam.zoom * (sizeBase + (hash("bjw" + object.x + "," + object.y) % 12) / 100);
+    const h = w * (img.naturalHeight / img.naturalWidth);
+    ctx.drawImage(img, c.sx - w / 2, c.sy - h + TILE_H * isoCam.zoom * 0.16, w, h);
+  }
   function isoGroundCell(object, toScreen, showGrid) {
     // 第 18.2.1 阶段：取格优先用调用方注入的 envCell（分块渲染时为
     // groundCellAt 结果，含围合层伪格）；缺省时与旧行为一致走真实地形。
@@ -3535,7 +3572,9 @@ export function createMap(canvas, map, objects, hooks) {
       const pts = isoDiamond(toScreen, object.x, object.y, wz);
       const depthHere = isoWaterDepth.get(object.x + ":" + object.y) || 0;
       isoTrace(pts);
-      ctx.fillStyle = depthHere <= 0 ? "#79b4d6" : depthHere === 1 ? "#5ea3cc" : "#478cbc";
+      // 第 18.2.1 第二轮校准：水色由蓝系改青绿系，向 design-tokens 靠拢
+      // （调整前 #79b4d6/#5ea3cc/#478cbc → 浅 #87CDBF / 中 #5FB3A6 / 深 #357D80）。
+      ctx.fillStyle = depthHere <= 0 ? "#87cdbf" : depthHere === 1 ? "#5fb3a6" : "#357d80";
       ctx.fill();
       ctx.save();
       isoTrace(pts);
@@ -3587,8 +3626,10 @@ export function createMap(canvas, map, objects, hooks) {
     if (object.kind === "wood") {
       ctx.fillStyle = (object.art && object.art.fill) || "#e7d3b8";
       ctx.fill();
-    } else if (cell.top === "stone") {
-      ctx.fillStyle = "#cfc4ae";
+    } else if (cell.top === "stone" && layerFlags.path) {
+      // 第 18.2.1 第二轮校准：石板路基色 #cfc4ae → #d6c09c，向 design-tokens
+      // 的 path #D5B890 沙土系靠拢（数据层 top=stone 不变，仅渲染色）。
+      ctx.fillStyle = "#d6c09c";
       ctx.fill();
       const stoneImg = loadIsoImage(isoAssetHref("terrain_path_stone_01"));
       if (stoneImg) {
@@ -3601,9 +3642,11 @@ export function createMap(canvas, map, objects, hooks) {
         ctx.drawImage(stoneImg, minX, minY - (maxY - minY) * 0.35, maxX - minX, (maxY - minY) * 1.7);
         ctx.restore();
       }
-    } else if (cell.top === "soil" || cell.t === "soil") {
+    } else if ((cell.top === "soil" || cell.t === "soil") && layerFlags.path) {
       // 第 18.2 阶段：土色也走同一噪声通道，与草地明暗起伏同源、衔接不跳色。
-      ctx.fillStyle = isoLerpColor("#bd9264", "#d3ac7c", isoNoise(object.x, object.y, 3.1, "a"));
+      // 第 18.2.1 第二轮校准：土路色 #bd9264→#d3ac7c 改为 #c7a677→#d8bc92，
+      // 向 design-tokens 的 path #D5B890 靠拢。
+      ctx.fillStyle = isoLerpColor("#c7a677", "#d8bc92", isoNoise(object.x, object.y, 3.1, "a"));
       ctx.fill();
       ctx.save();
       ctx.clip();
@@ -3613,24 +3656,28 @@ export function createMap(canvas, map, objects, hooks) {
       ctx.ellipse(c.sx, c.sy, TILE_W * 0.3 * isoCam.zoom, TILE_H * 0.15 * isoCam.zoom, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
-      isoShoreOverlay(object, toScreen, pts, cell);
-    } else if (cell.t === "sand" || cell.top === "sand") {
+      if (layerFlags.shore) isoShoreOverlay(object, toScreen, pts, cell);
+    } else if ((cell.t === "sand" || cell.top === "sand") && layerFlags.path) {
       ctx.fillStyle = isoLerpColor("#d8c49a", "#ead9b4", isoNoise(object.x, object.y, 3.1, "a"));
       ctx.fill();
-      isoShoreOverlay(object, toScreen, pts, cell);
+      if (layerFlags.shore) isoShoreOverlay(object, toScreen, pts, cell);
+      if (layerFlags.decor) isoBankDecor(object, toScreen, cell);
     } else {
       // 第 18.2 阶段：填充色沿值噪声连续插值（深绿→亮绿），纹理由另一
       // 通道噪声按「区域」选取六张全幅草纹之一（同区域同纹理、边界平滑
       // 过渡），镜像由哈希决定。旧的逐格哈希选纹+旧点阵 c 纹理已退役：
       // 远景不再出现任何格状规律（17.7 棋盘格未通过项的最终处理）。
       const tone = isoNoise(object.x, object.y, 3.1, "a");
-      ctx.fillStyle = isoLerpColor("#6fae50", "#80bd5d", tone);
+      // 第 18.2.1 第二轮校准：填充基色由 #6fae50→#80bd5d 改为 #5f7c44→#8cab60，
+      // 向 design-tokens 的 grassShade #566E41 / grassBase #829D54 /
+      // grassLight #A7BD69 色带靠拢（仍沿同一噪声通道连续插值，不回棋盘）。
+      ctx.fillStyle = isoLerpColor("#5f7c44", "#8cab60", tone);
       ctx.fill();
       // 纹理按同一色调从深到亮选取（六张已按明暗排序）：相邻格即使跨纹
       // 理，明暗也连续，不会再出现交替格纹；逐格镜像翻转会让纹理自带
       // 渐变方向逐格反转、同样形成棋盘感，故此处不翻转。
       const pick = Math.min(ISO_GRASS_TOPS6.length - 1, Math.floor(tone * ISO_GRASS_TOPS6.length));
-      const img = loadIsoImage(isoAssetHref(ISO_GRASS_TOPS6[pick]));
+      const img = layerFlags.texture ? loadIsoImage(isoAssetHref(ISO_GRASS_TOPS6[pick])) : null;
       if (img) {
         ctx.save();
         ctx.clip();
@@ -3638,14 +3685,21 @@ export function createMap(canvas, map, objects, hooks) {
         const period = 4;
         isoCellTextureSub(img, toScreen, object.x, object.y, cell.z, ((object.x % period) + period) % period / period, ((object.y % period) + period) % period / period, 1 / period, 1 / period);
         ctx.restore();
+        // 色调和：六张纹理自带色偏差异较大（均值 #1a451c–#9c9031），在纹理
+        // 之上压一层低透明的 token 基色 #829D54，把整体色相拉回色板带，
+        // 同时保留纹理细节与噪声明暗（alpha 仅 0.13，不平涂）。
+        isoTrace(pts);
+        ctx.fillStyle = "rgba(130,157,84,0.13)";
+        ctx.fill();
       }
       if (sceneLook.weather === "snow") {
         isoTrace(pts);
         ctx.fillStyle = "rgba(255,255,255,0.26)";
         ctx.fill();
       }
-      isoShoreOverlay(object, toScreen, pts, cell);
-      isoGroundDecor(object, toScreen, cell);
+      if (layerFlags.shore) isoShoreOverlay(object, toScreen, pts, cell);
+      if (layerFlags.decor) isoGroundDecor(object, toScreen, cell);
+      if (layerFlags.decor) isoBankDecor(object, toScreen, cell);
     }
     if (showGrid) {
       isoTrace(pts);
@@ -3754,6 +3808,22 @@ export function createMap(canvas, map, objects, hooks) {
       ctx.fillRect(0, 0.40, 1, 0.10);
       ctx.fillStyle = "rgba(255,238,205,0.10)";
       ctx.fillRect(0, 0.66, 1, 0.07);
+      // 第 18.2.1 第二轮校准：石砌层理——在土层纹理上叠一层低透明的
+      // 石墙分缝（横向灰缝 + 逐行错位的竖缝 + 石色轻染），呼应参考图的
+      // 住宅台地石墙质感；alpha 克制，读作"土石混合挡墙"而非整面换贴图。
+      // 竖缝错位按立面屏幕位置哈希，相邻立面不完全对齐、避免规则感。
+      ctx.fillStyle = "rgba(170,165,138,0.10)";
+      ctx.fillRect(0, 0, 1, 1);
+      ctx.fillStyle = "rgba(66,60,48,0.22)";
+      for (const v of [0.30, 0.55, 0.80]) ctx.fillRect(0, v, 1, 0.030);
+      const seedOff = (Math.abs(Math.round(p1.sx * 3 + p1.sy * 7)) % 2) * 0.25;
+      for (let row = 0; row < 4; row += 1) {
+        const v0 = row * 0.25;
+        const off = (row % 2 ? 0.22 : 0.0) + seedOff * 0.1;
+        for (const u of [0.18 + off, 0.52 + off, 0.84 - off * 0.4]) {
+          if (u > 0.02 && u < 0.97) ctx.fillRect(u, v0 + 0.02, 0.026, 0.21);
+        }
+      }
       ctx.restore();
     }
     if (cliff) {
@@ -5518,6 +5588,16 @@ export function createMap(canvas, map, objects, hooks) {
       const sum = state.frameTimes.reduce((total, item) => total + item, 0);
       return { frames: state.frameTimes.length, avgMs: state.frameTimes.length ? sum / state.frameTimes.length : 0, drawn: state.drawn, culled: state.culled, objects: state.objects.length };
     },
+    // 第 18.2.1 第二轮校准：验收诊断面——地面分层开关与原始帧时序列
+    // （供分层像素对照与 P50/P95 统计；默认全开，不影响正常游玩）。
+    setLayerFlags(patch) {
+      Object.assign(layerFlags, patch || {});
+      invalidateGround();
+      draw();
+      return { ...layerFlags };
+    },
+    layerFlags() { return { ...layerFlags }; },
+    frameTimes() { return state.frameTimes.slice(); },
     stop() { state.running = false; }
   };
 }
