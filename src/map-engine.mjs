@@ -74,6 +74,8 @@ const sceneLook = {
   weather: "clear",
   still: false,
   simple: false,
+  phase: "noon",
+  particle: 1,
   sway: 0,
   garland: false,
   festival: ""
@@ -104,6 +106,14 @@ export function dayLight(now) {
   return { minutes, light, night: light < 0.46 };
 }
 
+export function phaseOf(now) {
+  const minutes = dayLight(now).minutes;
+  if (minutes >= 300 && minutes < 600) return { id: "dawn", name: "清晨" };
+  if (minutes >= 600 && minutes < 960) return { id: "noon", name: "正午" };
+  if (minutes >= 960 && minutes < 1170) return { id: "dusk", name: "黄昏" };
+  return { id: "night", name: "夜晚" };
+}
+
 export function seasonOf(now) {
   const month = shifted(now).getUTCMonth() + 1;
   if (month === 12 || month <= 2) return { id: "winter", name: "冬", leaf: "#7f8f78", sky: "#d7e0da" };
@@ -132,7 +142,7 @@ export function readLook(storage) {
   let parsed = {};
   try { parsed = JSON.parse((storage && storage.getItem && storage.getItem("orbit-world-look-v1")) || "{}"); } catch (error) { parsed = {}; }
   return {
-    quality: parsed.quality === "low" ? "low" : "full",
+    quality: parsed.quality === "low" ? "low" : parsed.quality === "mid" ? "mid" : "full",
     motion: parsed.motion === "reduce" || parsed.motion === "full" ? parsed.motion : "auto"
   };
 }
@@ -157,6 +167,8 @@ function applyLook(now) {
   sceneLook.festival = festival ? festival.name : "";
   sceneLook.still = reduced();
   sceneLook.simple = lookPref.quality === "low";
+  sceneLook.particle = lookPref.quality === "low" ? 0 : lookPref.quality === "mid" ? 0.5 : 1;
+  sceneLook.phase = phaseOf(now).id;
   sceneLook.sway = sceneLook.still || sceneLook.simple ? 0 : Math.sin(Number(now) / 700);
   sceneLook.garland = !!lookPref.garland || !!festival;
 }
@@ -173,10 +185,11 @@ function paintSky(ctx, width, height) {
 function paintAir(ctx, width, height, now) {
   if (sceneLook.simple || sceneLook.still || sceneLook.weather === "clear") return;
   const snow = sceneLook.weather === "snow";
+  const total = Math.round(24 * (sceneLook.particle == null ? 1 : sceneLook.particle));
   ctx.save();
   ctx.strokeStyle = snow ? "rgba(255,255,255,.82)" : "rgba(90,120,130,.42)";
   ctx.lineWidth = snow ? 2 : 1;
-  for (let i = 0; i < 24; i += 1) {
+  for (let i = 0; i < total; i += 1) {
     const x = (i * 97 + (snow ? 0 : 12)) % width;
     const y = (i * 53 + now * (snow ? 0.03 : 0.16)) % height;
     ctx.beginPath();
@@ -202,15 +215,46 @@ function paintGarland(ctx, width) {
 
 export function airCount(look) {
   if (!look || look.simple || look.still || !look.weather || look.weather === "clear") return 0;
-  return 24;
+  const scale = look.particle == null ? 1 : look.particle;
+  return Math.round(24 * scale);
 }
 
-function paintNight(ctx, width, height) {
+function paintPhase(ctx, width, height) {
+  if (sceneLook.phase === "dawn") {
+    ctx.save();
+    ctx.fillStyle = "rgba(255,176,120,0.08)";
+    ctx.fillRect(0, 0, width, height);
+    ctx.restore();
+  }
+  if (sceneLook.phase === "dusk") {
+    ctx.save();
+    ctx.fillStyle = "rgba(255,138,64,0.10)";
+    ctx.fillRect(0, 0, width, height);
+    ctx.restore();
+  }
   if (sceneLook.light > 0.92) return;
   ctx.save();
   ctx.fillStyle = "rgba(28,40,48," + ((1 - sceneLook.light) * 0.38).toFixed(3) + ")";
   ctx.fillRect(0, 0, width, height);
   ctx.restore();
+}
+function paintSmoke(ctx, cx, cy, scale, now) {
+  if (sceneLook.still || sceneLook.simple) return;
+  const count = sceneLook.particle >= 1 ? 4 : 2;
+  ctx.save();
+  for (let i = 0; i < count; i += 1) {
+    const t = ((now / 4200) + i / count) % 1;
+    const x = cx + t * 14 * scale + Math.sin(now / 900 + i * 1.7) * 2 * scale;
+    const y = cy - t * 34 * scale;
+    const r = (2.5 + t * 7) * scale;
+    ctx.globalAlpha = (1 - t) * 0.32;
+    ctx.fillStyle = "#fdfaf4";
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+  ctx.globalAlpha = 1;
 }
 function depth(object) {
   if (object.layer === "terrain") return 0;
@@ -2156,6 +2200,7 @@ export function createMap(canvas, map, objects, hooks) {
   }
   let mover = null;
   let userHold = false;
+  let followEnabled = true;
   const savedLook = readLook(typeof localStorage === "undefined" ? null : localStorage);
   lookPref.quality = savedLook.quality;
   lookPref.motion = savedLook.motion;
@@ -2183,7 +2228,8 @@ export function createMap(canvas, map, objects, hooks) {
   }
   function resize() {
     const rect = canvas.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dprCap = lookPref.quality === "low" ? 1 : lookPref.quality === "mid" ? 1.5 : 2;
+    const dpr = Math.min(window.devicePixelRatio || 1, dprCap);
     canvas.width = Math.max(1, Math.round(rect.width * dpr));
     canvas.height = Math.max(1, Math.round(rect.height * dpr));
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -2428,6 +2474,10 @@ export function createMap(canvas, map, objects, hooks) {
       if (object.offline) ctx.globalAlpha = 0.5;
       if (object.layer === "light") ctx.globalCompositeOperation = "lighter";
       paintObject(ctx, Object.assign({}, object, { bob }), px, py, pw, ph);
+      const flatShape = object.art && object.art.shape;
+      if (flatShape === "house" || flatShape === "workshop") {
+        paintSmoke(ctx, px + pw * 0.7, py + ph * 0.06, Math.max(0.6, pw / (tile * 4)), performance.now() + (hash(object.id) % 3000));
+      }
       if (object.invalid) {
         ctx.globalAlpha = 0.28;
         ctx.fillStyle = "#9a3b32";
@@ -2480,7 +2530,7 @@ export function createMap(canvas, map, objects, hooks) {
       ctx.arc(px, py, Math.max(6, tile * state.camera.zoom * 0.18), 0, Math.PI * 2);
       ctx.stroke();
     }
-    paintNight(ctx, rect.width, rect.height);
+    paintPhase(ctx, rect.width, rect.height);
     if (sceneLook.night && !sceneLook.simple) {
       for (const object of ordered) {
         const shape = object.art && object.art.shape;
@@ -2496,6 +2546,15 @@ export function createMap(canvas, map, objects, hooks) {
           ctx.fillRect(nx + nw * 0.64, ny + nh * 0.52, nw * 0.12, nh * 0.12);
         } else {
           const bright = object.art.on === true;
+          const glowR = Math.min(nw, nh) * (bright ? 0.85 : 0.6);
+          const grad = ctx.createRadialGradient(nx + nw * 0.5, ny + nh * 0.28, 0, nx + nw * 0.5, ny + nh * 0.28, glowR);
+          grad.addColorStop(0, "rgba(246,217,138,0.5)");
+          grad.addColorStop(1, "rgba(246,217,138,0)");
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(nx + nw * 0.5, ny + nh * 0.28, glowR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = LOOK.gold;
           ctx.globalAlpha = bright ? 1 : 0.8;
           ctx.beginPath();
           ctx.arc(nx + nw * 0.5, ny + nh * 0.28, Math.min(nw, nh) * (bright ? 0.22 : 0.16), 0, Math.PI * 2);
@@ -3078,8 +3137,19 @@ export function createMap(canvas, map, objects, hooks) {
         isoDeckBase(box);
         box.deckObject = object;
         deckRailQueue.push(box);
+      } else if (object.layer === "plant" && !sceneLook.still && !sceneLook.simple) {
+        const swayA = Math.sin(performance.now() / 900 + hash(object.id)) * 0.022;
+        ctx.save();
+        ctx.translate(box.bottom.sx, box.bottom.sy);
+        ctx.rotate(swayA);
+        ctx.translate(-box.bottom.sx, -box.bottom.sy);
+        ctx.drawImage(box.img, box.x, drawY, box.w, drawH);
+        ctx.restore();
       } else {
         ctx.drawImage(box.img, box.x, drawY, box.w, drawH);
+      }
+      if (shape === "house" || shape === "workshop") {
+        paintSmoke(ctx, box.x + box.w * 0.7, box.y + box.h * 0.08, Math.max(0.6, box.w / (TILE_W * 3)), performance.now() + (hash(object.id) % 3000));
       }
     } else if (ISO_FILL_SHAPES[shape]) {
       isoFillFootprint(object, toScreen);
@@ -3212,7 +3282,7 @@ export function createMap(canvas, map, objects, hooks) {
       ctx.arc(p.sx, p.sy, Math.max(6, TILE_H * isoCam.zoom * 0.36), 0, Math.PI * 2);
       ctx.stroke();
     }
-    paintNight(ctx, rect.width, rect.height);
+    paintPhase(ctx, rect.width, rect.height);
     if (sceneLook.night && !sceneLook.simple) {
       for (const object of ordered) {
         const shape = object.art && object.art.shape;
@@ -3226,6 +3296,15 @@ export function createMap(canvas, map, objects, hooks) {
           ctx.fillRect(box.x + box.w * 0.64, box.y + box.h * 0.52, box.w * 0.12, box.h * 0.12);
         } else {
           const bright = object.art.on === true;
+          const glowR = Math.min(box.w, box.h) * (bright ? 0.85 : 0.6);
+          const grad = ctx.createRadialGradient(box.x + box.w * 0.5, box.y + box.h * 0.28, 0, box.x + box.w * 0.5, box.y + box.h * 0.28, glowR);
+          grad.addColorStop(0, "rgba(246,217,138,0.5)");
+          grad.addColorStop(1, "rgba(246,217,138,0)");
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(box.x + box.w * 0.5, box.y + box.h * 0.28, glowR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = LOOK.gold;
           ctx.globalAlpha = bright ? 1 : 0.8;
           ctx.beginPath();
           ctx.arc(box.x + box.w * 0.5, box.y + box.h * 0.28, Math.min(box.w, box.h) * (bright ? 0.22 : 0.16), 0, Math.PI * 2);
@@ -3268,7 +3347,7 @@ export function createMap(canvas, map, objects, hooks) {
   }
   function follow(dt) {
     const actor = localActor();
-    if (userHold || !actor || !mover || mover.motion.state === "idle") return;
+    if (!followEnabled || userHold || !actor || !mover || mover.motion.state === "idle") return;
     if (viewMode === "iso") {
       const rect = canvas.getBoundingClientRect();
       const b = isoBounds();
@@ -3788,6 +3867,12 @@ export function createMap(canvas, map, objects, hooks) {
     zoomBy(factor) { zoomAt(canvas.getBoundingClientRect().left + canvas.clientWidth / 2, canvas.getBoundingClientRect().top + canvas.clientHeight / 2, factor); },
     reset() { fit(); draw(); },
     viewMode() { return viewMode; },
+    setFollowEnabled(on) {
+      followEnabled = !!on;
+      if (followEnabled) userHold = false;
+      return followEnabled;
+    },
+    followEnabled() { return followEnabled; },
     setViewMode(next) {
       if (next !== "iso" && next !== "flat") return viewMode;
       viewMode = next;
@@ -4080,6 +4165,18 @@ export function createMap(canvas, map, objects, hooks) {
         y: rect.top + (y - placed.y) * tile * state.camera.zoom
       };
     },
+    worldToClient(x, y) {
+      const rect = canvas.getBoundingClientRect();
+      if (viewMode === "iso") {
+        const pt = isoScreenPoint(project(x, y, 0), rect);
+        return { x: rect.left + pt.sx, y: rect.top + pt.sy };
+      }
+      const placed = originOf(rect);
+      return {
+        x: rect.left + (x - placed.x) * tile * state.camera.zoom,
+        y: rect.top + (y - placed.y) * tile * state.camera.zoom
+      };
+    },
     setRelation(next) {
       relation = next || { state: "guest", home: null, activity: null };
       hidePartnerSlot();
@@ -4087,7 +4184,10 @@ export function createMap(canvas, map, objects, hooks) {
     },
     setLook(next) {
       const saved = readLook(typeof localStorage === "undefined" ? null : localStorage);
-      if (next && next.quality) lookPref.quality = next.quality === "low" ? "low" : "full";
+      if (next && next.quality) {
+        lookPref.quality = next.quality === "low" ? "low" : next.quality === "mid" ? "mid" : "full";
+        resize();
+      }
       if (next && next.motion) lookPref.motion = next.motion === "reduce" || next.motion === "full" ? next.motion : "auto";
       if (next && Object.prototype.hasOwnProperty.call(next, "garland")) lookPref.garland = !!next.garland;
       try {
@@ -4115,6 +4215,8 @@ export function createMap(canvas, map, objects, hooks) {
         garland: sceneLook.garland,
         still: sceneLook.still,
         simple: sceneLook.simple,
+        phase: sceneLook.phase,
+        particle: sceneLook.particle,
         drawn: state.drawn || 0,
         culled: state.culled || 0
       };
@@ -4160,7 +4262,8 @@ export function createMap(canvas, map, objects, hooks) {
       const actor = localActor();
       const active = ensureMover();
       if (!actor || !active) return null;
-      return { x: actor.x, y: actor.y, pose: active.motion, goal: active.motion.goal, camera: { x: state.camera.x, y: state.camera.y, zoom: state.camera.zoom } };
+      const camNow = viewMode === "iso" ? { x: isoCam.x, y: isoCam.y, zoom: isoCam.zoom } : { x: state.camera.x, y: state.camera.y, zoom: state.camera.zoom };
+      return { x: actor.x, y: actor.y, pose: active.motion, goal: active.motion.goal, camera: camNow };
     },
     intent() {
       const actor = localActor();
