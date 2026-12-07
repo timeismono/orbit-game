@@ -1,0 +1,545 @@
+{
+ "version": 1,
+ "stage": "17.2",
+ "assets": [
+  {
+   "id": "building_house_garden_01",
+   "file": "building_house_garden_01.webp",
+   "href": "/world/assets/building_house_garden_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 4,
+    "h": 3
+   },
+   "iw": 4.6,
+   "anchor": "bottom-center",
+   "layer": "building",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "standalone"
+  },
+  {
+   "id": "building_house_starter_01",
+   "file": "building_house_starter_01.webp",
+   "href": "/world/assets/building_house_starter_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 4,
+    "h": 3
+   },
+   "iw": 4.6,
+   "anchor": "bottom-center",
+   "layer": "building",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "standalone"
+  },
+  {
+   "id": "building_postoffice_01",
+   "file": "building_postoffice_01.webp",
+   "href": "/world/assets/building_postoffice_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 2,
+    "h": 2
+   },
+   "iw": 2.5,
+   "anchor": "bottom-center",
+   "layer": "building",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "standalone"
+  },
+  {
+   "id": "building_warehouse_01",
+   "file": "building_warehouse_01.webp",
+   "href": "/world/assets/building_warehouse_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 2,
+    "h": 2
+   },
+   "iw": 2.3,
+   "anchor": "bottom-center",
+   "layer": "building",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "batch1"
+  },
+  {
+   "id": "building_workshop_01",
+   "file": "building_workshop_01.webp",
+   "href": "/world/assets/building_workshop_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 4,
+    "h": 2
+   },
+   "iw": 4.6,
+   "anchor": "bottom-center",
+   "layer": "building",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "standalone"
+  },
+  {
+   "id": "char_boy_idle_front",
+   "file": "char_boy_idle_front.webp",
+   "href": "/world/assets/char_boy_idle_front.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "iw": 0.9,
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": "static-frame",
+   "source": "standalone",
+   "character": "boy",
+   "frameRole": "idle"
+  },
+  {
+   "id": "char_boy_walk_front",
+   "file": "char_boy_walk_front.webp",
+   "href": "/world/assets/char_boy_walk_front.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "iw": 0.9,
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": "static-frame",
+   "source": "standalone",
+   "character": "boy",
+   "frameRole": "walk"
+  },
+  {
+   "id": "char_cat_sit_front",
+   "file": "char_cat_sit_front.webp",
+   "href": "/world/assets/char_cat_sit_front.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "iw": 0.7,
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": "static-frame",
+   "source": "standalone",
+   "character": "cat",
+   "frameRole": "sit"
+  },
+  {
+   "id": "char_girl_idle_front",
+   "file": "char_girl_idle_front.webp",
+   "href": "/world/assets/char_girl_idle_front.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "iw": 0.9,
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": "static-frame",
+   "source": "standalone",
+   "character": "girl",
+   "frameRole": "idle"
+  },
+  {
+   "id": "char_girl_walk_front",
+   "file": "char_girl_walk_front.webp",
+   "href": "/world/assets/char_girl_walk_front.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "iw": 0.9,
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": "static-frame",
+   "source": "standalone",
+   "character": "girl",
+   "frameRole": "walk"
+  },
+  {
+   "id": "plant_flowerbed_01",
+   "file": "plant_flowerbed_01.webp",
+   "href": "/world/assets/plant_flowerbed_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "iw": 1.6,
+   "anchor": "bottom-center",
+   "layer": "plant",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "standalone"
+  },
+  {
+   "id": "plant_tree_fruit_round_01",
+   "file": "plant_tree_fruit_round_01.webp",
+   "href": "/world/assets/plant_tree_fruit_round_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "iw": 1.5,
+   "anchor": "bottom-center",
+   "layer": "plant",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "standalone"
+  },
+  {
+   "id": "plant_tree_pine_01",
+   "file": "plant_tree_pine_01.webp",
+   "href": "/world/assets/plant_tree_pine_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "iw": 1.3,
+   "anchor": "bottom-center",
+   "layer": "plant",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "standalone"
+  },
+  {
+   "id": "plant_tree_willow_01",
+   "file": "plant_tree_willow_01.webp",
+   "href": "/world/assets/plant_tree_willow_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "iw": 1.7,
+   "anchor": "bottom-center",
+   "layer": "plant",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "standalone"
+  },
+  {
+   "id": "prop_bench_01",
+   "file": "prop_bench_01.webp",
+   "href": "/world/assets/prop_bench_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 2,
+    "h": 1
+   },
+   "iw": 1.9,
+   "anchor": "bottom-center",
+   "layer": "furniture",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "standalone"
+  },
+  {
+   "id": "prop_bridge_wood_01",
+   "file": "prop_bridge_wood_01.webp",
+   "href": "/world/assets/prop_bridge_wood_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 3,
+    "h": 1
+   },
+   "iw": 2.7,
+   "anchor": "bottom-center",
+   "layer": "furniture",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": true
+   },
+   "animation": "static",
+   "source": "standalone",
+   "deckLine": {
+    "base": 0.655,
+    "dip": 0.14
+   }
+  },
+  {
+   "id": "prop_catbed_01",
+   "file": "prop_catbed_01.webp",
+   "href": "/world/assets/prop_catbed_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "iw": 1.0,
+   "anchor": "bottom-center",
+   "layer": "furniture",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "standalone"
+  },
+  {
+   "id": "prop_fence_wood_01",
+   "file": "prop_fence_wood_01.webp",
+   "href": "/world/assets/prop_fence_wood_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "iw": 1.1,
+   "anchor": "bottom-center",
+   "layer": "furniture",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "standalone"
+  },
+  {
+   "id": "prop_lamp_garden_01",
+   "file": "prop_lamp_garden_01.webp",
+   "href": "/world/assets/prop_lamp_garden_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "iw": 0.7,
+   "anchor": "bottom-center",
+   "layer": "furniture",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "standalone"
+  },
+  {
+   "id": "prop_mailbox_01",
+   "file": "prop_mailbox_01.webp",
+   "href": "/world/assets/prop_mailbox_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "iw": 0.8,
+   "anchor": "bottom-center",
+   "layer": "furniture",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "batch1"
+  },
+  {
+   "id": "prop_table_chair_01",
+   "file": "prop_table_chair_01.webp",
+   "href": "/world/assets/prop_table_chair_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "iw": 1.4,
+   "anchor": "bottom-center",
+   "layer": "furniture",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "batch1"
+  },
+  {
+   "id": "terrain_grass_flat_01",
+   "file": "terrain_grass_flat_01.webp",
+   "href": "/world/assets/terrain_grass_flat_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "iw": 1.0,
+   "anchor": "bottom-center",
+   "layer": "terrain",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "standalone"
+  },
+  {
+   "id": "terrain_grass_flower_01",
+   "file": "terrain_grass_flower_01.webp",
+   "href": "/world/assets/terrain_grass_flower_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "iw": 1.0,
+   "anchor": "bottom-center",
+   "layer": "terrain",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "standalone"
+  },
+  {
+   "id": "terrain_grass_plain_01",
+   "file": "terrain_grass_plain_01.webp",
+   "href": "/world/assets/terrain_grass_plain_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "iw": 1.0,
+   "anchor": "bottom-center",
+   "layer": "terrain",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "standalone"
+  },
+  {
+   "id": "terrain_path_stone_01",
+   "file": "terrain_path_stone_01.webp",
+   "href": "/world/assets/terrain_path_stone_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "iw": 1.0,
+   "anchor": "bottom-center",
+   "layer": "terrain",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "standalone"
+  }
+ ]
+}
