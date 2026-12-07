@@ -56,7 +56,7 @@ async function main() {
   if (!accepted.data.ok) throw new Error("bind");
   const first = await a.call("/api/world/build");
   check("shared catalog", first.status === 200 && first.data.dust === 60 && first.data.catalog.length >= 12 && first.data.stages.length === 4);
-  check("starter stage", first.data.stageName === "初始小屋" && first.data.stages.some((item) => item.name === "专属庄园" && item.status === "planned"));
+  check("starter stage", first.data.stageName === "初始小屋" && first.data.stages.some((item) => item.name === "专属庄园" && item.status === "open"));
 
   const blocked = await a.call("/api/world/build", place(first.data.revision, "road-stone", 2, 2, 0));
   check("house blocks placement", blocked.status === 400 && blocked.data.code === "BLOCKED");

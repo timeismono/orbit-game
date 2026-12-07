@@ -5537,8 +5537,7 @@ async function boot() {
       }
     }
     const entered = view.enterBuild(!view.buildState().mode);
-    if (view.buildState().mode) showSheet("build");
-    else hideSheet();
+    hideSheet();
     if (panel && entered.message) panel.textContent = entered.message;
   });
   paintLook();
