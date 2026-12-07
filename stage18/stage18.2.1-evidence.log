@@ -1,0 +1,42 @@
+couple ready: 
+ensureOutdoors ok: yard-2
+entry actor at 1,9 zoom 0.369
+COVERAGE scenery ratio: 89.8% (bg 3726/36660)
+stats at entry: {"frames":60,"avgMs":51.45166666666822,"drawn":476,"culled":0,"objects":465}
+shot stage18.2.1-01
+OPS drag+zoom: cam {"x":-384,"y":307.4461538461538,"zoom":0.3693181818181818} -> {"x":-167.38461538461542,"y":307.4461538461538,"zoom":0.4616477272727273}
+OPS walk to house door: 3,9
+shot stage18.2.1-04
+OPS stairs up to highland garden: 6,2
+shot stage18.2.1-05
+OPS bridge crossing + riverbank to waterfall: 11,7 -> 11,7 -> 13,4
+shot stage18.2.1-06
+OPS walk to farm: 2,11
+shot stage18.2.1-08
+OPS walk to cat park: timeout
+shot stage18.2.1-09
+shot stage18.2.1-12
+OPS enter house: true
+shot stage18.2.1-11
+ensureOutdoors ok: yard-2
+panorama mode: panorama
+shot stage18.2.1-03
+panorama exit back to: explore
+ensureOutdoors ok: yard-2
+shot stage18.2.1-02
+ensureOutdoors ok: yard-2
+ensureOutdoors ok: yard-2
+OPS partner walked to actor: 1,10 actor at 1,9
+OPS sync presence on A page: 对方在线
+shot stage18.2.1-07
+ensureOutdoors ok: yard-2
+shot stage18.2.1-10
+ensureOutdoors ok: yard-2
+autumn look: {"season":"autumn","weather":"clear"}
+autumn walk to memorial tree area: timeout
+shot stage18.2.1-season-autumn
+ensureOutdoors ok: yard-2
+winter look: {"season":"winter","weather":"snow"}
+winter walk to memorial tree area: timeout
+shot stage18.2.1-season-winter
+DONE
