@@ -12,7 +12,7 @@ export * from "./blocks.mjs";
 
 export const MODULE = Object.freeze({
   name: "voxel",
-  stage: "20.1",
+  stage: "20.2B",
   dependsOn: Object.freeze([])
 });
 

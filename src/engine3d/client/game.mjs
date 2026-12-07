@@ -100,12 +100,11 @@ async function enterWorld() {
 
   try {
     setProgress("生成体素世界…", 0.3);
-    // ?scene=showcase 进入 20.2A 美术验收世界（独立存档，隔离真实数据）
     const sceneParam = new URLSearchParams(location.search).get("scene");
     engine = new Engine({
       canvas: $("gl"),
       quality: "medium",
-      scene: sceneParam === "showcase" ? "showcase" : "test",
+      scene: sceneParam || "test",
       onEvent: (type, payload) => {
         if (type === "toast") hud.toast(payload.text, payload.kind);
         if (type === "path") hud.toast("正在前往目的地…", "info", 1400);
@@ -162,6 +161,15 @@ async function enterWorld() {
     });
   }
   $("btnResetView").addEventListener("click", () => engine.cameraController.reset());
+  for (const btn of document.querySelectorAll("#normalRow [data-normal]")) {
+    if (btn.dataset.normal === "0.7") btn.classList.add("on");
+    btn.addEventListener("click", () => {
+      engine.setNormalStrength(parseFloat(btn.dataset.normal));
+      for (const b of document.querySelectorAll("#normalRow [data-normal]")) b.classList.toggle("on", b === btn);
+    });
+  }
+  $("btnEmoteWave").addEventListener("click", () => engine.triggerEmote("wave"));
+  $("btnEmoteSit").addEventListener("click", () => engine.triggerEmote("sit"));
   $("btnDebug").addEventListener("click", () => {
     const on = debugPanel.toggle();
     $("btnDebug").classList.toggle("on", on);

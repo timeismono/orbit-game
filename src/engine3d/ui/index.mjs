@@ -16,7 +16,7 @@
 
 export const MODULE = Object.freeze({
   name: "ui",
-  stage: "20.1",
+  stage: "20.2B",
   dependsOn: Object.freeze(["engine", "rendering", "camera"])
 });
 
@@ -143,7 +143,7 @@ export function renderWorldPage() {
 <div id="landing">
   <main>
     <h1>ORBIT 3.0 · 我们的小世界</h1>
-    <p class="sub">实时 3D 体素世界（第 20.1 阶段：引擎与横屏框架）</p>
+    <p class="sub">实时 3D 体素世界（第 20.2B 阶段：正式角色、骨骼动画与家园测试地图）</p>
     <p id="landingStatus">正在确认登录状态…</p>
     <button id="enterBtn" type="button">进入世界</button>
     <nav>
@@ -151,9 +151,15 @@ export function renderWorldPage() {
       <a href="/couple">我们的空间</a>
       <a href="/world/inspect">GLB 模型检验工具</a>
     </nav>
-    <p class="stage-note">当前为引擎技术验证版本：世界中的角色与方块色彩是开发占位
-    （placeholder），正式原创 3D 美术资产由我们自行制作并将经资产注册表接入。
-    自由建造、资源经济与双人联网将在后续阶段开放，界面中会明确标注「未开放」。</p>
+    <nav>
+      <a href="/world?scene=home">家园测试地图</a>
+      <a href="/world?scene=showcase">材质验收场景</a>
+      <a href="/world">地形测试世界</a>
+    </nav>
+    <p class="stage-note">地形已接入软陶风材质图集（非占位色）；男孩、女孩与猫咪为我们自制的
+    正式 3D 模型，经资产注册表接入：角色带骨骼动画（待机/行走/奔跑/跳跃/挥手），
+    猫咪模型无骨骼动画，移动为整体位移（设置与文档均如实标注）。三个世界（家园/验收/测试）
+    均为本地场景，与情侣真实存档隔离。自由建造、资源经济与双人联网尚未开放，界面中会明确标注「未开放」。</p>
   </main>
 </div>
 
@@ -183,9 +189,21 @@ export function renderWorldPage() {
         <button type="button" id="btnResetView">镜头复位</button>
         <button type="button" id="btnDebug">调试面板</button>
       </div>
+      <h3>法线强度</h3>
+      <div class="row" id="normalRow">
+        <button type="button" data-normal="0.4">弱 0.4</button>
+        <button type="button" data-normal="0.7">中 0.7</button>
+        <button type="button" data-normal="1.0">强 1.0</button>
+      </div>
+      <h3>动作</h3>
+      <div class="row">
+        <button type="button" id="btnEmoteWave">挥手</button>
+        <button type="button" id="btnEmoteSit">坐下（待补）</button>
+      </div>
       <div class="row">
         <button type="button" id="btnResetWorld">重置本地世界</button>
       </div>
+      <p>猫咪「蓝铃」是本地伙伴（闲逛/跟随/停留，不联网同步）；其模型无骨骼动画，点按它会主动凑近。女孩为本地陪伴展示，双人联网尚未开放。</p>
       <p>重置世界只清除本机上的本地测试存档（种子与方块编辑），不影响账号与情侣数据。</p>
       <p>操作：左摇杆移动 · 拖动空白区旋转镜头 · 双指缩放 · 点按地面寻路 · 空格跳跃（键盘 WASD 亦可）。</p>
     </div>

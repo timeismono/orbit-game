@@ -31,9 +31,11 @@ export function createDebugPanel(root) {
         `<span>DrawCall ${s.drawCalls ?? "—"} · 三角面 ${s.triangles ?? "—"}</span>` +
         `<span>几何 ${s.geometries ?? "—"} · 纹理 ${s.textures ?? "—"} · 区块 ${s.chunks ?? "—"}</span>` +
         `<span>JS 堆 ${s.heapMB === null || s.heapMB === undefined ? "—" : s.heapMB + "MB"} · 画质 ${snapshot.quality}</span>` +
+        `<span>实体 ${snapshot.entityCount ?? "—"} · 骨骼动画 ${snapshot.activeAnimations ?? "—"} · 法线 ${snapshot.material ? snapshot.material.normalStrength : "—"}</span>` +
         `<span>角色 ${f(c.x)}, ${f(c.y)}, ${f(c.z)} · ${snapshot.cameraMode} · ` +
         `${c.onGround ? "接地" : "空中"}${c.inWater ? " · 水面" : ""}</span>` +
-        `<span>资产 ${snapshot.characterAssetId || "—"}${snapshot.contextLost ? " · 上下文丢失" : ""}</span>`;
+        `<span>资产 ${snapshot.characterAssetId || "—"}${snapshot.contextLost ? " · 上下文丢失" : ""}</span>` +
+        `<span>${(snapshot.entities || []).map((e) => `${e.slot}:${e.animState || "—"}${e.fallback ? "(降级占位)" : ""}`).join(" · ")}${snapshot.pet ? ` · 猫行为:${snapshot.pet.state}` : ""}</span>`;
     },
     dispose() { el.remove(); }
   };

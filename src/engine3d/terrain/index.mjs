@@ -12,7 +12,7 @@ import { BLOCK, VoxelWorld } from "../voxel/index.mjs";
 
 export const MODULE = Object.freeze({
   name: "terrain",
-  stage: "20.1",
+  stage: "20.2B",
   dependsOn: Object.freeze(["voxel"])
 });
 

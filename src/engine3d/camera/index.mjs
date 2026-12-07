@@ -15,7 +15,7 @@ import { raycast } from "../physics/index.mjs";
 
 export const MODULE = Object.freeze({
   name: "camera",
-  stage: "20.1",
+  stage: "20.2B",
   dependsOn: Object.freeze(["engine"])
 });
 
@@ -26,6 +26,9 @@ const FOLLOW = {
   minPitch: 0.12, maxPitch: 1.35, defaultPitch: 0.62,
   targetHeight: 1.55
 };
+/** 默认跟随镜头参数（20.2B 文档化）：俯角 0.62 rad ≈ 35.5°，
+ * 距离 8.5，焦点高度 +1.55——斜俯视可爱沙盒的默认构图。 */
+export const FOLLOW_DEFAULTS = Object.freeze({ ...FOLLOW });
 
 export class CameraController {
   constructor({ world, camera }) {
@@ -136,6 +139,11 @@ export class CameraController {
         { x: dir.x, y: dir.y, z: dir.z }, this.distance, { hitLiquid: false });
       if (hit) dist = Math.max(1.4, hit.distance - 0.35);
       const pos = this.target.clone().addScaledVector(offset, dist);
+      // 防入地（20.2B 补强）：按相机落点列的地形表面高度钳制，
+      // 避免低角度绕到高地背面时镜头钻入地形。
+      const gTop = this.world.standHeight(Math.floor(pos.x), Math.floor(pos.z));
+      const minY = gTop === null ? 0.6 : gTop + 0.45;
+      if (pos.y < minY) pos.y = minY;
       if (pos.y < 0.6) pos.y = 0.6;
       cam.position.lerp(pos, 1 - Math.exp(-dt * 10));
       cam.lookAt(this.target.x, this.target.y, this.target.z);

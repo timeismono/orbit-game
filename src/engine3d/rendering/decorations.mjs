@@ -21,6 +21,8 @@ function hash01(seed, a, b, c) {
 const TUFT_COLORS = [0x69a84f, 0x7cb45e, 0x5c9a45, 0x86bd6a];
 const FLOWER_COLORS = [0xf6e7a1, 0xf2b8c6, 0xffffff, 0xe88ca0];
 const PEBBLE_COLORS = [0xb9b3a4, 0xa8a294, 0xc6c0b0];
+const TRUNK_COLORS = [0x8a6844, 0x79563a, 0x94714c];
+const CANOPY_COLORS = [0x5da24e, 0x6db35c, 0x4f9440, 0x67ac55];
 
 function buildInstanced(geo, mat, items) {
   const mesh = new THREE.InstancedMesh(geo, mat, items.length);
@@ -57,10 +59,28 @@ export function buildDecorations(world, { density = 1 } = {}) {
   group.name = "decorations";
   const spots = Array.isArray(world.decorSpots) ? world.decorSpots : [];
   const seed = world.seed | 0;
-  const tufts = [], flowers = [], pebbles = [];
+  const tufts = [], flowers = [], pebbles = [], trunks = [], canopies = [];
   for (const spot of spots) {
     if (hash01(seed, spot.x, spot.z, 991) > density) continue;
     const baseX = spot.x + 0.5, baseZ = spot.z + 0.5, baseY = spot.topY + 1;
+    if (spot.kind === "tree") {
+      // 占位树（vegetation-tree-prototype）：树干+树冠两个
+      // InstancedMesh，全图共享几何/材质，非逐树独立 Mesh。
+      const s = 0.9 + hash01(seed, spot.x, spot.z, 21) * 0.5;
+      trunks.push({
+        x: baseX, y: baseY + 0.55 * s, z: baseZ,
+        ry: hash01(seed, spot.x, spot.z, 22) * Math.PI,
+        s,
+        color: TRUNK_COLORS[Math.floor(hash01(seed, spot.x, spot.z, 23) * TRUNK_COLORS.length)]
+      });
+      canopies.push({
+        x: baseX, y: baseY + 1.62 * s, z: baseZ,
+        ry: hash01(seed, spot.x, spot.z, 24) * Math.PI,
+        s: s * (0.9 + hash01(seed, spot.x, spot.z, 25) * 0.3),
+        color: CANOPY_COLORS[Math.floor(hash01(seed, spot.x, spot.z, 26) * CANOPY_COLORS.length)]
+      });
+      continue;
+    }
     if (spot.kind === "tuft") {
       const n = 3 + Math.floor(hash01(seed, spot.x, spot.z, 1) * 3);
       for (let i = 0; i < n; i += 1) {
@@ -109,9 +129,18 @@ export function buildDecorations(world, { density = 1 } = {}) {
   if (pebbles.length) {
     group.add(buildInstanced(new THREE.DodecahedronGeometry(0.1, 0), mat(), pebbles));
   }
+  if (trunks.length) {
+    const trunkMesh = buildInstanced(new THREE.CylinderGeometry(0.09, 0.14, 1.1, 6), mat(), trunks);
+    trunkMesh.castShadow = true;
+    group.add(trunkMesh);
+    const canopyMesh = buildInstanced(new THREE.IcosahedronGeometry(0.85, 0), mat(), canopies);
+    canopyMesh.castShadow = true;
+    group.add(canopyMesh);
+  }
   group.userData.counts = {
     tuft: tufts.length, flower: flowers.length, pebble: pebbles.length,
-    instances: tufts.length + flowers.length + pebbles.length
+    tree: trunks.length,
+    instances: tufts.length + flowers.length + pebbles.length + trunks.length + canopies.length
   };
   return group;
 }

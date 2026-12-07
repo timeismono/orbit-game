@@ -15,8 +15,13 @@ import * as THREE from "three";
 import { GameRenderer } from "../rendering/index.mjs";
 import { generateTestWorld, DEFAULT_SEED, SPAWN } from "../terrain/index.mjs";
 import { generateShowcaseWorld, SHOWCASE_WORLD_ID, SHOWCASE_SEED } from "../terrain/showcase.mjs";
+import {
+  generateHomeWorld, HOME_WORLD_ID, HOME_SEED,
+  HOME_GIRL_SPOT, HOME_CAT_SPOT
+} from "../terrain/home.mjs";
 import { AssetManager, CHARACTER_ASSETS, getAssetDef } from "../assets/index.mjs";
 import { CharacterController } from "../character/index.mjs";
+import { PetController, seededRng } from "../character/pet.mjs";
 import { CameraController } from "../camera/index.mjs";
 import { pickBlock, interact } from "../interaction/index.mjs";
 import { raycast } from "../physics/index.mjs";
@@ -25,7 +30,7 @@ import { createLocalStore } from "../persistence/index.mjs";
 
 export const MODULE = Object.freeze({
   name: "engine",
-  stage: "20.2A",
+  stage: "20.2B",
   dependsOn: Object.freeze([])
 });
 
@@ -44,11 +49,14 @@ export class Engine {
    */
   constructor(config) {
     this.canvas = config.canvas;
-    // 20.2A：场景选择——"showcase" 为美术验收世界（独立
-    // worldId/存档键，与测试世界和情侣存档完全隔离）
-    this.sceneKind = config.scene === "showcase" ? "showcase" : "test";
+    // 场景选择（均与情侣真实存档隔离，独立 worldId/存档键）：
+    // "showcase" 20.2A 美术验收世界；"home" 20.2B 家园测试
+    // 世界；其余为 20.1 测试世界。
+    this.sceneKind = config.scene === "showcase" ? "showcase"
+      : config.scene === "home" ? "home" : "test";
     this.worldId = config.worldId
-      || (this.sceneKind === "showcase" ? SHOWCASE_WORLD_ID : "local-test-world");
+      || (this.sceneKind === "showcase" ? SHOWCASE_WORLD_ID
+        : this.sceneKind === "home" ? HOME_WORLD_ID : "local-test-world");
     this.quality = config.quality || "medium";
     this.onEvent = config.onEvent || (() => {});
     this.onFrame = config.onFrame || null; // 客户端每帧钩子（自由镜头移动等）
@@ -88,13 +96,22 @@ export class Engine {
 
   emit(type, payload) { this.onEvent(type, payload); }
 
+  _defaultSeed() {
+    return this.sceneKind === "showcase" ? SHOWCASE_SEED
+      : this.sceneKind === "home" ? HOME_SEED : DEFAULT_SEED;
+  }
+
+  _generateWorld(seed) {
+    if (this.sceneKind === "showcase") return generateShowcaseWorld(seed);
+    if (this.sceneKind === "home") return generateHomeWorld(seed);
+    return generateTestWorld(seed);
+  }
+
   async init() {
     const doc = this.store.load();
-    const defaultSeed = this.sceneKind === "showcase" ? SHOWCASE_SEED : DEFAULT_SEED;
-    const seed = doc && Number.isFinite(doc.seed) ? doc.seed : defaultSeed;
-    this.world = this.sceneKind === "showcase"
-      ? generateShowcaseWorld(seed)
-      : generateTestWorld(seed);
+    const seed = doc && Number.isFinite(doc.seed) ? doc.seed : this._defaultSeed();
+    this.worldSeed = seed;
+    this.world = this._generateWorld(seed);
     if (doc) this.world.applyEdits(doc);
     this.spawnCol = this.world.spawnPoint || SPAWN;
     this.renderer = new GameRenderer(this.canvas, { quality: this.quality });
@@ -104,10 +121,12 @@ export class Engine {
     this.camera = new THREE.PerspectiveCamera(58, 1, 0.1, 220);
     this.camera.position.set(this.spawnCol.x - 4, 10, this.spawnCol.z + 8);
     this.cameraController = new CameraController({ world: this.world, camera: this.camera });
-    // 角色：本地测试世界由当前玩家扮演男孩槽位；女孩/猫咪随
-    // 多人与宠物阶段入场（槽位映射见 assets 注册表）。
+    // 角色：本地玩家扮演男孩槽位（正式 GLB，失败自动降级
+    // 占位并标注）；女孩为本地陪伴实体（待机/面向玩家，
+    // 非联网同步）；猫咪为本地伙伴（PetController 行为）。
     this.characterAssetId = CHARACTER_ASSETS.boy;
     await this._spawnCharacter(this.characterAssetId);
+    await this._spawnCompanions();
     this.canvas.addEventListener("webglcontextlost", this._onContextLost);
     this.canvas.addEventListener("webglcontextrestored", this._onContextRestored);
     document.addEventListener("visibilitychange", this._onVisibility);
@@ -129,11 +148,63 @@ export class Engine {
           : {}
       });
     }
-    const wrap = this.character.attachModel(loaded);
+    const wrap = this.character.attachModel(loaded, def ? def.animationConfig : undefined);
     if (this._charWrap && this._charWrap !== wrap) this.renderer.entityGroup.remove(this._charWrap);
     this._charWrap = wrap;
     this.renderer.entityGroup.add(wrap);
     this.characterAssetId = assetId;
+  }
+
+  /** 在指定列生成一个角色控制器并挂载槽位模型（女孩/猫咪共用）。 */
+  async _spawnEntity(slot, col, controllerOptions = {}) {
+    const assetId = CHARACTER_ASSETS[slot];
+    const def = getAssetDef(assetId);
+    const loaded = await this.assets.loadModel(assetId);
+    const stand = this.world.standHeight(col.x, col.z);
+    const spawnCol = stand === null ? (this.spawnCol || SPAWN) : col;
+    const y = this.world.standHeight(spawnCol.x, spawnCol.z) ?? 5;
+    const controller = new CharacterController({
+      world: this.world,
+      spawn: { x: spawnCol.x + 0.5, y, z: spawnCol.z + 0.5 },
+      bodySize: def && def.collider
+        ? { halfWidth: def.collider.half.x, height: def.collider.height }
+        : {},
+      ...controllerOptions
+    });
+    const wrap = controller.attachModel(loaded, def ? def.animationConfig : undefined);
+    this.renderer.entityGroup.add(wrap);
+    return { controller, wrap, assetId };
+  }
+
+  /**
+   * 女孩陪伴实体 + 猫咪伙伴（20.2B，均为本地实体）：
+   * - 女孩：站在住宅/出生点附近，待机动画；玩家靠近时平滑
+   *   转向玩家；玩家挥手时以真实 Wave 片段回应。非联网同步，
+   *   对方在线状态仍以 HUD 的「未接入」标注为准。
+   * - 猫咪：PetController 本地行为（闲逛/休息/跟随/停留）。
+   */
+  async _spawnCompanions() {
+    const sc = this.spawnCol || SPAWN;
+    const girlCol = this.sceneKind === "home" ? HOME_GIRL_SPOT : { x: sc.x + 2, z: sc.z + 1 };
+    const girlEnt = await this._spawnEntity("girl", girlCol);
+    this.girl = girlEnt.controller;
+    this.girlAssetId = girlEnt.assetId;
+
+    const catDef = getAssetDef(CHARACTER_ASSETS.cat);
+    const catCol = this.sceneKind === "home" ? HOME_CAT_SPOT : { x: sc.x - 2, z: sc.z + 2 };
+    const catEnt = await this._spawnEntity("cat", catCol, {
+      walkSpeed: (catDef && catDef.animationConfig && catDef.animationConfig.walkNominalSpeed) || 1.7,
+      runSpeed: (catDef && catDef.animationConfig && catDef.animationConfig.runNominalSpeed) || 3.0,
+      canJump: false,
+      turnRate: 6
+    });
+    this.cat = catEnt.controller;
+    this.catAssetId = catEnt.assetId;
+    this.pet = new PetController({
+      world: this.world,
+      character: this.cat,
+      rng: seededRng((this.worldSeed || 0) + 7)
+    });
   }
 
   /** 替换角色模型（资产替换演示/正式 GLB 接入共用同一路径）。 */
@@ -197,6 +268,17 @@ export class Engine {
       this.input.jump = false;
       const sub = Math.min(4, Math.max(1, Math.ceil(dt / (1 / 45))));
       for (let i = 0; i < sub; i += 1) c.update(dt / sub);
+      // 本地实体同子步推进（女孩待机/物理 settle；猫咪行为）
+      if (this.girl) {
+        for (let i = 0; i < sub; i += 1) this.girl.update(dt / sub);
+        const gp = this.girl.position;
+        if (Math.hypot(gp.x - c.position.x, gp.z - c.position.z) < 4.5) {
+          this.girl.facePoint(c.position.x, c.position.z, dt);
+        }
+      }
+      if (this.pet) {
+        for (let i = 0; i < sub; i += 1) this.pet.update(dt / sub, c);
+      }
     }
     this.cameraController.update(dt, c.position);
     this.renderer.update(dt);
@@ -235,9 +317,19 @@ export class Engine {
     this.emit("resize", { width, height });
   }
 
-  /** 点击/点按拾取：命中地面则寻路，命中水面明确拒绝并说明。 */
+  /** 点击/点按拾取：先判猫咪（互动），再判地面寻路。 */
   handleTap(ndc) {
     if (!this.inputEnabled || this.contextLost) return { ok: false, reason: "输入已暂停" };
+    if (this.cat && this.cat.modelRoot) {
+      const raycaster = new THREE.Raycaster();
+      raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), this.camera);
+      const hits = raycaster.intersectObject(this.cat.modelRoot, true);
+      if (hits.length) {
+        this.pet.interact();
+        this.emit("toast", { text: "摸了摸蓝铃 · 它凑了过来", kind: "info" });
+        return { ok: true, entity: "cat" };
+      }
+    }
     const hit = pickBlock(this.world, this.camera, ndc);
     if (!hit) return { ok: false, reason: "没有命中世界" };
     if (hit.block.def.liquid) {
@@ -274,6 +366,32 @@ export class Engine {
     this.emit("quality", { quality });
   }
 
+  /** 法线强度三档切换（20.2B A4）。 */
+  setNormalStrength(value) {
+    if (!this.renderer) return null;
+    const applied = this.renderer.setNormalStrength(value);
+    this.emit("normal-strength", { value: applied });
+    return applied;
+  }
+
+  /**
+   * 表情动作（wave/sit/happy/interact）：以模型实际片段为准。
+   * 无片段时如实提示待补，不伪造。女孩对 wave 以真实片段回应。
+   */
+  triggerEmote(state) {
+    const LABELS = { wave: "挥手", sit: "坐下", happy: "开心", interact: "互动" };
+    const okPlay = this.character.playEmote(state);
+    if (!okPlay) {
+      this.emit("toast", {
+        text: `「${LABELS[state] || state}」动作待补：当前模型暂无此动画片段`,
+        kind: "warn"
+      });
+      return { ok: false, reason: "clip-missing", state };
+    }
+    if (state === "wave" && this.girl) this.girl.playEmote("wave");
+    return { ok: true, state };
+  }
+
   setCameraMode(mode) {
     const okMode = this.cameraController.setMode(mode);
     if (okMode) this.emit("camera-mode", { mode });
@@ -288,19 +406,55 @@ export class Engine {
   /** 重置本地世界：清存档并按默认种子重生（角色回到出生点）。 */
   async resetWorld() {
     this.store.clear();
-    this.world = this.sceneKind === "showcase"
-      ? generateShowcaseWorld(SHOWCASE_SEED)
-      : generateTestWorld(DEFAULT_SEED);
+    this.worldSeed = this._defaultSeed();
+    this.world = this._generateWorld(this.worldSeed);
     this.spawnCol = this.world.spawnPoint || SPAWN;
     this.renderer.buildWorld(this.world);
     const stand = this.world.standHeight(this.spawnCol.x, this.spawnCol.z) ?? 5;
     this.character.teleport(this.spawnCol.x + 0.5, stand, this.spawnCol.z + 0.5);
+    // 陪伴实体回到各自站位（世界对象已更换，控制器重绑）
+    this.character.world = this.world;
+    for (const ent of [this.girl, this.cat]) {
+      if (ent) ent.world = this.world;
+    }
+    if (this.pet) this.pet.world = this.world;
+    if (this.cameraController) this.cameraController.world = this.world;
+    if (this.girl) {
+      const col = this.sceneKind === "home" ? HOME_GIRL_SPOT
+        : { x: this.spawnCol.x + 2, z: this.spawnCol.z + 1 };
+      const y = this.world.standHeight(col.x, col.z) ?? stand;
+      this.girl.teleport(col.x + 0.5, y, col.z + 0.5);
+    }
+    if (this.cat) {
+      const col = this.sceneKind === "home" ? HOME_CAT_SPOT
+        : { x: this.spawnCol.x - 2, z: this.spawnCol.z + 2 };
+      const y = this.world.standHeight(col.x, col.z) ?? stand;
+      this.cat.teleport(col.x + 0.5, y, col.z + 0.5);
+    }
     return { ok: true };
   }
 
   /** 调试快照（测试与 Debug 面板共用）。 */
   debugSnapshot() {
     const p = this.character ? this.character.position : null;
+    const entityInfo = (slot, controller, assetId) => controller ? {
+      slot,
+      assetId,
+      x: Math.round(controller.position.x * 10) / 10,
+      y: Math.round(controller.position.y * 10) / 10,
+      z: Math.round(controller.position.z * 10) / 10,
+      onGround: controller.body.onGround,
+      animState: controller.anim ? controller.anim.state : null,
+      animMode: controller.anim ? controller.anim.mode : null,
+      placeholder: !!controller.modelPlaceholder,
+      fallback: !!controller.modelFallback
+    } : null;
+    const entities = [
+      entityInfo("boy", this.character, this.characterAssetId),
+      entityInfo("girl", this.girl, this.girlAssetId),
+      entityInfo("cat", this.cat, this.catAssetId)
+    ].filter(Boolean);
+    const activeAnimations = entities.filter((e) => e.animMode === "clips").length;
     return {
       running: this.running,
       disposed: this.disposed,
@@ -310,12 +464,24 @@ export class Engine {
       worldId: this.worldId,
       material: this.renderer ? this.renderer.materialStatus() : null,
       cameraMode: this.cameraController ? this.cameraController.mode : null,
+      camera: this.cameraController ? {
+        pitch: Math.round(this.cameraController.pitch * 1000) / 1000,
+        distance: Math.round(this.cameraController.distance * 10) / 10
+      } : null,
       character: p ? {
         x: p.x, y: p.y, z: p.z,
         onGround: this.character.body.onGround,
-        inWater: this.character.body.inWater
+        inWater: this.character.body.inWater,
+        animState: this.character.anim ? this.character.anim.state : null,
+        animMode: this.character.anim ? this.character.anim.mode : null,
+        speed: Math.round(this.character.speed2d * 10) / 10,
+        lastLanding: this.character.lastLanding
       } : null,
       characterAssetId: this.characterAssetId,
+      entities,
+      entityCount: entities.length,
+      activeAnimations,
+      pet: this.pet ? { state: this.pet.state } : null,
       followingPath: this.character ? this.character.followingPath : false,
       stats: { ...this.stats }
     };
@@ -329,6 +495,8 @@ export class Engine {
     this.canvas.removeEventListener("webglcontextrestored", this._onContextRestored);
     document.removeEventListener("visibilitychange", this._onVisibility);
     if (this.character) this.character.dispose();
+    if (this.girl) this.girl.dispose();
+    if (this.pet) this.pet.dispose();
     if (this.renderer) this.renderer.dispose();
     if (this.assets) this.assets.dispose();
     this.emit("shutdown", {});

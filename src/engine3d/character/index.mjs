@@ -15,7 +15,7 @@ import { AnimationController } from "./animation.mjs";
 
 export const MODULE = Object.freeze({
   name: "character",
-  stage: "20.1",
+  stage: "20.2B",
   dependsOn: Object.freeze(["assets", "physics", "navigation"])
 });
 
@@ -24,6 +24,8 @@ export const CHARACTER_SLOTS = Object.freeze(["boy", "girl", "cat"]);
 export const WALK_SPEED = 3.2;
 export const RUN_SPEED = 5.6;
 export const JUMP_VELOCITY = 8.2;
+/** 平滑转向角速度上限（弧度/秒）：杜绝瞬间转身。 */
+export const TURN_RATE = 8;
 const PATH_REACH = 0.32;
 
 export class CharacterController {
@@ -32,37 +34,61 @@ export class CharacterController {
    * @param {VoxelWorld} options.world
    * @param {{x,y,z}} options.spawn 脚底出生点（世界坐标）
    * @param {{halfWidth?: number, height?: number}} options.bodySize 取自资产碰撞体
+   * @param {number} [options.walkSpeed] 默认 WALK_SPEED（猫咪等可调低）
+   * @param {number} [options.runSpeed]
+   * @param {number} [options.jumpVelocity]
+   * @param {boolean} [options.canJump] 猫咪为 false（不伪造跳跃）
+   * @param {number} [options.turnRate] 转向角速度上限
    */
-  constructor({ world, spawn, bodySize = {} }) {
+  constructor({ world, spawn, bodySize = {}, walkSpeed = WALK_SPEED, runSpeed = RUN_SPEED,
+    jumpVelocity = JUMP_VELOCITY, canJump = true, turnRate = TURN_RATE }) {
     this.world = world;
     this.body = createBody({
       position: { x: spawn.x, y: spawn.y, z: spawn.z },
       halfWidth: bodySize.halfWidth ?? 0.32,
       height: bodySize.height ?? 1.8
     });
+    this.walkSpeed = walkSpeed;
+    this.runSpeed = runSpeed;
+    this.jumpVelocity = jumpVelocity;
+    this.canJump = canJump;
+    this.turnRate = turnRate;
     this.facing = 0; // 朝向角（弧度，0 = +Z，逆时针为正朝向 +X 侧与 three 一致用 atan2(x,z)）
     this.intent = { x: 0, z: 0, run: false, jump: false };
     this.path = null;       // 点击寻路的剩余路径点
     this.pathIndex = 0;
+    this.pathRun = false;   // 寻路时是否奔跑（宠物追赶主人时用）
     this.modelRoot = null;  // three Group，原点在脚底
     this.anim = null;
     this.wasGrounded = true;
     this.landPulse = 0;
+    this.lastLanding = null;  // 最近一次着陆 {fallSpeed}（验收/调试用）
+    this._vel = { x: 0, z: 0 }; // 平滑后的水平速度（防滑步起停）
+    this._airState = "jump";
+    this.animState = "idle";
   }
 
   /** 挂载模型（占位或 GLB）。模型外包一层组供动画子组摆动。 */
-  attachModel(loaded) {
+  attachModel(loaded, animationConfig = {}) {
     const wrap = new THREE.Group();
     wrap.name = "character-model-wrap";
     const inner = new THREE.Group();
     inner.name = "character-model";
     const model = loaded.group;
-    // 朝向约定：注册表 facing 统一到 +Z；占位与规范 GLB 均按 +Z 制作，
-    // 非常规朝向在资产接入时由 def.facing 修正（见 MODEL-SPEC）。
+    // 朝向约定：注册表 facing 已由 AssetManager 在接入时统一
+    // 到 +Z（见 assets 的 applyDefTransform），此处不重复修正。
     inner.add(model);
     wrap.add(inner);
     this.modelRoot = wrap;
-    this.anim = new AnimationController(wrap, loaded.animations || []);
+    this.anim = new AnimationController(wrap, loaded.animations || [], {
+      // 程序化占位动效只允许用于占位模型，正式模型严格区分
+      allowProcedural: !!loaded.placeholder,
+      blendSeconds: animationConfig.blendSeconds,
+      walkNominalSpeed: animationConfig.walkNominalSpeed,
+      runNominalSpeed: animationConfig.runNominalSpeed
+    });
+    this.modelPlaceholder = !!loaded.placeholder;
+    this.modelFallback = !!loaded.fallback;
     this._syncModel();
     return wrap;
   }
@@ -93,6 +119,8 @@ export class CharacterController {
     this.body.position.y = y;
     this.body.position.z = z;
     this.body.velocity.y = 0;
+    this._vel.x = 0;
+    this._vel.z = 0;
     this.cancelPath();
     this._syncModel();
   }
@@ -111,39 +139,81 @@ export class CharacterController {
         this.pathIndex += 1;
         if (this.pathIndex >= this.path.length) this.cancelPath();
       } else {
-        wishX = (dx / dist) * WALK_SPEED;
-        wishZ = (dz / dist) * WALK_SPEED;
+        const ps = this.pathRun ? this.runSpeed : this.walkSpeed;
+        wishX = (dx / dist) * ps;
+        wishZ = (dz / dist) * ps;
+        if (this.pathRun) running = true;
       }
     }
     if (this.intent.x !== 0 || this.intent.z !== 0) {
-      const speed = this.intent.run ? RUN_SPEED : WALK_SPEED;
+      const speed = this.intent.run ? this.runSpeed : this.walkSpeed;
       const len = Math.hypot(this.intent.x, this.intent.z) || 1;
       wishX = (this.intent.x / len) * speed * Math.min(1, len);
       wishZ = (this.intent.z / len) * speed * Math.min(1, len);
       running = this.intent.run;
     }
 
-    if (this.intent.jump && body.onGround) {
-      body.velocity.y = JUMP_VELOCITY;
+    if (this.intent.jump && this.canJump && body.onGround) {
+      body.velocity.y = this.jumpVelocity;
       body.onGround = false;
+      this._airState = "jump";
     }
     this.intent.jump = false;
 
-    stepBody(this.world, body, dt, { x: wishX, z: wishZ });
+    // 水平速度平滑（地面加速度 20/s²、空中 35%）：起步与停步
+    // 不再瞬时满速/急停，配合动画 timeScale 同步减少滑步。
+    const accel = (body.onGround ? 20 : 7) * dt;
+    this._vel.x = approach(this._vel.x, wishX, accel);
+    this._vel.z = approach(this._vel.z, wishZ, accel);
+    if (Math.abs(this._vel.x) < 0.01 && wishX === 0) this._vel.x = 0;
+    if (Math.abs(this._vel.z) < 0.01 && wishZ === 0) this._vel.z = 0;
 
-    const speedNow = Math.hypot(wishX, wishZ);
+    const vyBefore = body.velocity.y;
+    const wasGround = body.onGround;
+    stepBody(this.world, body, dt, { x: this._vel.x, z: this._vel.z });
+
+    const speedNow = Math.hypot(this._vel.x, this._vel.z);
     if (speedNow > 0.1) {
-      const targetFacing = Math.atan2(wishX, wishZ);
-      this.facing = turnToward(this.facing, targetFacing, dt * 12);
+      const targetFacing = Math.atan2(this._vel.x, this._vel.z);
+      this.facing = turnToward(this.facing, targetFacing, this.turnRate * dt);
     }
-    // 动画状态
-    let state = "idle";
-    if (!body.onGround) state = "jump";
-    else if (speedNow > 0.1) state = running || speedNow > WALK_SPEED + 0.1 ? "run" : "walk";
-    if (this.anim) this.anim.setState(state, speedNow);
+    // 动画状态：空中按垂直速度分 jump/fall；着陆事件触发 land
+    // 一次性动作（无片段时 playOnce 返回 false，不伪造）。
+    let state;
+    if (!body.onGround) {
+      if (body.velocity.y > 0.8) this._airState = "jump";
+      else if (body.velocity.y < -0.8) this._airState = "fall";
+      state = this._airState;
+    } else {
+      if (!wasGround && vyBefore < -3.2) {
+        this.lastLanding = { fallSpeed: Math.round(-vyBefore * 10) / 10 };
+        this.landPulse = 0.25;
+        if (this.anim) this.anim.playOnce("land");
+      }
+      state = speedNow < 0.15 ? "idle" : (running || speedNow > this.walkSpeed + 0.3 ? "run" : "walk");
+    }
+    this.animState = state;
+    if (this.anim) this.anim.setLocomotion(state, speedNow);
     if (this.anim) this.anim.update(dt);
     this._syncModel();
     return { state, speed: speedNow };
+  }
+
+  /** 原地平滑转向到面向某点（宠物停留/互动反馈用）。 */
+  facePoint(x, z, dt) {
+    const dx = x - this.body.position.x;
+    const dz = z - this.body.position.z;
+    if (Math.hypot(dx, dz) < 0.05) return;
+    const target = Math.atan2(dx, dz);
+    this.facing = turnToward(this.facing, target, this.turnRate * dt);
+    this._syncModel();
+  }
+
+  /** 表情/一次性动作（wave/happy/interact/sit）。返回是否真实播放。 */
+  playEmote(state) {
+    if (!this.anim) return false;
+    if (state === "sit") return this.anim.toggleSit();
+    return this.anim.playOnce(state);
   }
 
   _syncModel() {
@@ -153,6 +223,9 @@ export class CharacterController {
   }
 
   get position() { return this.body.position; }
+
+  /** 当前水平速度大小（平滑后），供宠物 AI/调试读取。 */
+  get speed2d() { return Math.hypot(this._vel.x, this._vel.z); }
 
   dispose() {
     if (this.anim) this.anim.dispose();
@@ -165,6 +238,11 @@ function turnToward(current, target, maxStep) {
   while (diff < -Math.PI) diff += Math.PI * 2;
   if (Math.abs(diff) <= maxStep) return target;
   return current + Math.sign(diff) * maxStep;
+}
+
+function approach(value, target, maxDelta) {
+  if (value < target) return Math.min(target, value + maxDelta);
+  return Math.max(target, value - maxDelta);
 }
 
 /** 20.0 骨架接口兼容：创建角色控制器（模型由引擎随后 attachModel）。 */

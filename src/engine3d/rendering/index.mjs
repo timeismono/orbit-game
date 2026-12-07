@@ -16,7 +16,7 @@ import { buildDecorations, disposeDecorations } from "./decorations.mjs";
 
 export const MODULE = Object.freeze({
   name: "rendering",
-  stage: "20.2A",
+  stage: "20.2B",
   dependsOn: Object.freeze(["engine", "voxel", "assets"])
 });
 
@@ -67,8 +67,14 @@ export class GameRenderer {
     return {
       terrain: this.materials.terrainStatus,
       textured: this.meshOptions.textured,
-      cornerSegments: this.meshOptions.cornerSegments
+      cornerSegments: this.meshOptions.cornerSegments,
+      normalStrength: this.materials.normalStrength
     };
+  }
+
+  /** 法线强度三档切换（20.2B A4）。返回生效值。 */
+  setNormalStrength(value) {
+    return this.materials.setNormalStrength(value);
   }
 
   _buildThree() {

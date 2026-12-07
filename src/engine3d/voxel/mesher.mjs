@@ -234,7 +234,12 @@ function emitCube(ctx, wx, wy, wz, def) {
   const topVis = vis[DIR_INDEX.py];
 
   // rim[px,nx,pz,nz]
-  const rim = HDIRS.map(({ d }) => bevel && topVis && rimExposed(world, wx, wy, wz, d[0], d[1]));
+  // 20.2B A3：上方被形态方块（薄板/石阶/草坡）覆盖时不做 rim
+  // 圆角——圆角会把顶边内缩，与形态方块的直边底沿错开成缝
+  // （流形审计实测：薄板压草/土块时四边各 1 条单侧边）。
+  const aboveDef = blockDef(world.get(wx, wy + 1, wz));
+  const rimCovered = aboveDef.shape !== "cube" && !aboveDef.liquid;
+  const rim = HDIRS.map(({ d }) => bevel && topVis && !rimCovered && rimExposed(world, wx, wy, wz, d[0], d[1]));
   const rimOf = (key) => rim[HDIRS.findIndex((h) => h.key === key)];
   // 垂直边圆角 vBev[sx][sz]
   const vBev = [[false, false], [false, false]];
@@ -252,6 +257,11 @@ function emitCube(ctx, wx, wy, wz, def) {
   const topRect = tiles ? uvRectOf(tileForFace(def, "top")) : null;
   const sideRect = tiles ? uvRectOf(tileForFace(def, "side")) : null;
   const bottomRect = tiles ? uvRectOf(tileForFace(def, "bottom")) : null;
+  // 20.2B A2：顶面被不透明块压住的草/雪层属于崖壁中段，其侧面改用
+  // dirt_layers（可竖向无缝平铺的土层纹理），草唇/雪盖只出现在最
+  // 顶层，消除多层崖壁逐层重复草唇图案的问题（20.2A 遗留）。
+  const buriedSide = !topVis && (def.id === "grass" || def.id === "snow");
+  const sideRectEff = buriedSide && tiles ? uvRectOf("dirt_layers") : sideRect;
   const flatTop = hexToRgb(def.colors.top);
   const flatSide = hexToRgb(def.colors.side);
   const flatBottom = hexToRgb(def.colors.bottom);
@@ -265,6 +275,29 @@ function emitCube(ctx, wx, wy, wz, def) {
     }
   }
   const toneP = (p) => toneAt(seed, p[0], p[2]);
+
+  // 圆角转角在顶/底扇环上的弧形边界点（20.2B A3 修复）：扇环
+  // 若用直线弦连接两切点，与竖条的弧形边之间会留出弧形细缝
+  // （流形审计实测底面每角 3 条单侧边）。改为沿同一弧线逐段
+  // 取点，与竖条边逐段严丝合缝。inDir/outDir 决定行进方向。
+  const arcBoundary = (cur, prev, next) => {
+    const dx = cur.sx ? 1 : -1, dz = cur.sz ? 1 : -1;
+    const inDir = [Math.sign(cur.c[0] - prev.c[0]), Math.sign(cur.c[1] - prev.c[1])];
+    const aIn = [cur.c[0] - inDir[0] * r, cur.c[1] - inDir[1] * r];
+    const at = (psi) => [
+      cur.c[0] - dx * r * (1 - Math.cos(psi)),
+      cur.c[1] - dz * r * (1 - Math.sin(psi))
+    ];
+    const p0 = at(0);
+    const forward = Math.abs(p0[0] - aIn[0]) + Math.abs(p0[1] - aIn[1]) < 1e-9;
+    const pts = [];
+    for (let j = 0; j <= S; j += 1) {
+      const psi = ((forward ? j : S - j) / S) * Math.PI / 2;
+      const [lx, lz] = at(psi);
+      pts.push([lx, lz, cur.sx, cur.sz]);
+    }
+    return pts;
+  };
 
   // ---- 顶面（扇形，含内缩与对角切角） ----
   if (topVis) {
@@ -284,12 +317,23 @@ function emitCube(ctx, wx, wy, wz, def) {
       const rimX = cur.sx ? rimOf("px") : rimOf("nx");
       const rimZ = cur.sz ? rimOf("pz") : rimOf("nz");
       const cut = vBev[cur.sx][cur.sz] && !(rimX && rimZ);
-      if (cut) {
-        // 沿入边、出边各退 r 的两点（与竖条顶弧端点严丝合缝）
-        const inDir = [Math.sign(cur.c[0] - prev.c[0]), Math.sign(cur.c[1] - prev.c[1])];
-        const outDir = [Math.sign(next.c[0] - cur.c[0]), Math.sign(next.c[1] - cur.c[1])];
-        boundary.push([cur.c[0] - inDir[0] * r, cur.c[1] - inDir[1] * r, cur.sx, cur.sz]);
-        boundary.push([cur.c[0] + outDir[0] * r, cur.c[1] + outDir[1] * r, cur.sx, cur.sz]);
+      if (cut && !(rimX || rimZ)) {
+        // 无球面角：沿竖条弧细分边界，与竖条顶边逐段对齐（A3）
+        boundary.push(...arcBoundary(cur, prev, next));
+      } else if (cut) {
+        // 单侧 rim（有球面角）：边界为 [T, D]——T 是顶面内缩
+        // 角点（即 corners 的 c，与球面角环起点一致），D 是
+        // 几何角点沿对角内缩 r（球面角环的另一顶面端点）。
+        // 20.2B A3 修复：原实现以 c 为几何角点再退 r，单侧
+        // rim 时入边点错位 0.05（实测与侧面顶边错开成楔形缝）。
+        // 顺序：入边带 rim 时其圆弧条顶边止于 D（D 先），
+        // 否则入边点为 T（T 先）。
+        const T = [cur.c[0], cur.c[1]];
+        const D = [cur.sx ? 1 - r : r, cur.sz ? 1 - r : r];
+        const inZEdge = prev.sz === cur.sz && prev.sx !== cur.sx;
+        const inRim = inZEdge ? rimZ : rimX;
+        const ordered = inRim ? [D, T] : [T, D];
+        for (const [lx, lz] of ordered) boundary.push([lx, lz, cur.sx, cur.sz]);
       } else {
         boundary.push([cur.c[0], cur.c[1], cur.sx, cur.sz]);
       }
@@ -320,10 +364,9 @@ function emitCube(ctx, wx, wy, wz, def) {
       const prev = corners[(i + 3) % 4];
       const next = corners[(i + 1) % 4];
       if (vBev[cur.sx][cur.sz]) {
-        const inDir = [Math.sign(cur.c[0] - prev.c[0]), Math.sign(cur.c[1] - prev.c[1])];
-        const outDir = [Math.sign(next.c[0] - cur.c[0]), Math.sign(next.c[1] - cur.c[1])];
-        boundary.push([cur.c[0] - inDir[0] * r, cur.c[1] - inDir[1] * r, cur.sx, cur.sz]);
-        boundary.push([cur.c[0] + outDir[0] * r, cur.c[1] + outDir[1] * r, cur.sx, cur.sz]);
+        // 沿竖条弧细分边界，与竖条底边逐段对齐（A3：原直线弦
+        // 与弧边之间留有弧形细缝，流形审计实测每角 3 条单侧边）
+        boundary.push(...arcBoundary(cur, prev, next));
       } else {
         boundary.push([cur.c[0], cur.c[1], cur.sx, cur.sz]);
       }
@@ -357,9 +400,9 @@ function emitCube(ctx, wx, wy, wz, def) {
       const p = framePoint(F, wx, wy, wz, u, v);
       const local = [p[0] - wx, p[1] - wy, p[2] - wz];
       const ao = aoAt(world, wx, wy, wz, F.dir, axisOf(F.U), signOnAxis(F.U, local), axisOf(F.V), signOnAxis(F.V, local));
-      const flat = (!ctx.textured && def.id === "grass" && v > 0.5) ? flatSideTop : flatSide;
+      const flat = (!ctx.textured && def.id === "grass" && v > 0.5 && !buriedSide) ? flatSideTop : flatSide;
       return mkV(ctx, p, F.dir, ao, toneP(p),
-        sideRect ? mapUV(sideRect, u, v) : [0, 0], flat, FACE_SHADE[sf.fi]);
+        sideRectEff ? mapUV(sideRectEff, u, v) : [0, 0], flat, FACE_SHADE[sf.fi]);
     };
     B.quad(cornerV(uLo, 0), cornerV(uHi, 0), cornerV(uLo, vHi), cornerV(uHi, vHi), F.dir);
 
@@ -413,7 +456,7 @@ function emitCube(ctx, wx, wy, wz, def) {
         ];
         const n = [dx * Math.cos(psi), 0, dz * Math.sin(psi)];
         return mkV(ctx, p, n, aoFor(y > 0.5), toneP(p),
-          sideRect ? mapUV(sideRect, sx ? 0.97 : 0.03, y) : [0, 0], flatSide, 0.82);
+          sideRectEff ? mapUV(sideRectEff, sx ? 0.97 : 0.03, y) : [0, 0], flatSide, 0.82);
       };
       for (let j = 0; j < S; j += 1) {
         const p0 = (j / S) * Math.PI / 2, p1 = ((j + 1) / S) * Math.PI / 2;
@@ -764,9 +807,11 @@ function emitWedge(ctx, wx, wy, wz, def) {
 
 // ---------- 水体 ----------
 
-const WATER_SHALLOW = [0.40, 0.74, 0.72];
-const WATER_DEEP = [0.09, 0.36, 0.49];
-const WATER_FOAM = [0.93, 0.98, 0.96];
+// 20.2B A5：降低乳白感，向自然青绿调整（浅水更青、深水更沉，
+// 深浅梯度保留）。软件渲染口径下调色，未做真机验收。
+const WATER_SHALLOW = [0.33, 0.71, 0.64];
+const WATER_DEEP = [0.05, 0.33, 0.46];
+const WATER_FOAM = [0.88, 0.96, 0.93];
 
 function emitWater(ctx, wx, wy, wz, def) {
   const { world } = ctx;

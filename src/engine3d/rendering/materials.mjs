@@ -16,6 +16,10 @@ import * as THREE from "three";
 
 export const MATERIAL_KEYS = Object.freeze(["voxel-opaque", "voxel-water"]);
 
+/** 法线强度三档（20.2B A4：设置/调试可切换，默认 0.7）。 */
+export const NORMAL_STRENGTH_LEVELS = Object.freeze([0.4, 0.7, 1.0]);
+export const DEFAULT_NORMAL_STRENGTH = 0.7;
+
 /** 运行时图集文件名（与材质包一致；height 图集不运行时加载）。 */
 export const TERRAIN_ATLAS_FILES = Object.freeze({
   albedo: "terrain_albedo.png",
@@ -29,7 +33,9 @@ function makeFlowTexture() {
   const cv = document.createElement("canvas");
   cv.width = S; cv.height = S;
   const g = cv.getContext("2d");
-  g.fillStyle = "#eef4f2";
+  // 20.2B A5：底色由近白 #eef4f2 改为淡青 #dcebe7，降低水面
+  // 乳白感（乘算纹理不再把水色整体抬白）；亮纹 alpha 同步调低。
+  g.fillStyle = "#dcebe7";
   g.fillRect(0, 0, S, S);
   // 确定性伪随机亮纹（固定种子，纹理本身无随机性要求）
   let h = 1234567;
@@ -43,7 +49,7 @@ function makeFlowTexture() {
     const x = rnd() * S;
     const grad = g.createLinearGradient(x, y, x + len, y);
     grad.addColorStop(0, "rgba(255,255,255,0)");
-    grad.addColorStop(0.5, "rgba(255,255,255,0.55)");
+    grad.addColorStop(0.5, "rgba(255,255,255,0.4)");
     grad.addColorStop(1, "rgba(255,255,255,0)");
     g.fillStyle = grad;
     g.fillRect(x, y, len, 1.6 + rnd() * 1.6);
@@ -60,13 +66,14 @@ export class MaterialRegistry {
     this.materials = new Map();
     this.terrainStatus = "pending"; // pending | atlas | fallback-flat
     this.terrainTextures = null;
+    this.normalStrength = DEFAULT_NORMAL_STRENGTH;
     this.flowTexture = makeFlowTexture();
     this.materials.set("voxel-opaque", new THREE.MeshLambertMaterial({
       vertexColors: true
     }));
     this.materials.set("voxel-water", new THREE.MeshPhongMaterial({
-      vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false,
-      shininess: 60, specular: new THREE.Color(0x7fb5ac),
+      vertexColors: true, transparent: true, opacity: 0.82, depthWrite: false,
+      shininess: 60, specular: new THREE.Color(0x6fa8a0),
       map: this.flowTexture
     }));
     // 占位实体材质（角色/道具占位几何用，颜色在几何工厂内指定，
@@ -105,7 +112,7 @@ export class MaterialRegistry {
       this.materials.set("voxel-opaque", new THREE.MeshStandardMaterial({
         map: albedo,
         normalMap: normal,
-        normalScale: new THREE.Vector2(0.7, 0.7),
+        normalScale: new THREE.Vector2(this.normalStrength, this.normalStrength),
         roughnessMap: roughness,
         roughness: 1,
         metalness: 0,
@@ -119,6 +126,19 @@ export class MaterialRegistry {
       console.warn("[orbit3d] 地形图集加载失败，降级为占位色材质（fallback-flat）", err);
     }
     return this.terrainStatus;
+  }
+
+  /**
+   * 设置法线强度（仅接受 NORMAL_STRENGTH_LEVELS 三档）。
+   * 图集材质生效时立即更新 normalScale；flat 降级模式下仅
+   * 记录取值（无 normalMap 可调）。返回当前生效值。
+   */
+  setNormalStrength(value) {
+    if (!NORMAL_STRENGTH_LEVELS.includes(value)) return this.normalStrength;
+    this.normalStrength = value;
+    const mat = this.materials.get("voxel-opaque");
+    if (mat && mat.normalScale) mat.normalScale.set(value, value);
+    return this.normalStrength;
   }
 
   get(key) {
