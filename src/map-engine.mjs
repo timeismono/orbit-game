@@ -231,6 +231,151 @@ export function hitTest(objects, x, y) {
   pool.sort((a, b) => depth(b) - depth(a));
   return pool[0] || null;
 }
+// ---------------------------------------------------------------------------
+// 第 17.2 阶段：2.5D 等距渲染适配（内联自 src/render-iso.mjs，该文件仍是单一事实
+// 来源与测试对象；本文件以 Text 方式下发，浏览器端不能新增模块导入，故内联一份，
+// 修改 render-iso.mjs 时必须同步这里）。世界坐标（格子）不变：寻路、碰撞、双人
+// 同步与存档都只认格子坐标，投影只影响绘制与输入逆变换。
+export const TILE_W = 96;
+export const TILE_H = 48;
+export const LEVEL_H = 24;
+
+const ISO_LAYER_RANK = {
+  terrain: 0, road: 1, water: 2, plant: 3, building: 4, furniture: 5,
+  character: 6, collision: 7, interaction: 8, light: 9, effect: 10
+};
+
+export function project(x, y, z) {
+  const zz = Number(z) || 0;
+  return {
+    sx: (x - y) * (TILE_W / 2),
+    sy: (x + y) * (TILE_H / 2) - zz * LEVEL_H
+  };
+}
+
+export function unproject(sx, sy) {
+  const a = sx / (TILE_W / 2);
+  const b = sy / (TILE_H / 2);
+  return { x: (a + b) / 2, y: (b - a) / 2 };
+}
+
+export function depthKey(object) {
+  const w = Number(object.w) || 0;
+  const h = Number(object.h) || 0;
+  const base = (Number(object.x) || 0) + w / 2 + (Number(object.y) || 0) + h;
+  const zTweak = (Number(object.z) || 0) * 0.001;
+  const rank = ISO_LAYER_RANK[object.layer] != null ? ISO_LAYER_RANK[object.layer] : 0;
+  return base + zTweak + rank * 0.01;
+}
+
+export function anchorFor(object) {
+  const cellsW = Number(object.iw != null ? object.iw : object.w) || 1;
+  const w = cellsW * TILE_W;
+  const aspect = Number(object.aspect) > 0 ? Number(object.aspect) : 1;
+  const h = w * aspect;
+  const ow = Number(object.w) || 1;
+  const oh = Number(object.h) || 1;
+  const z = Number(object.z) || 0;
+  const center = project((Number(object.x) || 0) + ow / 2, (Number(object.y) || 0) + oh / 2, z);
+  const bottom = project((Number(object.x) || 0) + ow, (Number(object.y) || 0) + oh, z);
+  return {
+    dx: center.sx - w / 2,
+    dy: bottom.sy - h,
+    w,
+    h,
+    bottom: { sx: center.sx, sy: bottom.sy }
+  };
+}
+
+export function applyCam(point, cam) {
+  const zoom = Number(cam && cam.zoom) > 0 ? Number(cam.zoom) : 1;
+  return {
+    sx: (point.sx - (Number(cam && cam.x) || 0)) * zoom + (Number(cam && cam.cx) || 0),
+    sy: (point.sy - (Number(cam && cam.y) || 0)) * zoom + (Number(cam && cam.cy) || 0)
+  };
+}
+
+export function screenToWorld(sx, sy, cam) {
+  const zoom = Number(cam && cam.zoom) > 0 ? Number(cam.zoom) : 1;
+  const wx = (sx - (Number(cam && cam.cx) || 0)) / zoom + (Number(cam && cam.x) || 0);
+  const wy = (sy - (Number(cam && cam.cy) || 0)) / zoom + (Number(cam && cam.y) || 0);
+  return unproject(wx, wy);
+}
+
+// 渲染模式解析：URL 参数 view > localStorage > 默认 iso。
+export function resolveViewMode(search, stored) {
+  let fromUrl = "";
+  try { fromUrl = new URLSearchParams(search || "").get("view") || ""; } catch { fromUrl = ""; }
+  if (fromUrl === "iso" || fromUrl === "flat") return fromUrl;
+  if (stored === "iso" || stored === "flat") return stored;
+  return "iso";
+}
+
+export function isoAssetHref(id) {
+  return "/world/assets/" + id + ".webp";
+}
+
+// shape/kind -> 资产映射（与 src/assets/manifest.json 对应）。
+// iwPerCell = 图片宽占格数（按物体占格宽 1 格计），实际 iw = iwPerCell × 物体 w。
+export const ISO_ASSET_MAP = {
+  house: { id: "building_house_starter_01", iwPerCell: 1.15 },
+  workshop: { id: "building_workshop_01", iwPerCell: 1.15 },
+  bench: { id: "prop_bench_01", iwPerCell: 0.95 },
+  mailbox: { id: "prop_mailbox_01", iwPerCell: 0.8 },
+  planter: { id: "plant_flowerbed_01", iwPerCell: 1.6 },
+  flower: { id: "plant_flowerbed_01", iwPerCell: 1.1 },
+  lamp: { id: "prop_lamp_garden_01", iwPerCell: 0.7 },
+  fence: { id: "prop_fence_wood_01", iwPerCell: 1.1 },
+  table: { id: "prop_table_chair_01", iwPerCell: 1.4 },
+  chair: { id: "prop_table_chair_01", iwPerCell: 1.2 },
+  nest: { id: "prop_catbed_01", iwPerCell: 1 },
+  shed: { id: "building_warehouse_01", iwPerCell: 1.15 },
+  bridge: { id: "prop_bridge_wood_01", iwPerCell: 0.9, deckLine: { base: 0.655, dip: 0.14 } }
+};
+
+const ISO_TREES = [
+  { id: "plant_tree_fruit_round_01", iwPerCell: 1.5 },
+  { id: "plant_tree_pine_01", iwPerCell: 1.3 },
+  { id: "plant_tree_willow_01", iwPerCell: 1.7 }
+];
+
+// 物体 -> iso 图片资产（无映射返回 null，调用方回退原 painter，保证未覆盖物体不消失）。
+export function isoAssetFor(object) {
+  if (!object) return null;
+  if (object.id === "pet-bell") {
+    return { id: "char_cat_sit_front", href: isoAssetHref("char_cat_sit_front"), iw: 0.9 };
+  }
+  const art = object.art || {};
+  if (object.layer === "character" && (object.kind === "person" || art.shape === "person")) {
+    // 角色只有正面帧（idle/walk 两帧，按 mover 姿势切换），移动时不翻转。
+    // slot-b 与联机对方用女孩帧，其余用男孩帧。
+    const girl = object.id === "slot-b" || object.id === "remote-partner";
+    const moving = object.pose && (object.pose.state === "walk" || object.pose.state === "run");
+    const id = (girl ? "char_girl_" : "char_boy_") + (moving ? "walk" : "idle") + "_front";
+    return { id, href: isoAssetHref(id), iw: 0.9 };
+  }
+  if (art.source === "image" && art.href) {
+    return { id: "", href: art.href, iw: Number(art.iw) > 0 ? Number(art.iw) : (Number(object.w) || 1) };
+  }
+  const shape = art.shape || "";
+  if (shape === "tree") {
+    const pick = object.id === "vis-tree" ? ISO_TREES[0] : ISO_TREES[hash(String(object.id || "")) % ISO_TREES.length];
+    return { id: pick.id, href: isoAssetHref(pick.id), iw: pick.iwPerCell * (Number(object.w) || 1) };
+  }
+  const entry = ISO_ASSET_MAP[shape] || ISO_ASSET_MAP[object.kind] || null;
+  if (!entry) return null;
+  const out = { id: entry.id, href: isoAssetHref(entry.id), iw: entry.iwPerCell * (Number(object.w) || 1) };
+  if (entry.deckLine) out.deckLine = entry.deckLine;
+  return out;
+}
+
+// 桥面（deck）物体判定：art.deck / shape=bridge / kind=bridge。
+export function isoIsDeck(object) {
+  if (!object) return false;
+  const art = object.art || {};
+  return !!(art.deck || art.shape === "bridge" || object.kind === "bridge");
+}
+
 export function buildGrid(cols, rows, objects) {
   const blocked = Array.from({ length: rows }, () => Array(cols).fill(false));
   for (const object of objects) {
@@ -889,7 +1034,7 @@ registerPainter("person", (ctx, x, y, w, h, art, object) => {
   const frames = art.frames && art.frames[pose.state + "-" + pose.facing];
   if (Array.isArray(frames) && frames.length && typeof Image !== "undefined") {
     const href = frames[Math.floor(pose.frame) % frames.length];
-    if (/^https:\/\//.test(href || "")) {
+    if (/^(?:https:\/\/|\/)/.test(href || "")) {
       let image = images.get(href);
       if (!image) {
         image = new Image();
@@ -1163,7 +1308,7 @@ registerPainter("bell", (ctx, x, y, w, h, art) => {
 const images = new Map();
 function paintObject(ctx, object, x, y, w, h) {
   const art = object.art || {};
-  if (art.source === "image" && /^https:\/\//.test(art.href || "")) {
+  if (art.source === "image" && /^(?:https:\/\/|\/)/.test(art.href || "")) {
     let image = images.get(art.href);
     if (!image && typeof Image !== "undefined") {
       image = new Image();
@@ -1205,6 +1350,12 @@ export function nextServerSeq(previous, incoming) {
 export function createMap(canvas, map, objects, hooks) {
   const ctx = canvas.getContext("2d");
   const tile = map.tile || 48;
+  let viewMode = resolveViewMode(
+    typeof location !== "undefined" ? location.search : "",
+    (() => { try { return typeof localStorage !== "undefined" ? localStorage.getItem("orbit-world-view") : null; } catch { return null; } })()
+  );
+  const isoCam = { x: 0, y: 0, zoom: 1 };
+  const isoGridWanted = (() => { try { return new URLSearchParams(typeof location !== "undefined" ? location.search : "").get("grid") === "1"; } catch { return false; } })();
   const state = {
     camera: { x: 0, y: 0, zoom: 1 },
     objects: objects.filter((item) => !(item.id === "vis-cat" && item.kind === "cat")),
@@ -1429,6 +1580,7 @@ export function createMap(canvas, map, objects, hooks) {
     };
   }
   function fit() {
+    if (viewMode === "iso") { isoFit(); return; }
     const rect = canvas.getBoundingClientRect();
     const zoom = Math.min(rect.width / ((layout.cols + 0.6) * tile), rect.height / ((layout.rows + 0.6) * tile));
     state.camera.zoom = Math.max(0.45, Math.min(zoom || 1, 1.6));
@@ -1437,12 +1589,58 @@ export function createMap(canvas, map, objects, hooks) {
     clamp();
   }
   function clamp() {
+    if (viewMode === "iso") { isoClamp(); return; }
     const rect = canvas.getBoundingClientRect();
     const view = viewOf(state.camera, rect.width, rect.height, tile);
     if (view.w < layout.cols) state.camera.x = Math.min(layout.cols - view.w, Math.max(0, state.camera.x));
     else state.camera.x = 0;
     if (view.h < layout.rows) state.camera.y = Math.min(layout.rows - view.h, Math.max(0, state.camera.y));
     else state.camera.y = 0;
+  }
+  // ---- iso 模式的相机与坐标变换（viewMode === "iso" 时替代平面公式） ----
+  function isoBounds() {
+    const pts = [project(0, 0, 0), project(layout.cols, 0, 0), project(0, layout.rows, 0), project(layout.cols, layout.rows, 0)];
+    return {
+      minX: Math.min(pts[0].sx, pts[1].sx, pts[2].sx, pts[3].sx),
+      maxX: Math.max(pts[0].sx, pts[1].sx, pts[2].sx, pts[3].sx),
+      minY: Math.min(pts[0].sy, pts[1].sy, pts[2].sy, pts[3].sy),
+      maxY: Math.max(pts[0].sy, pts[1].sy, pts[2].sy, pts[3].sy)
+    };
+  }
+  function isoFit() {
+    const rect = canvas.getBoundingClientRect();
+    const b = isoBounds();
+    const bw = b.maxX - b.minX;
+    const bh = b.maxY - b.minY;
+    const head = LEVEL_H * 5;
+    const zoom = Math.min((rect.width || 1) / (bw + 48), (rect.height || 1) / (bh + head + 48));
+    isoCam.zoom = Math.max(0.3, Math.min(2.2, zoom || 1));
+    isoCam.x = (b.minX + b.maxX) / 2;
+    isoCam.y = (b.minY + b.maxY) / 2 - head / 2;
+  }
+  function isoClamp() {
+    const rect = canvas.getBoundingClientRect();
+    const b = isoBounds();
+    const vw = (rect.width || 1) / isoCam.zoom;
+    const vh = (rect.height || 1) / isoCam.zoom;
+    const bw = b.maxX - b.minX;
+    const bh = b.maxY - b.minY;
+    if (bw <= vw) isoCam.x = (b.minX + b.maxX) / 2;
+    else isoCam.x = Math.min(b.maxX - vw / 2 + bw * 0.15, Math.max(b.minX + vw / 2 - bw * 0.15, isoCam.x));
+    if (bh <= vh) isoCam.y = (b.minY + b.maxY) / 2 - LEVEL_H * 2;
+    else isoCam.y = Math.min(b.maxY - vh / 2 + bh * 0.2, Math.max(b.minY + vh / 2 - bh * 0.2, isoCam.y));
+  }
+  function isoScreenPoint(p, rect) {
+    return {
+      sx: (p.sx - isoCam.x) * isoCam.zoom + rect.width / 2,
+      sy: (p.sy - isoCam.y) * isoCam.zoom + rect.height / 2
+    };
+  }
+  function isoWorldAt(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    return screenToWorld(clientX - rect.left, clientY - rect.top, {
+      x: isoCam.x, y: isoCam.y, zoom: isoCam.zoom, cx: rect.width / 2, cy: rect.height / 2
+    });
   }
   function pointAlong(path, t) {
     if (!path || !path.length) return { x: 0, y: 0, facing: "s" };
@@ -1571,6 +1769,7 @@ export function createMap(canvas, map, objects, hooks) {
     applyLook(Date.now());
     placePet();
     const started = performance.now();
+    if (viewMode === "iso") { drawIso(started); return; }
     const rect = canvas.getBoundingClientRect();
     ctx.clearRect(0, 0, rect.width, rect.height);
     paintSky(ctx, rect.width, rect.height);
@@ -1698,6 +1897,326 @@ export function createMap(canvas, map, objects, hooks) {
     state.frameTimes.push(performance.now() - started);
     if (state.frameTimes.length > 60) state.frameTimes.shift();
   }
+  // ---- iso 绘制（第 17.2 阶段）：与平面 draw() 并行，viewMode 切换二选一 ----
+  function loadIsoImage(href) {
+    if (!href || typeof Image === "undefined") return null;
+    let image = images.get(href);
+    if (!image) {
+      image = new Image();
+      image.decoding = "async";
+      image.src = href;
+      images.set(href, image);
+    }
+    return image.complete && image.naturalWidth ? image : null;
+  }
+  function isoDepthOf(object) {
+    if (object.layer === "road") return 10 + depthKey(object);
+    if (object.layer === "water") return 20 + depthKey(object);
+    if (object.layer === "light") return 8000 + (object.z || 0);
+    if (object.layer === "effect") return 9000 + (object.z || 0);
+    return 100 + depthKey(object);
+  }
+  function isoDiamond(toScreen, x, y) {
+    return [project(x, y, 0), project(x + 1, y, 0), project(x + 1, y + 1, 0), project(x, y + 1, 0)].map(toScreen);
+  }
+  function isoTrace(pts) {
+    ctx.beginPath();
+    ctx.moveTo(pts[0].sx, pts[0].sy);
+    for (let i = 1; i < pts.length; i += 1) ctx.lineTo(pts[i].sx, pts[i].sy);
+    ctx.closePath();
+  }
+  function isoFootprintPts(object, toScreen) {
+    return [
+      project(object.x, object.y, 0),
+      project(object.x + object.w, object.y, 0),
+      project(object.x + object.w, object.y + object.h, 0),
+      project(object.x, object.y + object.h, 0)
+    ].map(toScreen);
+  }
+  function isoGroundCell(object, toScreen, showGrid) {
+    const pts = isoDiamond(toScreen, object.x, object.y);
+    isoTrace(pts);
+    if (object.kind === "wood") {
+      ctx.fillStyle = (object.art && object.art.fill) || "#e7d3b8";
+      ctx.fill();
+    } else {
+      const variant = (object.x * 7 + object.y * 13) % 3;
+      ctx.fillStyle = ["#79b657", "#71ad50", "#7dbc60"][variant];
+      ctx.fill();
+      const img = loadIsoImage(isoAssetHref(["terrain_grass_flat_01", "terrain_grass_flower_01", "terrain_grass_plain_01"][variant]));
+      if (img) {
+        const minX = Math.min(pts[0].sx, pts[1].sx, pts[2].sx, pts[3].sx);
+        const maxX = Math.max(pts[0].sx, pts[1].sx, pts[2].sx, pts[3].sx);
+        const minY = Math.min(pts[0].sy, pts[1].sy, pts[2].sy, pts[3].sy);
+        const maxY = Math.max(pts[0].sy, pts[1].sy, pts[2].sy, pts[3].sy);
+        ctx.save();
+        ctx.clip();
+        ctx.globalAlpha = 0.5;
+        ctx.drawImage(img, minX, minY, maxX - minX, maxY - minY);
+        ctx.restore();
+      }
+    }
+    if (showGrid) {
+      isoTrace(pts);
+      ctx.strokeStyle = "rgba(255,255,255,0.35)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  }
+  function isoGroundTexture(object, toScreen) {
+    // 道路（石板）与水面：逐格菱形贴图/填色，不用一张大图拉伸。
+    const isWater = object.layer === "water" || (object.art && object.art.shape === "pond");
+    const stoneImg = isWater ? null : loadIsoImage(isoAssetHref("terrain_path_stone_01"));
+    for (let cy = 0; cy < (object.h || 1); cy += 1) {
+      for (let cx = 0; cx < (object.w || 1); cx += 1) {
+        const gx = object.x + cx;
+        const gy = object.y + cy;
+        const pts = isoDiamond(toScreen, gx, gy);
+        isoTrace(pts);
+        if (isWater) {
+          ctx.fillStyle = (gx + gy) % 2 ? "#63a9cf" : "#5da3c9";
+          ctx.fill();
+          ctx.save();
+          ctx.clip();
+          ctx.fillStyle = "rgba(255,255,255,0.20)";
+          const c = toScreen(project(gx + 0.5, gy + 0.5, 0));
+          ctx.beginPath();
+          ctx.ellipse(c.sx, c.sy, TILE_W * 0.22 * isoCam.zoom, TILE_H * 0.1 * isoCam.zoom, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        } else {
+          ctx.fillStyle = "#cfc4ae";
+          ctx.fill();
+          if (stoneImg) {
+            const minX = Math.min(pts[0].sx, pts[1].sx, pts[2].sx, pts[3].sx);
+            const maxX = Math.max(pts[0].sx, pts[1].sx, pts[2].sx, pts[3].sx);
+            const minY = Math.min(pts[0].sy, pts[1].sy, pts[2].sy, pts[3].sy);
+            const maxY = Math.max(pts[0].sy, pts[1].sy, pts[2].sy, pts[3].sy);
+            ctx.save();
+            ctx.clip();
+            ctx.drawImage(stoneImg, minX, minY - (maxY - minY) * 0.35, maxX - minX, (maxY - minY) * 1.7);
+            ctx.restore();
+          }
+        }
+      }
+    }
+  }
+  const ISO_FILL_SHAPES = { soil: 1, sprout: 1, catyard: 1, rug: 1, wall: 1 };
+  function isoFillFootprint(object, toScreen) {
+    for (let cy = 0; cy < (object.h || 1); cy += 1) {
+      for (let cx = 0; cx < (object.w || 1); cx += 1) {
+        const pts = isoDiamond(toScreen, object.x + cx, object.y + cy);
+        isoTrace(pts);
+        ctx.fillStyle = (object.art && object.art.fill) || "#d7e4c4";
+        ctx.fill();
+      }
+    }
+  }
+  function isoDeckZ(object) {
+    // 角色站在桥面格上时，按桥图片的桥面线反推脚底高度（沿用 standalone 的 deckZAt 思路）。
+    if (object.layer !== "character") return 0;
+    const cx = object.x + (object.w || 1) / 2;
+    const cy = object.y + (object.h || 1) / 2;
+    for (const deck of state.objects) {
+      if (!isoIsDeck(deck)) continue;
+      if (cx < deck.x || cx >= deck.x + deck.w || cy < deck.y || cy >= deck.y + deck.h) continue;
+      const info = isoAssetFor(deck);
+      const img = info && loadIsoImage(info.href);
+      if (!info || !img || !info.deckLine) return 0.35;
+      const a = anchorFor({ x: deck.x, y: deck.y, w: deck.w, h: deck.h, iw: info.iw, z: 0, aspect: img.naturalHeight / img.naturalWidth });
+      const feet = project(cx, cy, 0);
+      const ti = Math.min(1, Math.max(0, (feet.sx - a.dx) / a.w));
+      const f = info.deckLine.base - info.deckLine.dip * Math.sin(Math.PI * ti);
+      return Math.max(0, (feet.sy - (a.dy + f * a.h)) / LEVEL_H);
+    }
+    return 0;
+  }
+  function isoObjectBox(object, toScreen) {
+    const info = isoAssetFor(object);
+    const img = info && loadIsoImage(info.href);
+    if (info && img) {
+      const a = anchorFor({ x: object.x, y: object.y, w: object.w, h: object.h, iw: info.iw, z: isoDeckZ(object), aspect: img.naturalHeight / img.naturalWidth });
+      const tl = toScreen({ sx: a.dx, sy: a.dy });
+      const bt = toScreen(a.bottom);
+      return { x: tl.sx, y: tl.sy, w: a.w * isoCam.zoom, h: a.h * isoCam.zoom, bottom: bt, img, info };
+    }
+    const corners = isoFootprintPts(object, toScreen);
+    const minX = Math.min(corners[0].sx, corners[1].sx, corners[2].sx, corners[3].sx);
+    const maxX = Math.max(corners[0].sx, corners[1].sx, corners[2].sx, corners[3].sx);
+    const minY = Math.min(corners[0].sy, corners[1].sy, corners[2].sy, corners[3].sy);
+    const maxY = Math.max(corners[0].sy, corners[1].sy, corners[2].sy, corners[3].sy);
+    return { x: minX, y: minY, w: maxX - minX, h: maxY - minY, bottom: { sx: (minX + maxX) / 2, sy: maxY }, img: null, info: null };
+  }
+  function drawIsoObject(object, toScreen, glowId, boxes) {
+    const art = object.art || {};
+    const shape = art.shape || "";
+    const bob = object.layer === "effect" && !reduced() ? Math.sin(performance.now() / 500 + hash(object.id)) * 3 : 0;
+    const box = isoObjectBox(object, toScreen);
+    boxes.set(object, box);
+    ctx.save();
+    if (object.id === glowId) {
+      ctx.globalAlpha = 0.55;
+      ctx.fillStyle = "rgba(246, 217, 138, 0.95)";
+      ctx.beginPath();
+      ctx.ellipse(box.bottom.sx, box.bottom.sy, Math.max(12, box.w * 0.3), Math.max(6, box.w * 0.15), 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    if (object.ghost) ctx.globalAlpha = 0.45;
+    if (object.offline) ctx.globalAlpha = 0.5;
+    if (object.layer === "light") {
+      ctx.globalCompositeOperation = "lighter";
+      const c = toScreen(project(object.x + object.w / 2, object.y + object.h / 2, 0));
+      const r = Math.max(object.w, object.h) * TILE_W * isoCam.zoom * 0.45;
+      paintObject(ctx, object, c.sx - r, c.sy - r * 0.6, r * 2, r * 1.2);
+    } else if (shape === "stone" || object.layer === "water" || shape === "pond") {
+      isoGroundTexture(object, toScreen);
+    } else if (box.img) {
+      if (object.layer !== "character") {
+        ctx.fillStyle = "rgba(20,40,16,0.16)";
+        ctx.beginPath();
+        ctx.ellipse(box.bottom.sx, box.bottom.sy, box.w * 0.32, box.w * 0.16, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.drawImage(box.img, box.x, box.y + bob, box.w, box.h);
+    } else if (ISO_FILL_SHAPES[shape]) {
+      isoFillFootprint(object, toScreen);
+      if (shape === "sprout") paintObject(ctx, Object.assign({}, object, { bob }), box.x, box.y, box.w, box.h);
+    } else {
+      paintObject(ctx, Object.assign({}, object, { bob }), box.x, box.y + bob, box.w, box.h);
+    }
+    if (object.invalid) {
+      ctx.globalAlpha = 0.28;
+      ctx.fillStyle = "#9a3b32";
+      isoTrace(isoFootprintPts(object, toScreen));
+      ctx.fill();
+    }
+    if (object.built && Number.isInteger(object.rot)) {
+      ctx.globalAlpha = object.ghost ? 0.8 : 1;
+      ctx.fillStyle = "#5c4636";
+      const mx = object.rot === 90 ? box.x + box.w - 6 : object.rot === 270 ? box.x + 2 : box.x + box.w / 2 - 2;
+      const my = object.rot === 180 ? box.y + box.h - 6 : object.rot === 0 ? box.y + 2 : box.y + box.h / 2 - 2;
+      ctx.fillRect(mx, my, 4, 4);
+    }
+    if (object.id === "remote-partner" && object.offline) {
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = "#5c4636";
+      ctx.font = "12px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("离线", box.x + box.w / 2, box.y - 4);
+    }
+    if (state.selected && state.selected.id === object.id) {
+      ctx.strokeStyle = "#8d6248";
+      ctx.lineWidth = 2;
+      isoTrace(isoFootprintPts(object, toScreen));
+      ctx.stroke();
+    }
+    drawName(ctx, object, box.x, box.y, box.w, box.h);
+    ctx.restore();
+  }
+  function drawIso(started) {
+    const rect = canvas.getBoundingClientRect();
+    ctx.clearRect(0, 0, rect.width, rect.height);
+    paintSky(ctx, rect.width, rect.height);
+    const toScreen = (p) => isoScreenPoint(p, rect);
+    const camSpec = { x: isoCam.x, y: isoCam.y, zoom: isoCam.zoom, cx: rect.width / 2, cy: rect.height / 2 };
+    const wc = [
+      screenToWorld(0, 0, camSpec), screenToWorld(rect.width, 0, camSpec),
+      screenToWorld(0, rect.height, camSpec), screenToWorld(rect.width, rect.height, camSpec)
+    ];
+    const minWX = Math.min(wc[0].x, wc[1].x, wc[2].x, wc[3].x) - 4;
+    const maxWX = Math.max(wc[0].x, wc[1].x, wc[2].x, wc[3].x) + 4;
+    const minWY = Math.min(wc[0].y, wc[1].y, wc[2].y, wc[3].y) - 4;
+    const maxWY = Math.max(wc[0].y, wc[1].y, wc[2].y, wc[3].y) + 4;
+    const visible = cullObjects(state.objects, { x: minWX, y: minWY, w: maxWX - minWX, h: maxWY - minWY });
+    state.culled = state.objects.length - visible.length;
+    const focus = visit.snapshot();
+    const glowId = focus.target && (focus.phase === "approach" || focus.phase === "ready") ? (focus.target.visual || focus.target.id) : "";
+    const showGrid = isoGridWanted || build.mode;
+    let drawn = 0;
+    for (const object of visible) {
+      if (object.layer !== "terrain" || object.hidden) continue;
+      isoGroundCell(object, toScreen, showGrid);
+      drawn += 1;
+    }
+    const ordered = visible
+      .filter((item) => item.layer !== "terrain" && item.layer !== "collision" && item.layer !== "interaction")
+      .sort((a, b) => isoDepthOf(a) - isoDepthOf(b) || String(a.id).localeCompare(String(b.id)));
+    const boxes = new Map();
+    for (const object of ordered) {
+      if (object.hidden) continue;
+      if (object.layer === "light" && object.art && object.art.on === false) continue;
+      drawIsoObject(object, toScreen, glowId, boxes);
+      drawn += 1;
+    }
+    state.drawn = drawn;
+    const link = coop.data && coop.data.session;
+    const partnerSprite = state.objects.find((item) => item.id === "remote-partner" && !item.hidden && item.online);
+    const linked = localActor();
+    if (link && link.actionId === "hold" && link.phase === "active" && !link.stale && partnerSprite && linked) {
+      const a = toScreen(project(linked.x + linked.w / 2, linked.y + linked.h * 0.55, 0));
+      const b = toScreen(project(partnerSprite.x + partnerSprite.w / 2, partnerSprite.y + partnerSprite.h * 0.55, 0));
+      ctx.strokeStyle = "rgba(201,137,122,0.85)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(a.sx, a.sy);
+      ctx.lineTo(b.sx, b.sy);
+      ctx.stroke();
+    }
+    if (mover && mover.motion.goal && mover.motion.state !== "idle") {
+      const p = toScreen(project(mover.motion.goal.x + 0.5, mover.motion.goal.y + 0.5, 0));
+      ctx.strokeStyle = "#c9897a";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(p.sx, p.sy, Math.max(6, TILE_H * isoCam.zoom * 0.36), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    paintNight(ctx, rect.width, rect.height);
+    if (sceneLook.night && !sceneLook.simple) {
+      for (const object of ordered) {
+        const shape = object.art && object.art.shape;
+        if (shape !== "house" && shape !== "lamp") continue;
+        if (object.hidden) continue;
+        const box = boxes.get(object);
+        if (!box) continue;
+        ctx.fillStyle = LOOK.gold;
+        if (shape === "house") {
+          ctx.fillRect(box.x + box.w * 0.22, box.y + box.h * 0.52, box.w * 0.12, box.h * 0.12);
+          ctx.fillRect(box.x + box.w * 0.64, box.y + box.h * 0.52, box.w * 0.12, box.h * 0.12);
+        } else {
+          const bright = object.art.on === true;
+          ctx.globalAlpha = bright ? 1 : 0.8;
+          ctx.beginPath();
+          ctx.arc(box.x + box.w * 0.5, box.y + box.h * 0.28, Math.min(box.w, box.h) * (bright ? 0.22 : 0.16), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+      }
+    }
+    paintAir(ctx, rect.width, rect.height, performance.now());
+    paintGarland(ctx, rect.width);
+    const hint = visit.hint(localActor());
+    if (hint) {
+      const hp = toScreen(project(hint.x, hint.y, 0));
+      const hy = hp.sy - 6;
+      ctx.font = "12px sans-serif";
+      ctx.textAlign = "center";
+      const width = Math.max(44, ctx.measureText(hint.text).width + 16);
+      ctx.fillStyle = "rgba(255,250,243,0.78)";
+      round(ctx, hp.sx - width / 2, hy - 18, width, 22, 11);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,.85)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = "#5c4636";
+      ctx.fillText(hint.text, hp.sx, hy - 2);
+    }
+    if (typeof document !== "undefined" && document.body && document.body.classList.contains("still") !== sceneLook.still) {
+      document.body.classList.toggle("still", sceneLook.still);
+    }
+    state.frameTimes.push(performance.now() - started);
+    if (state.frameTimes.length > 60) state.frameTimes.shift();
+  }
   let lastFrame = performance.now();
   let looping = false;
   function kick() {
@@ -1709,6 +2228,17 @@ export function createMap(canvas, map, objects, hooks) {
   function follow(dt) {
     const actor = localActor();
     if (userHold || !actor || !mover || mover.motion.state === "idle") return;
+    if (viewMode === "iso") {
+      const rect = canvas.getBoundingClientRect();
+      const b = isoBounds();
+      if ((b.maxX - b.minX) * isoCam.zoom <= rect.width && (b.maxY - b.minY) * isoCam.zoom <= rect.height) return;
+      const target = project(actor.x + actor.w / 2, actor.y + actor.h / 2, 0);
+      const blend = reduced() ? 1 : Math.min(1, dt * 3);
+      isoCam.x += (target.sx - isoCam.x) * blend;
+      isoCam.y += (target.sy - isoCam.y) * blend;
+      isoClamp();
+      return;
+    }
     const rect = canvas.getBoundingClientRect();
     const view = viewOf(state.camera, rect.width, rect.height, tile);
     const blend = reduced() ? 1 : Math.min(1, dt * 3);
@@ -1825,6 +2355,7 @@ export function createMap(canvas, map, objects, hooks) {
   function worldPoint(event) {
     const rect = canvas.getBoundingClientRect();
     const point = event.touches ? event.touches[0] : event;
+    if (viewMode === "iso") return isoWorldAt(point.clientX, point.clientY);
     const placed = originOf(rect);
     return {
       x: placed.x + (point.clientX - rect.left) / (tile * state.camera.zoom),
@@ -1842,7 +2373,7 @@ export function createMap(canvas, map, objects, hooks) {
       drag = null;
       return;
     }
-    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, cx: state.camera.x, cy: state.camera.y, moved: false, type: event.pointerType || "mouse", kind: "camera", grabX: 0, grabY: 0 };
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, cx: state.camera.x, cy: state.camera.y, icx: isoCam.x, icy: isoCam.y, moved: false, type: event.pointerType || "mouse", kind: "camera", grabX: 0, grabY: 0 };
     if (build.mode && build.draft) {
       const point = worldPoint(event);
       const ghost = state.objects.find((item) => item.id === "build-draft");
@@ -1879,9 +2410,15 @@ export function createMap(canvas, map, objects, hooks) {
     }
     drag.moved = true;
     userHold = true;
-    state.camera.x = drag.cx - dx / (tile * state.camera.zoom);
-    state.camera.y = drag.cy - dy / (tile * state.camera.zoom);
-    clamp();
+    if (viewMode === "iso") {
+      isoCam.x = drag.icx - dx / isoCam.zoom;
+      isoCam.y = drag.icy - dy / isoCam.zoom;
+      isoClamp();
+    } else {
+      state.camera.x = drag.cx - dx / (tile * state.camera.zoom);
+      state.camera.y = drag.cy - dy / (tile * state.camera.zoom);
+      clamp();
+    }
     draw();
   });
   canvas.addEventListener("pointerup", (event) => {
@@ -1966,6 +2503,16 @@ export function createMap(canvas, map, objects, hooks) {
   });
   function zoomAt(clientX, clientY, factor) {
     const rect = canvas.getBoundingClientRect();
+    if (viewMode === "iso") {
+      const before = isoWorldAt(clientX, clientY);
+      const anchorPoint = project(before.x, before.y, 0);
+      isoCam.zoom = Math.min(2.6, Math.max(0.3, isoCam.zoom * factor));
+      isoCam.x = anchorPoint.sx - (clientX - rect.left - rect.width / 2) / isoCam.zoom;
+      isoCam.y = anchorPoint.sy - (clientY - rect.top - rect.height / 2) / isoCam.zoom;
+      isoClamp();
+      draw();
+      return;
+    }
     const before = worldPoint({ clientX, clientY });
     state.camera.zoom = Math.min(2.2, Math.max(0.45, state.camera.zoom * factor));
     const after = {
@@ -1979,6 +2526,17 @@ export function createMap(canvas, map, objects, hooks) {
   }
   function focus(object) {
     if (!object) return;
+    if (viewMode === "iso") {
+      const center = project(object.x + object.w / 2, object.y + object.h / 2, 0);
+      isoCam.x = center.sx;
+      isoCam.y = center.sy;
+      state.selected = object;
+      userHold = true;
+      isoClamp();
+      draw();
+      if (hooks && hooks.onSelect) hooks.onSelect(object);
+      return;
+    }
     const rect = canvas.getBoundingClientRect();
     const view = viewOf(state.camera, rect.width, rect.height, tile);
     state.camera.x = object.x + object.w / 2 - view.w / 2;
@@ -2178,6 +2736,16 @@ export function createMap(canvas, map, objects, hooks) {
     focus,
     zoomBy(factor) { zoomAt(canvas.getBoundingClientRect().left + canvas.clientWidth / 2, canvas.getBoundingClientRect().top + canvas.clientHeight / 2, factor); },
     reset() { fit(); draw(); },
+    viewMode() { return viewMode; },
+    setViewMode(next) {
+      if (next !== "iso" && next !== "flat") return viewMode;
+      viewMode = next;
+      try { localStorage.setItem("orbit-world-view", next); } catch { /* 隐私模式下不保存选择 */ }
+      fit();
+      draw();
+      kick();
+      return viewMode;
+    },
     setActors(actors) {
       for (const item of state.objects) {
         const extra = actors && actors[item.id];
@@ -3381,6 +3949,15 @@ async function boot() {
     const next = look.motion === "auto" ? "reduce" : look.motion === "reduce" ? "full" : "auto";
     view.setLook({ motion: next });
     paintLook();
+  });
+  const viewToggle = document.getElementById("viewToggle");
+  function paintViewToggle() {
+    if (viewToggle) viewToggle.textContent = view.viewMode() === "iso" ? "2.5D 视图" : "平面视图";
+  }
+  paintViewToggle();
+  viewToggle?.addEventListener("click", () => {
+    view.setViewMode(view.viewMode() === "iso" ? "flat" : "iso");
+    paintViewToggle();
   });
   document.getElementById("petToggle")?.addEventListener("click", () => {
     if (petOpen) {
