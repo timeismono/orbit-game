@@ -1,0 +1,445 @@
+{
+  "version": "2.0",
+  "note": "V2 soft-clay textures; first 12 IDs and UV placement remain compatible with V1. Block mapping is proposal; review against actual registry.",
+  "tileSize": 256,
+  "atlas": {
+    "size": 1024,
+    "slotSize": 256,
+    "contentSize": 240,
+    "gutter": 8,
+    "maps": {
+      "albedo": "atlas/terrain_albedo.png",
+      "normal": "atlas/terrain_normal.png",
+      "roughness": "atlas/terrain_roughness.png",
+      "height": "atlas/terrain_height.png"
+    },
+    "uvConvention": "[uMin,vMin,uMax,vMax] bottom-left origin; when PNG TextureLoader flipY=true.",
+    "colorSpace": {
+      "albedo": "sRGB",
+      "normal": "NoColorSpace",
+      "roughness": "NoColorSpace",
+      "height": "NoColorSpace"
+    },
+    "normalConvention": "OpenGL +Y"
+  },
+  "tiles": {
+    "grass_top": {
+      "label": "奶油草地",
+      "repeatX": true,
+      "repeatY": true,
+      "source": {
+        "albedo": "tiles/grass_top_albedo.png",
+        "normal": "tiles/grass_top_normal.png",
+        "roughness": "tiles/grass_top_roughness.png",
+        "height": "tiles/grass_top_height.png"
+      },
+      "rectPxTopLeft": [
+        8,
+        8,
+        240,
+        240
+      ],
+      "uvBottomLeft": [
+        0.0078125,
+        0.7578125,
+        0.2421875,
+        0.9921875
+      ]
+    },
+    "grass_side": {
+      "label": "圆润草皮侧面",
+      "repeatX": true,
+      "repeatY": false,
+      "source": {
+        "albedo": "tiles/grass_side_albedo.png",
+        "normal": "tiles/grass_side_normal.png",
+        "roughness": "tiles/grass_side_roughness.png",
+        "height": "tiles/grass_side_height.png"
+      },
+      "rectPxTopLeft": [
+        264,
+        8,
+        240,
+        240
+      ],
+      "uvBottomLeft": [
+        0.2578125,
+        0.7578125,
+        0.4921875,
+        0.9921875
+      ]
+    },
+    "dirt": {
+      "label": "柔和暖棕泥土",
+      "repeatX": true,
+      "repeatY": true,
+      "source": {
+        "albedo": "tiles/dirt_albedo.png",
+        "normal": "tiles/dirt_normal.png",
+        "roughness": "tiles/dirt_roughness.png",
+        "height": "tiles/dirt_height.png"
+      },
+      "rectPxTopLeft": [
+        520,
+        8,
+        240,
+        240
+      ],
+      "uvBottomLeft": [
+        0.5078125,
+        0.7578125,
+        0.7421875,
+        0.9921875
+      ]
+    },
+    "rock": {
+      "label": "软陶岩石",
+      "repeatX": true,
+      "repeatY": true,
+      "source": {
+        "albedo": "tiles/rock_albedo.png",
+        "normal": "tiles/rock_normal.png",
+        "roughness": "tiles/rock_roughness.png",
+        "height": "tiles/rock_height.png"
+      },
+      "rectPxTopLeft": [
+        776,
+        8,
+        240,
+        240
+      ],
+      "uvBottomLeft": [
+        0.7578125,
+        0.7578125,
+        0.9921875,
+        0.9921875
+      ]
+    },
+    "sand": {
+      "label": "奶油细沙",
+      "repeatX": true,
+      "repeatY": true,
+      "source": {
+        "albedo": "tiles/sand_albedo.png",
+        "normal": "tiles/sand_normal.png",
+        "roughness": "tiles/sand_roughness.png",
+        "height": "tiles/sand_height.png"
+      },
+      "rectPxTopLeft": [
+        8,
+        264,
+        240,
+        240
+      ],
+      "uvBottomLeft": [
+        0.0078125,
+        0.5078125,
+        0.2421875,
+        0.7421875
+      ]
+    },
+    "snow_top": {
+      "label": "奶油积雪",
+      "repeatX": true,
+      "repeatY": true,
+      "source": {
+        "albedo": "tiles/snow_top_albedo.png",
+        "normal": "tiles/snow_top_normal.png",
+        "roughness": "tiles/snow_top_roughness.png",
+        "height": "tiles/snow_top_height.png"
+      },
+      "rectPxTopLeft": [
+        264,
+        264,
+        240,
+        240
+      ],
+      "uvBottomLeft": [
+        0.2578125,
+        0.5078125,
+        0.4921875,
+        0.7421875
+      ]
+    },
+    "snow_side": {
+      "label": "圆润积雪侧面",
+      "repeatX": true,
+      "repeatY": false,
+      "source": {
+        "albedo": "tiles/snow_side_albedo.png",
+        "normal": "tiles/snow_side_normal.png",
+        "roughness": "tiles/snow_side_roughness.png",
+        "height": "tiles/snow_side_height.png"
+      },
+      "rectPxTopLeft": [
+        520,
+        264,
+        240,
+        240
+      ],
+      "uvBottomLeft": [
+        0.5078125,
+        0.5078125,
+        0.7421875,
+        0.7421875
+      ]
+    },
+    "farmland_dry": {
+      "label": "干燥圆垄耕地",
+      "repeatX": true,
+      "repeatY": true,
+      "source": {
+        "albedo": "tiles/farmland_dry_albedo.png",
+        "normal": "tiles/farmland_dry_normal.png",
+        "roughness": "tiles/farmland_dry_roughness.png",
+        "height": "tiles/farmland_dry_height.png"
+      },
+      "rectPxTopLeft": [
+        776,
+        264,
+        240,
+        240
+      ],
+      "uvBottomLeft": [
+        0.7578125,
+        0.5078125,
+        0.9921875,
+        0.7421875
+      ]
+    },
+    "farmland_wet": {
+      "label": "湿润圆垄耕地",
+      "repeatX": true,
+      "repeatY": true,
+      "source": {
+        "albedo": "tiles/farmland_wet_albedo.png",
+        "normal": "tiles/farmland_wet_normal.png",
+        "roughness": "tiles/farmland_wet_roughness.png",
+        "height": "tiles/farmland_wet_height.png"
+      },
+      "rectPxTopLeft": [
+        8,
+        520,
+        240,
+        240
+      ],
+      "uvBottomLeft": [
+        0.0078125,
+        0.2578125,
+        0.2421875,
+        0.4921875
+      ]
+    },
+    "stone_path": {
+      "label": "圆石板路",
+      "repeatX": true,
+      "repeatY": true,
+      "source": {
+        "albedo": "tiles/stone_path_albedo.png",
+        "normal": "tiles/stone_path_normal.png",
+        "roughness": "tiles/stone_path_roughness.png",
+        "height": "tiles/stone_path_height.png"
+      },
+      "rectPxTopLeft": [
+        264,
+        520,
+        240,
+        240
+      ],
+      "uvBottomLeft": [
+        0.2578125,
+        0.2578125,
+        0.4921875,
+        0.4921875
+      ]
+    },
+    "wood_planks": {
+      "label": "蜂蜜原木板",
+      "repeatX": true,
+      "repeatY": true,
+      "source": {
+        "albedo": "tiles/wood_planks_albedo.png",
+        "normal": "tiles/wood_planks_normal.png",
+        "roughness": "tiles/wood_planks_roughness.png",
+        "height": "tiles/wood_planks_height.png"
+      },
+      "rectPxTopLeft": [
+        520,
+        520,
+        240,
+        240
+      ],
+      "uvBottomLeft": [
+        0.5078125,
+        0.2578125,
+        0.7421875,
+        0.4921875
+      ]
+    },
+    "stone_brick": {
+      "label": "圆角石砖",
+      "repeatX": true,
+      "repeatY": true,
+      "source": {
+        "albedo": "tiles/stone_brick_albedo.png",
+        "normal": "tiles/stone_brick_normal.png",
+        "roughness": "tiles/stone_brick_roughness.png",
+        "height": "tiles/stone_brick_height.png"
+      },
+      "rectPxTopLeft": [
+        776,
+        520,
+        240,
+        240
+      ],
+      "uvBottomLeft": [
+        0.7578125,
+        0.2578125,
+        0.9921875,
+        0.4921875
+      ]
+    },
+    "dirt_layers": {
+      "label": "分层暖棕泥土",
+      "repeatX": true,
+      "repeatY": true,
+      "source": {
+        "albedo": "tiles/dirt_layers_albedo.png",
+        "normal": "tiles/dirt_layers_normal.png",
+        "roughness": "tiles/dirt_layers_roughness.png",
+        "height": "tiles/dirt_layers_height.png"
+      },
+      "rectPxTopLeft": [
+        8,
+        776,
+        240,
+        240
+      ],
+      "uvBottomLeft": [
+        0.0078125,
+        0.0078125,
+        0.2421875,
+        0.2421875
+      ]
+    },
+    "sand_layers": {
+      "label": "分层奶油细沙",
+      "repeatX": true,
+      "repeatY": true,
+      "source": {
+        "albedo": "tiles/sand_layers_albedo.png",
+        "normal": "tiles/sand_layers_normal.png",
+        "roughness": "tiles/sand_layers_roughness.png",
+        "height": "tiles/sand_layers_height.png"
+      },
+      "rectPxTopLeft": [
+        264,
+        776,
+        240,
+        240
+      ],
+      "uvBottomLeft": [
+        0.2578125,
+        0.0078125,
+        0.4921875,
+        0.2421875
+      ]
+    },
+    "moss_rock": {
+      "label": "苔藓岩石侧面",
+      "repeatX": true,
+      "repeatY": true,
+      "source": {
+        "albedo": "tiles/moss_rock_albedo.png",
+        "normal": "tiles/moss_rock_normal.png",
+        "roughness": "tiles/moss_rock_roughness.png",
+        "height": "tiles/moss_rock_height.png"
+      },
+      "rectPxTopLeft": [
+        520,
+        776,
+        240,
+        240
+      ],
+      "uvBottomLeft": [
+        0.5078125,
+        0.0078125,
+        0.7421875,
+        0.2421875
+      ]
+    },
+    "moss_rock_top": {
+      "label": "苔藓岩石顶部",
+      "repeatX": true,
+      "repeatY": true,
+      "source": {
+        "albedo": "tiles/moss_rock_top_albedo.png",
+        "normal": "tiles/moss_rock_top_normal.png",
+        "roughness": "tiles/moss_rock_top_roughness.png",
+        "height": "tiles/moss_rock_top_height.png"
+      },
+      "rectPxTopLeft": [
+        776,
+        776,
+        240,
+        240
+      ],
+      "uvBottomLeft": [
+        0.7578125,
+        0.0078125,
+        0.9921875,
+        0.2421875
+      ]
+    }
+  },
+  "blocks": {
+    "grass": {
+      "top": "grass_top",
+      "side": "grass_side",
+      "bottom": "dirt"
+    },
+    "dirt": {
+      "top": "dirt",
+      "side": "dirt_layers",
+      "bottom": "dirt"
+    },
+    "rock": {
+      "all": "rock"
+    },
+    "sand": {
+      "top": "sand",
+      "side": "sand_layers",
+      "bottom": "sand"
+    },
+    "snow": {
+      "top": "snow_top",
+      "side": "snow_side",
+      "bottom": "dirt"
+    },
+    "farmland_dry": {
+      "top": "farmland_dry",
+      "side": "dirt",
+      "bottom": "dirt"
+    },
+    "farmland_wet": {
+      "top": "farmland_wet",
+      "side": "dirt",
+      "bottom": "dirt"
+    },
+    "stone_path": {
+      "all": "stone_path",
+      "shape": "slab"
+    },
+    "wood_planks": {
+      "all": "wood_planks"
+    },
+    "stone_brick": {
+      "all": "stone_brick"
+    },
+    "moss_rock": {
+      "top": "moss_rock_top",
+      "side": "moss_rock",
+      "bottom": "rock"
+    }
+  }
+}
