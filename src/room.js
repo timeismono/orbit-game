@@ -2,7 +2,7 @@ import { cleanText, currentAuth, fail } from "./session.js";
 
 const MAPS = { "yard-1": { cols: 16, rows: 10 }, "house-1": { cols: 8, rows: 6 }, "yard-2": { cols: 24, rows: 16 } };
 // 第 18.1 阶段：各模板的默认出生点（与模板 slot-a 一致）。
-const SPAWNS = { "yard-1": { x: 3, y: 5 }, "house-1": { x: 3, y: 4 }, "yard-2": { x: 3, y: 9 } };
+const SPAWNS = { "yard-1": { x: 3, y: 5 }, "house-1": { x: 3, y: 4 }, "yard-2": { x: 2, y: 9 } };
 async function homeMapOf(env, coupleId) {
   try {
     const row = await env.DB.prepare("SELECT home_map FROM couple_spaces WHERE id = ?1").bind(coupleId).first();

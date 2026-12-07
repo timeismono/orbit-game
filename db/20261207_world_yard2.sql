@@ -61,9 +61,9 @@ INSERT OR IGNORE INTO world_maps (id, name, revision, cols, rows, tile, cells, p
 -- test/yard2-template.mjs 以服务端同源规则自检。
 INSERT OR IGNORE INTO world_map_objects (id, map_id, layer, kind, name, x, y, w, h, z, blocks, interact_json, art_json) VALUES
   -- 双人住宅区
-  ('y2-vis-house', 'yard-2', 'building', 'house', '共同住宅', 1, 6, 4, 3, 4, 0, '', '{"source":"placeholder","label":"临时","shape":"house","fill":"#f4e3d0","ink":"#7d5b45","roof":"#c9897a"}'),
-  ('y2-col-house', 'yard-2', 'collision', 'block', '共同住宅', 1, 6, 4, 3, 0, 1, '', '{}'),
-  ('y2-int-house', 'yard-2', 'interaction', 'place', '共同住宅', 1, 6, 4, 3, 0, 0, '{"type":"house","distance":0.8,"hint":1.8,"spot":{"x":2,"y":9},"facing":"n","actions":["enter"],"permission":"any","visual":"y2-vis-house","state":{"scene":"house-1","spawn":{"x":3,"y":4}}}', '{}'),
+  ('y2-vis-house', 'yard-2', 'building', 'house', '共同住宅', 0, 6, 4, 3, 4, 0, '', '{"source":"placeholder","label":"临时","shape":"house","fill":"#f4e3d0","ink":"#7d5b45","roof":"#c9897a"}'),
+  ('y2-col-house', 'yard-2', 'collision', 'block', '共同住宅', 0, 6, 4, 3, 0, 1, '', '{}'),
+  ('y2-int-house', 'yard-2', 'interaction', 'place', '共同住宅', 0, 6, 4, 3, 0, 0, '{"type":"house","distance":0.8,"hint":1.8,"spot":{"x":1,"y":9},"facing":"n","actions":["enter"],"permission":"any","visual":"y2-vis-house","state":{"scene":"house-1","spawn":{"x":3,"y":4}}}', '{}'),
   ('y2-light-house', 'yard-2', 'light', 'glow', '窗光', 2, 7, 2, 1, 1, 0, '', '{"source":"placeholder","label":"临时","shape":"glow","fill":"rgba(255,214,150,0.45)"}'),
   ('y2-vis-mail', 'yard-2', 'furniture', 'mailbox', '邮箱', 5, 8, 1, 1, 5, 0, '', '{"source":"placeholder","label":"临时","shape":"mailbox","fill":"#d98b8b","ink":"#6d5a49"}'),
   ('y2-int-mail', 'yard-2', 'interaction', 'mailbox', '邮箱', 5, 8, 1, 1, 0, 0, '{"type":"mailbox","distance":0.8,"hint":1.6,"spot":{"x":5,"y":9},"facing":"n","actions":["receive","send"],"permission":"any","visual":"y2-vis-mail","state":{}}', '{}'),
@@ -110,8 +110,8 @@ INSERT OR IGNORE INTO world_map_objects (id, map_id, layer, kind, name, x, y, w,
   ('y2-vis-tree-mem', 'yard-2', 'plant', 'tree', '记忆树', 17, 1, 1, 2, 6, 0, '', '{"source":"placeholder","label":"临时","shape":"tree","fill":"#7f9a68","ink":"#5d734c"}'),
   ('y2-col-tree-mem', 'yard-2', 'collision', 'block', '记忆树', 17, 2, 1, 1, 0, 1, '', '{}'),
   -- 出生位（门前主街）
-  ('y2-slot-a', 'yard-2', 'character', 'person', '空位', 3, 9, 1, 1, 8, 0, '', '{"source":"placeholder","label":"临时","shape":"person","fill":"#f4e3d0","ink":"#7d5b45"}'),
-  ('y2-slot-b', 'yard-2', 'character', 'person', '空位', 4, 9, 1, 1, 8, 0, '', '{"source":"placeholder","label":"临时","shape":"person","fill":"#d7e4f2","ink":"#7d5b45"}'),
+  ('y2-slot-a', 'yard-2', 'character', 'person', '空位', 2, 9, 1, 1, 8, 0, '', '{"source":"placeholder","label":"临时","shape":"person","fill":"#f4e3d0","ink":"#7d5b45"}'),
+  ('y2-slot-b', 'yard-2', 'character', 'person', '空位', 3, 9, 1, 1, 8, 0, '', '{"source":"placeholder","label":"临时","shape":"person","fill":"#d7e4f2","ink":"#7d5b45"}'),
   -- 边缘景观：成排树木与岩石围合（树干格带碰撞，地图边缘不可通行）
   ('y2-tree-n1', 'yard-2', 'plant', 'tree', '界树', 13, 0, 1, 2, 6, 0, '', '{"source":"placeholder","label":"临时","shape":"tree","fill":"#7f9a68","ink":"#5d734c"}'),
   ('y2-col-n1', 'yard-2', 'collision', 'block', '界树', 13, 1, 1, 1, 0, 1, '', '{}'),
@@ -122,7 +122,6 @@ INSERT OR IGNORE INTO world_map_objects (id, map_id, layer, kind, name, x, y, w,
   ('y2-tree-n4', 'yard-2', 'plant', 'tree', '界树', 23, 0, 1, 2, 6, 0, '', '{"source":"placeholder","label":"临时","shape":"tree","fill":"#7f9a68","ink":"#5d734c"}'),
   ('y2-col-n4', 'yard-2', 'collision', 'block', '界树', 23, 1, 1, 1, 0, 1, '', '{}'),
   ('y2-tree-w1', 'yard-2', 'plant', 'tree', '界树', 0, 5, 1, 2, 6, 0, '', '{"source":"placeholder","label":"临时","shape":"tree","fill":"#7f9a68","ink":"#5d734c"}'),
-  ('y2-col-w1', 'yard-2', 'collision', 'block', '界树', 0, 6, 1, 1, 0, 1, '', '{}'),
   ('y2-tree-w2', 'yard-2', 'plant', 'tree', '界树', 0, 10, 1, 2, 6, 0, '', '{"source":"placeholder","label":"临时","shape":"tree","fill":"#7f9a68","ink":"#5d734c"}'),
   ('y2-col-w2', 'yard-2', 'collision', 'block', '界树', 0, 11, 1, 1, 0, 1, '', '{}'),
   ('y2-tree-w3', 'yard-2', 'plant', 'tree', '界树', 0, 14, 1, 2, 6, 0, '', '{"source":"placeholder","label":"临时","shape":"tree","fill":"#7f9a68","ink":"#5d734c"}'),
@@ -166,3 +165,18 @@ INSERT OR IGNORE INTO world_pet_routes (id, x0, y0, x1, y1, facing, sort_order, 
 UPDATE world_build_items
 SET map_ids = map_ids || ',yard-2'
 WHERE map_ids LIKE '%yard-1%' AND map_ids NOT LIKE '%yard-2%';
+
+-- 双人活动点位（yard-2 变体）：基础行绑 yard-1 坐标，yard-2 情侣由
+-- coop.js 的 resolveActions 按 home_map 选用 "<id>@yard-2" 变体行，
+-- 对外仍以基础 id 呈现。点位取 yard-2 等价地点：长椅=情侣广场长椅、
+-- 日落=高地花园西侧、野餐=广场空地、种树=纪念树两侧、钓鱼=钓鱼平台
+-- 两岸（玩法仍为未开放的 later，如实保留）、烹饪=工坊门前。
+INSERT OR IGNORE INTO world_coop_actions
+  (id, name, kind, pose, needs_confirm, duration_ms, invite_ms, map_id, x0, y0, x1, y1, face0, face1, memory_text, summary, sort_order)
+VALUES
+  ('sit@yard-2', '共同坐下', 'pair', 'sit', 1, 0, 45000, 'yard-2', 6, 10, 7, 10, 's', 's', '一起在长椅上坐下', '两人分坐长椅的两格。', 50),
+  ('sunset@yard-2', '共同看日落', 'pair', 'idle', 1, 12000, 45000, 'yard-2', 1, 2, 2, 2, 'w', 'w', '一起看了一会儿西边的天', '走到高地花园西边，朝同一边站着。', 80),
+  ('picnic@yard-2', '双人野餐', 'pair', 'sit', 1, 12000, 45000, 'yard-2', 5, 11, 6, 11, 's', 's', '在院子里坐下来野餐', '在广场上相邻坐下。', 90),
+  ('tree@yard-2', '共同种树', 'pair', 'use', 1, 12000, 45000, 'yard-2', 6, 2, 8, 2, 'e', 'w', '一起在树下站了一会儿', '两人分站纪念树两侧。确认并结束后，写入同一本回忆。', 100),
+  ('fish@yard-2', '共同钓鱼', 'later', 'idle', 1, 0, 45000, 'yard-2', 10, 14, 13, 14, 'e', 'e', '', '接口已经留好。完整过程还没有开放，邀请不会被记成已经完成。', 110),
+  ('cook@yard-2', '共同烹饪', 'later', 'use', 1, 0, 45000, 'yard-2', 8, 7, 9, 7, 'n', 'n', '', '接口已经留好。完整过程还没有开放，邀请不会被记成已经完成。', 120);

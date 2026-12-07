@@ -41,11 +41,11 @@ export const YARD2_TERRAIN = {
 
 // 关键点：住宅入口（door）、出生位、全部互动 spot、农田格、桥面、猫窝点。
 export const YARD2_POINTS = {
-  door: { x: 2, y: 9 },
+  door: { x: 1, y: 9 },
   points: [
     { x: 2, y: 9 },   // 住宅入口
-    { x: 3, y: 9 },   // 出生 slot-a
-    { x: 4, y: 9 },   // 出生 slot-b
+    { x: 2, y: 9 },   // 出生 slot-a
+    { x: 3, y: 9 },   // 出生 slot-b
     { x: 8, y: 7 },   // 工坊（工具棚）
     { x: 5, y: 9 },   // 邮箱
     { x: 7, y: 9 },   // 路灯

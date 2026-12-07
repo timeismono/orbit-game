@@ -182,7 +182,7 @@ async function mapResponse(env, request) {
       if (homeMapOf(member) === "yard-2") {
         const door = objects.find((item) => item.id === "int-door");
         if (door && door.interact && door.interact.state) {
-          door.interact.state = Object.assign({}, door.interact.state, { scene: "yard-2", spawn: { x: 2, y: 9 } });
+          door.interact.state = Object.assign({}, door.interact.state, { scene: "yard-2", spawn: { x: 1, y: 9 } });
         }
       }
     } catch { /* 改写失败时保持模板原样（回 yard-1）。 */ }
