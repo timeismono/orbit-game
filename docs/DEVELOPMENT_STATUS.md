@@ -488,3 +488,54 @@ Edge 无头浏览器，390×844，两个真实登录：ALL LIFE UI PASSED。底�
 - 提交：29cb9a8 引擎（比例/色板/分层/石砌/河岸）、aaeb27a HUD token、e5ba15f 新素材 + manifest + ART_SPEC，及本轮文档/测试/证据提交。
 - 未实现/遗留（如实）：可玩钓鱼/烹饪仍邀请制；高差/路径件图变体未达 3–5（程序化补足）；真机帧时待用户验收；生产未部署本轮任何内容（仍 04542fb0），部署需用户明确授权。
 - 交接包 v2 敏感扫描明细（补记）：`handoff/ORBIT-handoff-20261207-v2.zip`，299 文件 / 30,245,059 B（构成同 17.7：根文件 + src/stage17/test/db/docs，另加 stage18 的脚本与日志、截图 PNG 不入包留在仓库）。文件名扫描无 secret/credential/pem/key/cookie/.env（.sql 仅 db/ 结构迁移，与 v1 同）；内容扫描无真实邮箱（qq/gmail/学校域）、无 Cookie/令牌/生产备份内容，docs 中仅提及生产版本号 04542fb0（与 v1 记录口径同）。唯一密码字面量为本地测试夹具 `Orbit-s182-Key9`（orbit-*@example.com 本地 D1 专用测试账号，v1 包内 stage17/stage182-shots.mjs 已含同一字面量），无任何真实账号凭证。
+
+## 第 20.0 阶段：ORBIT 3.0 旧架构清理与项目重置（本地完成，未部署）
+
+记录时间：2026-12-07。用户正式废弃第 17–18 阶段 Canvas 2.5D 等距世界方案，
+新方向为原创实时 3D 体素沙盒建造与情侣生活模拟。本阶段只做清理与骨架，
+不开发 3D 功能；生产环境零触碰（仍 04542fb0），未连接生产数据库。
+
+- 归档与分支：工作区 24 张未提交的第二轮验收截图按用户决策丢弃
+  （`git checkout -- stage17 stage18`）；在 fc91a26 打附注标签
+  `orbit-2.5d-final`；交接包 v2（299 文件，unzip -t 全 OK）保持未跟踪的
+  磁盘归档；新分支 `orbit-3.0` 自标签点建立，后续提交全在此分支。
+- 依赖分析先行：docs/CLEANUP-200-ANALYSIS.md 以 index.js import 图逐文件
+  分 A/B/C/D 类，删除逐项回指。两处关键拆分：
+  (1) terrain-rules.mjs 被服务端建造校验共用，实为领域规则——仅摘除其
+  末尾的屏幕命中测试（screenToWorldH/pointInDiamond）与 render-iso import，
+  其余格坐标领域逻辑逐字保留并重新定位为旧存档只读校验层；
+  (2) world.js 按接口拆分：GET /api/world 是首页在消费的情侣概要（保留），
+  POST /api/world/upgrade 是两个已废弃模板间的一次性存档迁移写路径——
+  写实现整段删除，POST 返回 410 WORLD_FROZEN，预览与 migrateWorldDoc
+  裁决函数保留作归档核查。
+- 删除（296 文件，-16,714 行）：map-engine.mjs（7,209 行）、render-iso.mjs、
+  world.html、src/assets 整目录（143 文件：140 webp 共 6,782,526 B +
+  manifest.json 等）、stage17/ 与 stage18/ 证据工具目录（约 92.6MB，含
+  iso 预览 HTML 与各轮截图；经标签与交接包可恢复——本阶段最大体积清理，
+  属判断性处置）、误入仓的 `C:\Temp\orbit-probe\farm-ripe.sql`、19 个仅测
+  旧渲染的测试。删后全仓 grep 证明运行代码中旧引擎符号零残留（仅文档
+  历史记述与一句已修正的过期注释除外）。
+- 明确保留：pet-atlas.png（1,599,050 B）与其路由——宠物领域猫咪图集，
+  被保留模块 pet.js 的 API 引用，不属于世界渲染素材。仓库外
+  ~/workspace/orbit-assets 原创美术包与吉祥物 GLB 未动。
+- 保留业务零改动：账号/鉴权、邀请码绑定、资料、管理后台、生活记录
+  （相册/日记/情书/纪念日/愿望）与建造/农场/宠物/协作四个领域系统的
+  服务端实现逐字未改（仅 build-rules.mjs 一处过期注释修正）。
+- 新骨架：src/engine3d/ 16 模块（engine/rendering/voxel/terrain/physics/
+  navigation/camera/character/building/interaction/inventory/multiplayer/
+  persistence/simulation/assets/ui），只有接口签名、职责与单向依赖声明，
+  调用即抛 NOT_IMPLEMENTED；零新外部依赖（渲染后端选型列为待决策项）。
+  唯一真实实现是 ui 的 /world 占位页（标注开发中、无假按钮）。index.js
+  摘除引擎与素材装配（32,850 → 13,708 B）后接入该占位页；wrangler.toml
+  仅摘除失效的资源规则两项，路由/绑定/DO 迁移未动；干跑构建通过
+  （产物 2.6MB，原 8.9MB）。
+- 数据库：docs/DB-PLAN-3.0.md 完成 38 表逐表分类（含 couple_builds
+  「存档+钱包」双重角色说明）与 orbit3_ 前缀新结构设计（仅设计未建表）；
+  兼容方案见 docs/COMPAT-3.0.md。本阶段未执行任何 DDL/DML。
+- 回归（同口径清理前基线 vs 清理后）：保留的 7 套纯规则测试 + 7 套 API
+  流程测试 + engine3d 冒烟测试，清理前后均全过（详见本阶段交付报告）。
+  两处测试适配已逐条报备：test/build-rules.mjs 摘除 2 条对已删客户端
+  镜像的一致性断言；test/terrain-rules.mjs 摘除第 7 节高度感知命中
+  断言组（3 条）。保留测试的其余断言逐字未动。
+- 提交（orbit-3.0）：07c7d87 分析 → 861179f 拆分与冻结 → d3e208e 骨架 →
+  c0b407a 删除与接线 → 本节文档提交。下一步等第 20.1 阶段任务。

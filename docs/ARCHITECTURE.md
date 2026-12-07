@@ -2,6 +2,36 @@
 
 线上可改的入口是 Worker `orbit-auth`。它绑定现有 D1 `waimai-db`。不要用旧的发布目录或 `waimai-web/functions/api/[[path]].js` 来推断现在的页面。不要对整个站点执行 Pages 部署。
 
+## ORBIT 3.0 架构（第 20.0 阶段起，现行；本节以下 2.5D 内容均为历史）
+
+2026-12-07 第 20.0 阶段起，项目方向重置为原创实时 3D 体素沙盒 + 情侣生活
+模拟，Canvas 2.5D 等距世界方案废弃。旧实现完整保存在 Git 标签
+`orbit-2.5d-final`；生产环境仍运行该版本（04542fb0），3.0 尚未部署。
+
+现行代码布局（`orbit-3.0` 分支）：
+
+- **保留的业务层**（与 2.5D 时代同一批服务端模块，行为不变）：`index.js`
+  （路由/鉴权代理）、`session.js`、`local-auth.js`、`couple.js`、`profile.js`、
+  `admin.js`、`life.js`/`life-rules.mjs`（生活记录）、`build.js`/`build-rules.mjs`、
+  `farm.js`/`farm-rules.mjs`、`pet.js`/`pet-rules.mjs`、`coop.js`/`coop-rules.mjs`
+  （四个经营领域系统）、`world.js`（情侣概要 + 旧存档只读面 + 已冻结的升级
+  预览）、`room.js`（CoupleRoom DO 基础设施）、`terrain-rules.mjs`（旧世界
+  地形存档的只读校验层，已与渲染解耦）。页面：home/home-mobile/couple/
+  profile/admin/page 不变；宠物图集 `pet-atlas.png` 保留。
+- **3D 骨架** `src/engine3d/`：16 个解耦模块（engine、rendering、voxel、
+  terrain、physics、navigation、camera、character、building、interaction、
+  inventory、multiplayer、persistence、simulation、assets、ui），依赖分层
+  单向无环（见 `src/engine3d/index.mjs` 文件头），20.0 只有接口与职责，
+  唯一真实实现是 ui 的 `/world` 开发占位页。渲染后端选型为待决策项，
+  本阶段零新依赖。
+- **已删除**：map-engine 引擎、render-iso 投影、world.html 旧世界页、
+  src/assets 全部 2.5D 素材、stage17/stage18 证据目录、19 个旧渲染测试。
+  清单与依据见 docs/CLEANUP-200-ANALYSIS.md；接口处置见 docs/COMPAT-3.0.md；
+  数据规划见 docs/DB-PLAN-3.0.md。
+
+下文各节（走路/交互/画面/实时等）描述的是 2.5D 时代的线上现状（生产
+04542fb0），作为历史与回滚参照保留，不再是开发依据。
+
 ## 这一阶段的边界
 
 `GET /api/world` 读取当前登录者的有效情侣关系，再读取 `world_places`。客户端不能指定别人的空间编号。响应里没有邮箱、密码和邀请码。
