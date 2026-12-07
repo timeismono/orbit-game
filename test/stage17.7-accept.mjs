@@ -64,6 +64,9 @@ const netReady = (page) => until(page, () => window.__orbitNet && window.__orbit
 const aW = await openWorld(A);
 const bW = await openWorld(B);
 check("both sessions online", !!(await netReady(aW.page)) && !!(await netReady(bW.page)));
+// 18.1 适配：情侣真实世界按 home_map 决定（新情侣为 yard-2），本验收的
+// 地形/放置 op 一律打到情侣实际所在的世界，不再写死 yard-1。
+const homeMap = await aW.page.evaluate(() => window.__orbitMap.interactState().mapId);
 
 // ---- 1. 双方移动同步 ----
 await aW.page.evaluate(() => window.__orbitMap.moveTo(6, 5));
@@ -75,24 +78,24 @@ check("1 movement sync (B sees A at goal)", !!aArrived && !!bSees, bSees ? `lag 
 // ---- 2. 跨高度移动同步 ----
 // 设计事实（本阶段查证）：?map=demo-1 是游客/演示入口；登录用户的角色被存档位置
 // 锚定（boot 在房间自信息 mapId 与当前场景不一致时自动切回存档地图），情侣无法
-// 以登录态进入 demo-1。因此跨高度同步在情侣真实世界 yard-1 内驗证：A 用地形
+// 以登录态进入 demo-1。因此跨高度同步在情侣真实世界（当前 home 模板）内驗证：A 用地形
 // op 抬升一格并设台阶连接，走上去，B 端位置与高度一致。demo-1 本身的地形
 // 完整性由游客态在 stage17.7-visual.mjs 中另行核查。
 let heightCell = null;
 for (const [tx, ty] of [[13, 7], [14, 7], [13, 8], [14, 8], [2, 8], [1, 7], [12, 8]]) {
   const cur = await A.call("/api/world/build");
-  const res = await A.call("/api/world/build", { op: "terrain", revision: cur.data.revision, mapId: "yard-1", x: tx, y: ty, dz: 1 });
+  const res = await A.call("/api/world/build", { op: "terrain", revision: cur.data.revision, mapId: homeMap, x: tx, y: ty, dz: 1 });
   if (res.data.ok) { heightCell = { x: tx, y: ty }; break; }
 }
 check("2a A raises a cell for the height test", !!heightCell, heightCell ? `cell=(${heightCell.x},${heightCell.y})` : "no candidate accepted");
 let linkOk = false;
 if (heightCell) {
   const cur = await A.call("/api/world/build");
-  const res = await A.call("/api/world/build", { op: "terrain", revision: cur.data.revision, mapId: "yard-1", x: heightCell.x, y: heightCell.y, set: { link: "stairs" } });
+  const res = await A.call("/api/world/build", { op: "terrain", revision: cur.data.revision, mapId: homeMap, x: heightCell.x, y: heightCell.y, set: { link: "stairs" } });
   linkOk = !!res.data.ok;
   if (!linkOk) {
     const cur2 = await A.call("/api/world/build");
-    const res2 = await A.call("/api/world/build", { op: "place", revision: cur2.data.revision, itemId: "stairs-wood", mapId: "yard-1", x: heightCell.x, y: heightCell.y, rot: 0 });
+    const res2 = await A.call("/api/world/build", { op: "place", revision: cur2.data.revision, itemId: "stairs-wood", mapId: homeMap, x: heightCell.x, y: heightCell.y, rot: 0 });
     linkOk = !!res2.data.ok;
   }
 }
@@ -116,7 +119,7 @@ if (heightCell) { await aW.page.evaluate(() => window.__orbitMap.moveTo(6, 5)); 
 
 // ---- 3. 建筑编辑同步（A 经 API 放置，B 页面不刷新可见） ----
 const beforeDoc = await A.call("/api/world/build");
-const placeRes = await A.call("/api/world/build", { op: "place", revision: beforeDoc.data.revision, itemId: "road-stone", mapId: "yard-1", x: 4, y: 8, rot: 0 });
+const placeRes = await A.call("/api/world/build", { op: "place", revision: beforeDoc.data.revision, itemId: "road-stone", mapId: homeMap, x: 4, y: 8, rot: 0 });
 check("3a A place accepted", !!placeRes.data.ok, JSON.stringify(placeRes.data).slice(0, 160));
 const bPlaced = await until(bW.page, () => { const s = window.__orbitMap.buildState(); return s && s.placed.some((i) => i.itemId === "road-stone" && i.x === 4 && i.y === 8) ? s : null; }, null, 12000);
 check("3b B sees the placement without reload", !!bPlaced);
@@ -128,7 +131,7 @@ let raisedCell = null, terrainRes = null;
 for (const [tx, ty] of [[13, 7], [14, 7], [13, 8], [14, 8], [2, 8], [1, 7], [12, 8]]) {
   if (heightCell && tx === heightCell.x && ty === heightCell.y) continue;
   const cur = await A.call("/api/world/build");
-  const res = await A.call("/api/world/build", { op: "terrain", revision: cur.data.revision, mapId: "yard-1", x: tx, y: ty, dz: 1 });
+  const res = await A.call("/api/world/build", { op: "terrain", revision: cur.data.revision, mapId: homeMap, x: tx, y: ty, dz: 1 });
   if (res.data.ok) { raisedCell = { x: tx, y: ty }; terrainRes = res; break; }
   terrainRes = res;
 }

@@ -71,6 +71,15 @@ async function main() {
       await page.waitForTimeout(180);
     }
     check("animation changes frame", new Set(frames).size >= 2 && frames.every((frame) => frame >= 0));
+    await page.evaluate(() => {
+      if (window.__orbitMap.interactState().mapId === "yard-2") window.__orbitMap.approach("y2-int-cat");
+    });
+    await until(page, () => {
+      const state = window.__orbitMap.petState();
+      if (!state) return false;
+      const point = window.__orbitMap.worldToClient(state.x + state.w / 2, state.y + state.h * 0.42);
+      return point.x > 8 && point.x < 382 && point.y > 8 && point.y < 700;
+    }, 20000);
     const spot = await page.evaluate(() => {
       const state = window.__orbitMap.petState();
       const rect = document.getElementById("map").getBoundingClientRect();

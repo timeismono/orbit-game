@@ -124,7 +124,7 @@ async function main() {
     }, sentText);
     check("mailbox notice or the same letter arrives", !!arrived && shared);
 
-    await left.page.evaluate(() => window.__orbitMap.approach("int-mail"));
+    await left.page.evaluate(() => window.__orbitMap.approach(window.__orbitMap.interactState().mapId === "yard-2" ? "y2-int-mail" : "int-mail"));
     await left.page.locator("#interact button", { hasText: "寄出信件" }).click({ force: true, timeout: 8000 });
     const fromMail = await until(left.page, (text) => {
       const life = window.__orbitLife || {};

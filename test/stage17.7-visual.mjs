@@ -58,7 +58,7 @@ await main.page.screenshot({ path: shotsDir + "/stage17.7-yard.png" });
 check("yard explore shot saved", true);
 
 // 动画在播：行走时 pose.frame 推进 + 猫帧变化 + 画布局部两帧不同
-await main.page.evaluate(() => window.__orbitMap.moveTo(11, 5));
+await main.page.evaluate(() => window.__orbitMap.moveTo(13, 7));
 const frameSamples = await main.page.evaluate(async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const f0 = window.__orbitMap.actorState().pose.frame;
@@ -100,8 +100,8 @@ check("build rail shows real asset thumbnails", railInfo.items >= 10 && railInfo
 await main.page.locator("#buildToggle").click();
 
 // 遮挡构图：角色走到住宅南侧近旁，建筑应压住角色上缘（深度排序）
-await main.page.evaluate(() => window.__orbitMap.moveTo(3, 4));
-await until(main.page, () => { const s = window.__orbitMap.actorState(); return s && Math.abs(s.x - 3) < 0.5 && s.pose.state === "idle" ? s : null; }, null, 15000);
+await main.page.evaluate(() => window.__orbitMap.moveTo(1, 9));
+await until(main.page, () => { const s = window.__orbitMap.actorState(); return s && Math.abs(s.x - 1) < 0.5 && s.pose.state === "idle" ? s : null; }, null, 15000);
 await main.page.waitForTimeout(400);
 await main.page.screenshot({ path: shotsDir + "/stage17.7-occlusion.png" });
 check("occlusion shot saved", true);
@@ -183,22 +183,31 @@ for (const dev of devices) {
 // ---------- 高处命中（390x844，进阶）：点抬升格的投影点应命中高台 ----------
 const hit = await openWorld(A, { width: 390, height: 844 });
 await until(hit.page, () => window.__orbitMap && window.__orbitMap.buildState && window.__orbitMap.buildState().ready, null, 20000);
+const homeMap = await hit.page.evaluate(() => window.__orbitMap.interactState().mapId);
+// 等房间 WS 真正连上再发 API 地形 op：build 广播不补发，socket 未加入时
+// 发出的编辑会永远错过（17.7 accept 的 netReady 等待同理）。
+await until(hit.page, () => window.__orbitNet && window.__orbitNet.status === "open", null, 15000);
 // 本情侣自有抬升格（accept 脚本之外独立准备）：找一格可抬升
 let cell = null;
 // 候选格避开模板互动区（猫咪活动区域占 (12..14,6..7)、花园占 (1..3,8)），否则点按会先命中互动点而非地形。
 for (const [tx, ty] of [[15, 9], [15, 8], [14, 9], [6, 9], [5, 9]]) {
   const cur = await A.call("/api/world/build");
-  if ((cur.data.terrain && cur.data.terrain["yard-1"] && cur.data.terrain["yard-1"][tx + "," + ty]) || (cur.data.terrainEdits && cur.data.terrainEdits[tx + "," + ty])) { cell = { x: tx, y: ty }; break; }
-  const res = await A.call("/api/world/build", { op: "terrain", revision: cur.data.revision, mapId: "yard-1", x: tx, y: ty, dz: 1 });
+  if ((cur.data.terrain && cur.data.terrain[homeMap] && cur.data.terrain[homeMap][tx + "," + ty]) || (cur.data.terrainEdits && cur.data.terrainEdits[tx + "," + ty])) { cell = { x: tx, y: ty }; break; }
+  const res = await A.call("/api/world/build", { op: "terrain", revision: cur.data.revision, mapId: homeMap, x: tx, y: ty, dz: 1 });
   if (res.data.ok) { cell = { x: tx, y: ty }; break; }
 }
 if (cell) {
   const cur = await A.call("/api/world/build");
-  await A.call("/api/world/build", { op: "terrain", revision: cur.data.revision, mapId: "yard-1", x: cell.x, y: cell.y, set: { link: "stairs" } });
+  await A.call("/api/world/build", { op: "terrain", revision: cur.data.revision, mapId: homeMap, x: cell.x, y: cell.y, set: { link: "stairs" } });
   await until(hit.page, (c) => { const t = window.__orbitMap.terrainCellAt(c.x, c.y); return t && t.z === 1 && t.link === "stairs" ? t : null; }, cell, 15000);
   // 先走到高台附近并等镜头停稳再点：镜头跟随缓动期间投影点会漂移，
   // 远处直接点算出的坐标会偏一格（实测目标偏到相邻格），属测试程序问题。
-  await hit.page.evaluate((c) => window.__orbitMap.moveTo(Math.max(0, c.x - 4), Math.max(0, c.y - 1)), cell);
+  // 18.1 适配：接近点按地图取——yard-1 的 (cell.x-4, cell.y-1) 在 yard-2
+  // 是河道水面，改用东岸草地 (13,8)；yard-1 保持原公式。
+  await hit.page.evaluate((c) => {
+    const near = window.__orbitMap.interactState().mapId === "yard-2" ? { x: 13, y: 8 } : { x: Math.max(0, c.x - 4), y: Math.max(0, c.y - 1) };
+    window.__orbitMap.moveTo(near.x, near.y);
+  }, cell);
   await until(hit.page, () => { const st = window.__orbitMap.actorState(); return st && st.pose.state === "idle" ? st : null; }, null, 20000);
   await hit.page.waitForTimeout(700);
   const pt = await hit.page.evaluate((c) => {

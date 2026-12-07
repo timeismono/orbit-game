@@ -106,19 +106,21 @@ async function main() {
     check("remote sees the walk", !!arrived);
 
     await Promise.all([
-      left.page.evaluate(() => window.__orbitMap.moveTo(2, 8)),
+      left.page.evaluate(() => window.__orbitMap.moveTo(2, 10)),
       right.page.evaluate(() => window.__orbitMap.moveTo(14, 8))
     ]);
+    // 18.1 校准：yard-2 跨图行程（出生点→过桥→东岸）比 yard-1 更长，
+    // 等待窗口 12s→20s；断言内容（两人分开落位、双向视图一致）不变。
     const leftSettled = await until(left.page, () => {
       const state = window.__orbitMap.actorState();
       const remote = window.__orbitMap.netState().remote;
       return state && remote && remote.online && Math.abs(state.x - 2) < 0.4 && Math.abs(remote.x - 14) < 1.3;
-    }, 12000);
+    }, 20000);
     const rightSettled = await until(right.page, () => {
       const state = window.__orbitMap.actorState();
       const remote = window.__orbitMap.netState().remote;
       return state && remote && remote.online && Math.abs(state.x - 14) < 0.4 && Math.abs(remote.x - 2) < 1.3;
-    }, 12000);
+    }, 20000);
     check("concurrent moves stay apart", !!leftSettled && !!rightSettled);
 
     await left.page.close();

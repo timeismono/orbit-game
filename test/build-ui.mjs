@@ -134,7 +134,7 @@ async function main() {
       return state && state.ready && state.stock["road-stone"] === 1 ? state : null;
     }, 12000);
     check("warehouse survives refresh", !!kept);
-    await page.evaluate(() => window.__orbitMap.approach("int-house"));
+    await page.evaluate(() => window.__orbitMap.approach(window.__orbitMap.interactState().mapId === "yard-2" ? "y2-int-house" : "int-house"));
     const atDoor = await until(page, () => {
       const box = document.getElementById("interact");
       return box && !box.hidden && box.textContent.includes("进入");

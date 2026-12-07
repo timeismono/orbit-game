@@ -106,11 +106,11 @@ async function main() {
     const readyB = await until(right.page, () => window.__orbitNet && window.__orbitNet.status === "open" && window.__orbitMap && window.__orbitMap.netState().remote && window.__orbitMap.netState().remote.online, 15000);
     check("both people are online", !!readyA && !!readyB);
     await left.page.evaluate(() => window.__orbitMap.moveTo(4, 5));
-    await right.page.evaluate(() => window.__orbitMap.moveTo(8, 5));
+    await right.page.evaluate(() => window.__orbitMap.moveTo(9, 9));
     const apart = await until(left.page, () => {
       const remote = window.__orbitMap.netState().remote;
       const self = window.__orbitMap.actorState();
-      return remote && self && Math.abs(remote.x - 8) < 1.2 && Math.abs(self.x - 4) < 0.6;
+      return remote && self && Math.abs(remote.x - 9) < 1.2 && Math.abs(self.x - 4) < 0.6;
     }, 10000);
     check("they stand apart", !!apart);
 
@@ -118,7 +118,7 @@ async function main() {
     // computing the tap point, otherwise the tap lands on the ground behind them (walk, not menu).
     await until(left.page, () => {
       const remote = window.__orbitMap.netState().remote;
-      return remote && remote.pose === "idle" && Math.abs(remote.x - 8) < 0.35 && Math.abs(remote.y - 5) < 0.35;
+      return remote && remote.pose === "idle" && Math.abs(remote.x - 9) < 0.35 && Math.abs(remote.y - 9) < 0.35;
     }, 10000);
     const point = await left.page.evaluate(() => {
       const remote = window.__orbitMap.netState().remote;
@@ -188,7 +188,7 @@ async function main() {
     const fresh = await coop(left.page);
     const seatLeft = fresh.data.session && fresh.data.session.you;
     const seatRight = fresh.data.session && fresh.data.session.partner;
-    check("they sit on different bench cells", sit.status === 200 && sat.status === 200 && seatA && seatLeft && seatRight && (seatLeft.x !== seatRight.x || seatLeft.y !== seatRight.y) && [seatLeft.x, seatRight.x].sort().join() === "8,9");
+    check("they sit on different bench cells", sit.status === 200 && sat.status === 200 && seatA && seatLeft && seatRight && (seatLeft.x !== seatRight.x || seatLeft.y !== seatRight.y) && [seatLeft.x, seatRight.x].sort().join() === "6,7");
     await coop(right.page, { op: "end", revision: fresh.data.revision });
 
     const sunsetRev = (await coop(left.page)).data.revision;
