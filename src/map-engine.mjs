@@ -2959,9 +2959,13 @@ export function createMap(canvas, map, objects, hooks) {
   const GROUND_CHUNK = 8;
   const groundChunks = new Map();
   function groundScale() {
+    // 第 18.2.1 阶段修正：分块分辨率随镜头缩放自适应——默认探索缩放
+    // （≈0.37）下 1.25 已足够（地面纹理本身柔和），放大时再升到 2；
+    // 固定 2 倍曾让默认视角的工作集达数百 MB 并引发缓存抖动。
     if (sceneLook.simple) return 1;
     if (lookPref.quality === "low") return 1;
-    if (lookPref.quality === "medium") return 1.5;
+    if (isoCam.zoom < 0.55) return 1.25;
+    if (isoCam.zoom < 1.1 || lookPref.quality === "medium") return 1.5;
     return 2;
   }
   function paintGroundSkirt(toScreen, x0, y0, x1, y1) {
@@ -3053,10 +3057,10 @@ export function createMap(canvas, map, objects, hooks) {
       project(gx0, gy0, 0), project(gx0 + GROUND_CHUNK, gy0, 0),
       project(gx0, gy0 + GROUND_CHUNK, 0), project(gx0 + GROUND_CHUNK, gy0 + GROUND_CHUNK, 0)
     ];
-    const minX = Math.min(corners[0].sx, corners[1].sx, corners[2].sx, corners[3].sx) - TILE_W * 1.2;
-    const maxX = Math.max(corners[0].sx, corners[1].sx, corners[2].sx, corners[3].sx) + TILE_W * 1.2;
-    const minY = Math.min(corners[0].sy, corners[1].sy, corners[2].sy, corners[3].sy) - (TILE_H * 1.2 + LEVEL_H * 3.6);
-    const maxY = Math.max(corners[0].sy, corners[1].sy, corners[2].sy, corners[3].sy) + (LEVEL_H * 3.6 + TILE_H * 1.2);
+    const minX = Math.min(corners[0].sx, corners[1].sx, corners[2].sx, corners[3].sx) - TILE_W * 0.6;
+    const maxX = Math.max(corners[0].sx, corners[1].sx, corners[2].sx, corners[3].sx) + TILE_W * 0.6;
+    const minY = Math.min(corners[0].sy, corners[1].sy, corners[2].sy, corners[3].sy) - (TILE_H * 0.6 + LEVEL_H * 3.4);
+    const maxY = Math.max(corners[0].sy, corners[1].sy, corners[2].sy, corners[3].sy) + (LEVEL_H * 3.8 + TILE_H * 0.8);
     const w = Math.max(2, Math.ceil((maxX - minX) * S));
     const h = Math.max(2, Math.ceil((maxY - minY) * S));
     const cnv = document.createElement("canvas");
@@ -3089,6 +3093,7 @@ export function createMap(canvas, map, objects, hooks) {
         for (let cx2 = 0; cx2 < (o.w || 1); cx2 += 1) occ.add((o.x + cx2) + ":" + (o.y + cy2));
       }
     }
+    const chunkMissing = [];
     const saved = {
       ctx, camX: isoCam.x, camY: isoCam.y, camZ: isoCam.zoom,
       water: isoWaterCells, depth: isoWaterDepth, occ: isoOccupiedCells, grass: isoGrassCells, stat: groundStatic
@@ -3122,6 +3127,30 @@ export function createMap(canvas, map, objects, hooks) {
       }
       paintGroundSkirt(toScreen, gx0, gy0, gx0 + GROUND_CHUNK, gy0 + GROUND_CHUNK);
       paintGroundFaces(toScreen, gx0, gy0, gx0 + GROUND_CHUNK, gy0 + GROUND_CHUNK);
+      // 围合精灵烘焙：林带/湖岸/草坡精灵按锚点所在块画入静态层（含接触
+      // 阴影与季节变体），帧循环不再逐棵绘制——默认视角下数百棵远景树
+      // 的逐帧 drawImage 曾是帧时间大头。地图内群落仍逐帧画（带摇曳）。
+      for (const s of envSprites) {
+        if (!s.baked) continue;
+        if (Math.floor(s.x / GROUND_CHUNK) !== cx || Math.floor(s.y / GROUND_CHUNK) !== cy) continue;
+        let href = s.art.href;
+        let imgId = s.envBaseId;
+        const variants = ISO_SEASON_VARIANTS[s.envBaseId];
+        if (variants && variants[sceneLook.season]) {
+          imgId = variants[sceneLook.season];
+          href = isoAssetHref(imgId);
+        }
+        const img = loadIsoImage(href);
+        if (!img) { chunkMissing.push(imgId); continue; }
+        const a = anchorFor({ x: s.x, y: s.y, w: 1, h: 1, iw: s.art.iw, z: s.envZ, aspect: img.naturalHeight / img.naturalWidth });
+        const tl = toScreen({ sx: a.dx, sy: a.dy });
+        const bt = toScreen(a.bottom);
+        ctx.fillStyle = "rgba(20,40,16,0.13)";
+        ctx.beginPath();
+        ctx.ellipse(bt.sx, bt.sy, a.w * S * 0.26, a.w * S * 0.11, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.drawImage(img, tl.sx, tl.sy, a.w * S, a.h * S);
+      }
     } finally {
       ctx = saved.ctx;
       isoCam.x = saved.camX;
@@ -3136,7 +3165,7 @@ export function createMap(canvas, map, objects, hooks) {
     // 纹理未就绪时先交一版平色地面，待图片到齐后由 drawGroundChunks
     // 触发整块重烘焙，避免把"没纹理的一帧"永久冻进缓存。
     const WATCH = ISO_GRASS_TOPS6.concat(["terrain_face_soil", "terrain_edge_grass", "terrain_edge_water", "terrain_path_stone_01", "decor_tuft_01", "decor_flower_01", "decor_pebble_01", "decor_leaf_01"]);
-    const missing = WATCH.filter((id) => !loadIsoImage(isoAssetHref(id)));
+    const missing = WATCH.filter((id) => !loadIsoImage(isoAssetHref(id))).concat(chunkMissing);
     return { cnv, minX, minY, w: maxX - minX, h: maxY - minY, missing };
   }
   function drawGroundChunks(rect, minWX, minWY, maxWX, maxWY) {
@@ -3152,21 +3181,34 @@ export function createMap(canvas, map, objects, hooks) {
     jobs.sort((a, b) => (a[0] + a[1]) - (b[0] + b[1]) || a[1] - b[1]);
     const keep = new Set();
     for (const [cx, cy] of jobs) {
-      const key = layout.id + "|" + groundRev + "|" + sceneLook.weather + "|" + S + "|" + cx + ":" + cy;
+      const key = layout.id + "|" + groundRev + "|" + sceneLook.weather + "|" + sceneLook.season + "|" + S + "|" + cx + ":" + cy;
       keep.add(key);
       let entry = groundChunks.get(key);
+      if (entry && !(entry.missing && entry.missing.length)) {
+        // LRU 刷新：命中即移到队尾，淘汰只发生在队首的旧块上。
+        groundChunks.delete(key);
+        groundChunks.set(key, entry);
+      }
       if (!entry || (entry.missing && entry.missing.length && entry.missing.every((id) => loadIsoImage(isoAssetHref(id))))) {
         entry = renderGroundChunk(cx, cy);
+        entry.px = entry.cnv.width * entry.cnv.height;
         groundChunks.set(key, entry);
       }
       const dx = (entry.minX - isoCam.x) * isoCam.zoom + rect.width / 2;
       const dy = (entry.minY - isoCam.y) * isoCam.zoom + rect.height / 2;
       ctx.drawImage(entry.cnv, dx, dy, entry.w * isoCam.zoom, entry.h * isoCam.zoom);
     }
-    if (groundChunks.size > 30) {
-      for (const key of groundChunks.keys()) {
-        if (groundChunks.size <= 30) break;
-        if (!keep.has(key)) groundChunks.delete(key);
+    // 像素预算淘汰（约 36M px ≈ 144MB 上限）：只淘汰本帧未用到的块，
+    // 当前工作集永不淘汰——杜绝"淘汰→重烘→再淘汰"的缓存抖动。
+    let totalPx = 0;
+    for (const entry of groundChunks.values()) totalPx += entry.px || 0;
+    if (totalPx > 36000000) {
+      for (const [key, entry] of groundChunks) {
+        if (totalPx <= 36000000) break;
+        if (!keep.has(key)) {
+          groundChunks.delete(key);
+          totalPx -= entry.px || 0;
+        }
       }
     }
   }
@@ -3204,6 +3246,7 @@ export function createMap(canvas, map, objects, hooks) {
       envSprites.push({
         id: "env:" + envSprites.length, layer: "plant", kind: "env", name: "",
         x: gx, y: gy, w: 1, h: 1, envZ: z, envCell: cellKey || "",
+        envBaseId: id, baked: !cellKey,
         art: { source: "image", href: isoAssetHref(id), iw }, blocks: false
       });
     };
@@ -4265,6 +4308,7 @@ export function createMap(canvas, map, objects, hooks) {
     if (showGrid) isoGridOverlay(toScreen);
     isoDrawReflections(toScreen);
     const envVisible = envSprites.filter((s) => {
+      if (s.baked) return false; // 围合精灵已烘焙进地块，只剩地图内群落逐帧画
       if (s.x < minWX - 3 || s.x > maxWX + 3 || s.y < minWY - 3 || s.y > maxWY + 3) return false;
       if (s.envCell && isoOccupiedCells.has(s.envCell)) return false;
       return true;
