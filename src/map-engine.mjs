@@ -173,7 +173,7 @@ function applyLook(now) {
   sceneLook.garland = !!lookPref.garland || !!festival;
 }
 
-function paintSky(ctx, width, height) {
+function paintSky(ctx, width, height, outdoor) {
   const sky = ctx.createLinearGradient(0, 0, 0, height);
   const night = sceneLook.night ? 1 - sceneLook.light : 0;
   sky.addColorStop(0, sceneLook.night ? "#24343c" : sceneLook.sky);
@@ -182,6 +182,42 @@ function paintSky(ctx, width, height) {
   sky.addColorStop(1, night > 0.4 ? "#3c342c" : "#9db98a");
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, width, height);
+  // 第 18.2.1 阶段：远景幕布（仅户外场景）。等距菱形的四角天然填不满
+  // 矩形画布，顶部两角与底部余量用两层远山/林线剪影 + 一层近景草甸
+  // 衔接：剪影是屏幕空间的静态波形带（确定性正弦叠加，无逐帧成本），
+  // 世界岛屿画在其上，交界处自然被岛屿北缘林带遮住——"空白"从此是
+  // 有层次的远景而不是纯色。夜间自动压暗成夜山。
+  if (!outdoor) return;
+  const ridge = (baseY, amp, freq, phase, style) => {
+    ctx.fillStyle = style;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    for (let x = 0; x <= width; x += 14) {
+      const y = baseY + Math.sin(x * freq + phase) * amp + Math.sin(x * freq * 2.7 + phase * 1.7) * amp * 0.45;
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(width, 0);
+    ctx.closePath();
+    ctx.fill();
+  };
+  if (sceneLook.night) {
+    ridge(height * 0.20, height * 0.045, 0.006, 1.3, "rgba(38,54,48,0.55)");
+    ridge(height * 0.30, height * 0.055, 0.011, 4.1, "rgba(28,42,36,0.65)");
+  } else {
+    ridge(height * 0.20, height * 0.045, 0.006, 1.3, "rgba(126,150,118,0.50)");
+    ridge(height * 0.30, height * 0.055, 0.011, 4.1, "rgba(101,133,90,0.62)");
+    // 底部近景草甸：岛屿南缘之外的余量做成虚化的前景草地。
+    ctx.fillStyle = "rgba(110,140,92,0.30)";
+    ctx.beginPath();
+    ctx.moveTo(0, height);
+    for (let x = 0; x <= width; x += 14) {
+      const y = height * 0.94 + Math.sin(x * 0.009 + 2.2) * height * 0.012;
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(width, height);
+    ctx.closePath();
+    ctx.fill();
+  }
 }
 
 function paintAir(ctx, width, height, now) {
@@ -2626,7 +2662,7 @@ export function createMap(canvas, map, objects, hooks) {
     if (viewMode === "iso") { drawIso(started); return; }
     const rect = canvas.getBoundingClientRect();
     ctx.clearRect(0, 0, rect.width, rect.height);
-    paintSky(ctx, rect.width, rect.height);
+    paintSky(ctx, rect.width, rect.height, !!apronSpec());
     const placed = originOf(rect);
     const view = { x: placed.x, y: placed.y, w: placed.view.w, h: placed.view.h };
     const visible = cullObjects(state.objects, view);
@@ -4270,7 +4306,7 @@ export function createMap(canvas, map, objects, hooks) {
   function drawIso(started) {
     const rect = canvas.getBoundingClientRect();
     ctx.clearRect(0, 0, rect.width, rect.height);
-    paintSky(ctx, rect.width, rect.height);
+    paintSky(ctx, rect.width, rect.height, !!apronSpec());
     const toScreen = (p) => isoScreenPoint(p, rect);
     const camSpec = { x: isoCam.x, y: isoCam.y, zoom: isoCam.zoom, cx: rect.width / 2, cy: rect.height / 2 };
     const wc = [
