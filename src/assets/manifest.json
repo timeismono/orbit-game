@@ -1,6 +1,6 @@
 {
  "version": 2,
- "stage": "18.2.1",
+ "stage": "18.2.1r",
  "assets": [
   {
    "id": "building_cathouse_01",
@@ -3273,6 +3273,48 @@
    "source": "stage18.2.1",
    "seasonVariantOf": "plant_bush_01",
    "season": "winter"
+  },
+  {
+   "id": "plant_reed_01",
+   "file": "plant_reed_01.webp",
+   "href": "/world/assets/plant_reed_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "plant",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "stage18.2.1r",
+   "note": "河岸水草（芦苇/香蒲）：18.2.1 第二轮新增，仅供河岸装饰层 isoBankDecor 采样，不入建造目录"
+  },
+  {
+   "id": "plant_fern_01",
+   "file": "plant_fern_01.webp",
+   "href": "/world/assets/plant_fern_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "plant",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "stage18.2.1r",
+   "note": "蕨类：18.2.1 第二轮新增，供地表装饰群落层采样（树荫/近水湿润感），不入建造目录"
   }
  ]
 }

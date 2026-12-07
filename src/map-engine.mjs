@@ -3507,7 +3507,9 @@ export function createMap(canvas, map, objects, hooks) {
     { id: "decor_flower_01", sway: true }, { id: "decor_tuft_01", sway: true },
     { id: "decor_flower_01", sway: true }, { id: "decor_leaf_01", sway: false },
     { id: "decor_tuft_01", sway: true }, { id: "decor_flower_01", sway: true },
-    { id: "decor_pebble_01", sway: false }, { id: "decor_tuft_01", sway: true }
+    { id: "decor_pebble_01", sway: false }, { id: "decor_tuft_01", sway: true },
+    // 第 18.2.1 第二轮：蕨类入池（低占比，作林下/湿润感群落点缀）。
+    { id: "plant_fern_01", sway: true }, { id: "decor_tuft_01", sway: true }
   ];
   function isoGroundDecor(object, toScreen, cell) {
     if (layout.id === "house-1") return;
@@ -3548,13 +3550,15 @@ export function createMap(canvas, map, objects, hooks) {
     const gate = hash("bk" + object.x + "," + object.y) % 100;
     if (gate >= 62) return;
     const reed = gate % 10 < 5;
-    const img = loadIsoImage(isoAssetHref(reed ? "decor_tuft_01" : "decor_pebble_01"));
+    // 水草用 18.2.1 第二轮新增的专用芦苇素材 plant_reed_01（香蒲水草簇，
+    // 384 画布底锚），石块簇沿用 decor_pebble_01。
+    const img = loadIsoImage(isoAssetHref(reed ? "plant_reed_01" : "decor_pebble_01"));
     if (!img) return;
     const dv = { s: [0, 1], n: [0, -1], e: [1, 0], w: [-1, 0] }[dir];
     const jx = 0.5 + dv[0] * 0.30 + ((hash("bjx" + object.x + "," + object.y) % 21) - 10) / 100;
     const jy = 0.5 + dv[1] * 0.30 + ((hash("bjy" + object.x + "," + object.y) % 21) - 10) / 100;
     const c = toScreen(project(object.x + jx, object.y + jy, cell.z));
-    const sizeBase = reed ? 0.36 : 0.30;
+    const sizeBase = reed ? 0.52 : 0.30;
     const w = TILE_W * isoCam.zoom * (sizeBase + (hash("bjw" + object.x + "," + object.y) % 12) / 100);
     const h = w * (img.naturalHeight / img.naturalWidth);
     ctx.drawImage(img, c.sx - w / 2, c.sy - h + TILE_H * isoCam.zoom * 0.16, w, h);
