@@ -1,7 +1,53 @@
 {
- "version": 1,
- "stage": "17.2",
+ "version": 2,
+ "stage": "17.3",
  "assets": [
+  {
+   "id": "building_cathouse_01",
+   "file": "building_cathouse_01.webp",
+   "href": "/world/assets/building_cathouse_01.webp",
+   "footprint": {
+    "w": 2,
+    "h": 2
+   },
+   "anchor": "bottom-center",
+   "layer": "building",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": {
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "building_greenhouse_01",
+   "file": "building_greenhouse_01.webp",
+   "href": "/world/assets/building_greenhouse_01.webp",
+   "footprint": {
+    "w": 3,
+    "h": 3
+   },
+   "anchor": "bottom-center",
+   "layer": "building",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": {
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
   {
    "id": "building_house_garden_01",
    "file": "building_house_garden_01.webp",
@@ -43,6 +89,29 @@
    },
    "animation": "static",
    "source": "standalone"
+  },
+  {
+   "id": "building_pavilion_01",
+   "file": "building_pavilion_01.webp",
+   "href": "/world/assets/building_pavilion_01.webp",
+   "footprint": {
+    "w": 2,
+    "h": 2
+   },
+   "anchor": "bottom-center",
+   "layer": "building",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": {
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
   },
   {
    "id": "building_postoffice_01",
@@ -108,27 +177,437 @@
    "source": "standalone"
   },
   {
-   "id": "char_boy_idle_front",
-   "file": "char_boy_idle_front.webp",
-   "href": "/world/assets/char_boy_idle_front.webp",
-   "width": 384,
-   "height": 384,
+   "id": "char_boy_build",
+   "file": "char_boy_build.webp",
+   "href": "/world/assets/char_boy_build.webp",
    "footprint": {
     "w": 1,
     "h": 1
    },
-   "iw": 0.9,
    "anchor": "bottom-center",
    "layer": "character",
-   "facing": "south",
+   "facing": "front",
    "collision": {
     "blocks": false,
     "deck": false
    },
-   "animation": "static-frame",
-   "source": "standalone",
-   "character": "boy",
-   "frameRole": "idle"
+   "animation": {
+    "group": "build",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_fishing",
+   "file": "char_boy_fishing.webp",
+   "href": "/world/assets/char_boy_fishing.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "fishing",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_hold",
+   "file": "char_boy_hold.webp",
+   "href": "/world/assets/char_boy_hold.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "hold",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_hug",
+   "file": "char_boy_hug.webp",
+   "href": "/world/assets/char_boy_hug.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "hug",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_idle_back",
+   "file": "char_boy_idle_back.webp",
+   "href": "/world/assets/char_boy_idle_back.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "back",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "idle_back",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_idle_front",
+   "file": "char_boy_idle_front.webp",
+   "href": "/world/assets/char_boy_idle_front.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "idle_front",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 384,
+   "height": 384
+  },
+  {
+   "id": "char_boy_idle_left",
+   "file": "char_boy_idle_left.webp",
+   "href": "/world/assets/char_boy_idle_left.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "left",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "idle_left",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_idle_right",
+   "file": "char_boy_idle_right.webp",
+   "href": "/world/assets/char_boy_idle_right.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "right",
+   "mirrored": true,
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "idle_right",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_jump",
+   "file": "char_boy_jump.webp",
+   "href": "/world/assets/char_boy_jump.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "jump",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_run_front_0",
+   "file": "char_boy_run_front_0.webp",
+   "href": "/world/assets/char_boy_run_front_0.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "run_front",
+    "frames": 4,
+    "fps": 12
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_run_front_1",
+   "file": "char_boy_run_front_1.webp",
+   "href": "/world/assets/char_boy_run_front_1.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "run_front",
+    "frames": 4,
+    "fps": 12
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_run_front_2",
+   "file": "char_boy_run_front_2.webp",
+   "href": "/world/assets/char_boy_run_front_2.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "run_front",
+    "frames": 4,
+    "fps": 12
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_run_front_3",
+   "file": "char_boy_run_front_3.webp",
+   "href": "/world/assets/char_boy_run_front_3.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "run_front",
+    "frames": 4,
+    "fps": 12
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_sit",
+   "file": "char_boy_sit.webp",
+   "href": "/world/assets/char_boy_sit.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "sit",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_walk_back_0",
+   "file": "char_boy_walk_back_0.webp",
+   "href": "/world/assets/char_boy_walk_back_0.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "back",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "walk_back",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_walk_back_1",
+   "file": "char_boy_walk_back_1.webp",
+   "href": "/world/assets/char_boy_walk_back_1.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "back",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "walk_back",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_walk_back_2",
+   "file": "char_boy_walk_back_2.webp",
+   "href": "/world/assets/char_boy_walk_back_2.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "back",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "walk_back",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_walk_back_3",
+   "file": "char_boy_walk_back_3.webp",
+   "href": "/world/assets/char_boy_walk_back_3.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "back",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "walk_back",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
   },
   {
    "id": "char_boy_walk_front",
@@ -154,50 +633,993 @@
    "frameRole": "walk"
   },
   {
-   "id": "char_cat_sit_front",
-   "file": "char_cat_sit_front.webp",
-   "href": "/world/assets/char_cat_sit_front.webp",
-   "width": 384,
-   "height": 384,
+   "id": "char_boy_walk_front_0",
+   "file": "char_boy_walk_front_0.webp",
+   "href": "/world/assets/char_boy_walk_front_0.webp",
    "footprint": {
     "w": 1,
     "h": 1
    },
-   "iw": 0.7,
    "anchor": "bottom-center",
    "layer": "character",
-   "facing": "south",
+   "facing": "front",
    "collision": {
     "blocks": false,
     "deck": false
    },
-   "animation": "static-frame",
-   "source": "standalone",
-   "character": "cat",
-   "frameRole": "sit"
+   "animation": {
+    "group": "walk_front",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_walk_front_1",
+   "file": "char_boy_walk_front_1.webp",
+   "href": "/world/assets/char_boy_walk_front_1.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "walk_front",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_walk_front_2",
+   "file": "char_boy_walk_front_2.webp",
+   "href": "/world/assets/char_boy_walk_front_2.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "walk_front",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_walk_front_3",
+   "file": "char_boy_walk_front_3.webp",
+   "href": "/world/assets/char_boy_walk_front_3.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "walk_front",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_walk_left_0",
+   "file": "char_boy_walk_left_0.webp",
+   "href": "/world/assets/char_boy_walk_left_0.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "left",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "walk_left",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_walk_left_1",
+   "file": "char_boy_walk_left_1.webp",
+   "href": "/world/assets/char_boy_walk_left_1.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "left",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "walk_left",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_walk_left_2",
+   "file": "char_boy_walk_left_2.webp",
+   "href": "/world/assets/char_boy_walk_left_2.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "left",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "walk_left",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_walk_left_3",
+   "file": "char_boy_walk_left_3.webp",
+   "href": "/world/assets/char_boy_walk_left_3.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "left",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "walk_left",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_walk_right_0",
+   "file": "char_boy_walk_right_0.webp",
+   "href": "/world/assets/char_boy_walk_right_0.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "right",
+   "mirrored": true,
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "walk_right",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_walk_right_1",
+   "file": "char_boy_walk_right_1.webp",
+   "href": "/world/assets/char_boy_walk_right_1.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "right",
+   "mirrored": true,
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "walk_right",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_walk_right_2",
+   "file": "char_boy_walk_right_2.webp",
+   "href": "/world/assets/char_boy_walk_right_2.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "right",
+   "mirrored": true,
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "walk_right",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_walk_right_3",
+   "file": "char_boy_walk_right_3.webp",
+   "href": "/world/assets/char_boy_walk_right_3.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "right",
+   "mirrored": true,
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "walk_right",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_watering",
+   "file": "char_boy_watering.webp",
+   "href": "/world/assets/char_boy_watering.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "watering",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_boy_wave",
+   "file": "char_boy_wave.webp",
+   "href": "/world/assets/char_boy_wave.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "wave",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_cat_eat",
+   "file": "char_cat_eat.webp",
+   "href": "/world/assets/char_cat_eat.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_cat_eat",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_cat_pet",
+   "file": "char_cat_pet.webp",
+   "href": "/world/assets/char_cat_pet.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_cat_pet",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_cat_play",
+   "file": "char_cat_play.webp",
+   "href": "/world/assets/char_cat_play.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_cat_play",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_cat_sit_front",
+   "file": "char_cat_sit_front.webp",
+   "href": "/world/assets/char_cat_sit_front.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_cat_sit_front",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 384,
+   "height": 384
+  },
+  {
+   "id": "char_cat_sleep",
+   "file": "char_cat_sleep.webp",
+   "href": "/world/assets/char_cat_sleep.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_cat_sleep",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_cat_walk_0",
+   "file": "char_cat_walk_0.webp",
+   "href": "/world/assets/char_cat_walk_0.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "left",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_cat_walk",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_cat_walk_1",
+   "file": "char_cat_walk_1.webp",
+   "href": "/world/assets/char_cat_walk_1.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "left",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_cat_walk",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_cat_walk_2",
+   "file": "char_cat_walk_2.webp",
+   "href": "/world/assets/char_cat_walk_2.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "left",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_cat_walk",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_cat_walk_3",
+   "file": "char_cat_walk_3.webp",
+   "href": "/world/assets/char_cat_walk_3.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "left",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_cat_walk",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_build",
+   "file": "char_girl_build.webp",
+   "href": "/world/assets/char_girl_build.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_build",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_fishing",
+   "file": "char_girl_fishing.webp",
+   "href": "/world/assets/char_girl_fishing.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_fishing",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_hold",
+   "file": "char_girl_hold.webp",
+   "href": "/world/assets/char_girl_hold.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_hold",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_hug",
+   "file": "char_girl_hug.webp",
+   "href": "/world/assets/char_girl_hug.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_hug",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_idle_back",
+   "file": "char_girl_idle_back.webp",
+   "href": "/world/assets/char_girl_idle_back.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "back",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_idle_back",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
   },
   {
    "id": "char_girl_idle_front",
    "file": "char_girl_idle_front.webp",
    "href": "/world/assets/char_girl_idle_front.webp",
-   "width": 384,
-   "height": 384,
    "footprint": {
     "w": 1,
     "h": 1
    },
-   "iw": 0.9,
    "anchor": "bottom-center",
    "layer": "character",
-   "facing": "south",
+   "facing": "front",
    "collision": {
     "blocks": false,
     "deck": false
    },
-   "animation": "static-frame",
-   "source": "standalone",
-   "character": "girl",
-   "frameRole": "idle"
+   "animation": {
+    "group": "char_girl_idle_front",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 384,
+   "height": 384
+  },
+  {
+   "id": "char_girl_idle_left",
+   "file": "char_girl_idle_left.webp",
+   "href": "/world/assets/char_girl_idle_left.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "left",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_idle_left",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_idle_right",
+   "file": "char_girl_idle_right.webp",
+   "href": "/world/assets/char_girl_idle_right.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "right",
+   "mirrored": true,
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_idle_right",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_jump",
+   "file": "char_girl_jump.webp",
+   "href": "/world/assets/char_girl_jump.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_jump",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_run_front_0",
+   "file": "char_girl_run_front_0.webp",
+   "href": "/world/assets/char_girl_run_front_0.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_run_front",
+    "frames": 4,
+    "fps": 12
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_run_front_1",
+   "file": "char_girl_run_front_1.webp",
+   "href": "/world/assets/char_girl_run_front_1.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_run_front",
+    "frames": 4,
+    "fps": 12
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_run_front_2",
+   "file": "char_girl_run_front_2.webp",
+   "href": "/world/assets/char_girl_run_front_2.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_run_front",
+    "frames": 4,
+    "fps": 12
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_run_front_3",
+   "file": "char_girl_run_front_3.webp",
+   "href": "/world/assets/char_girl_run_front_3.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_run_front",
+    "frames": 4,
+    "fps": 12
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_sit",
+   "file": "char_girl_sit.webp",
+   "href": "/world/assets/char_girl_sit.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_sit",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_walk_back_0",
+   "file": "char_girl_walk_back_0.webp",
+   "href": "/world/assets/char_girl_walk_back_0.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "back",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_walk_back",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_walk_back_1",
+   "file": "char_girl_walk_back_1.webp",
+   "href": "/world/assets/char_girl_walk_back_1.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "back",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_walk_back",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_walk_back_2",
+   "file": "char_girl_walk_back_2.webp",
+   "href": "/world/assets/char_girl_walk_back_2.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "back",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_walk_back",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_walk_back_3",
+   "file": "char_girl_walk_back_3.webp",
+   "href": "/world/assets/char_girl_walk_back_3.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "back",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_walk_back",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
   },
   {
    "id": "char_girl_walk_front",
@@ -221,6 +1643,346 @@
    "source": "standalone",
    "character": "girl",
    "frameRole": "walk"
+  },
+  {
+   "id": "char_girl_walk_front_0",
+   "file": "char_girl_walk_front_0.webp",
+   "href": "/world/assets/char_girl_walk_front_0.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_walk_front",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_walk_front_1",
+   "file": "char_girl_walk_front_1.webp",
+   "href": "/world/assets/char_girl_walk_front_1.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_walk_front",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_walk_front_2",
+   "file": "char_girl_walk_front_2.webp",
+   "href": "/world/assets/char_girl_walk_front_2.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_walk_front",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_walk_front_3",
+   "file": "char_girl_walk_front_3.webp",
+   "href": "/world/assets/char_girl_walk_front_3.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_walk_front",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_walk_left_0",
+   "file": "char_girl_walk_left_0.webp",
+   "href": "/world/assets/char_girl_walk_left_0.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "left",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_walk_left",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_walk_left_1",
+   "file": "char_girl_walk_left_1.webp",
+   "href": "/world/assets/char_girl_walk_left_1.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "left",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_walk_left",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_walk_left_2",
+   "file": "char_girl_walk_left_2.webp",
+   "href": "/world/assets/char_girl_walk_left_2.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "left",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_walk_left",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_walk_left_3",
+   "file": "char_girl_walk_left_3.webp",
+   "href": "/world/assets/char_girl_walk_left_3.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "left",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_walk_left",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_walk_right_0",
+   "file": "char_girl_walk_right_0.webp",
+   "href": "/world/assets/char_girl_walk_right_0.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "right",
+   "mirrored": true,
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_walk_right",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_walk_right_1",
+   "file": "char_girl_walk_right_1.webp",
+   "href": "/world/assets/char_girl_walk_right_1.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "right",
+   "mirrored": true,
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_walk_right",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_walk_right_2",
+   "file": "char_girl_walk_right_2.webp",
+   "href": "/world/assets/char_girl_walk_right_2.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "right",
+   "mirrored": true,
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_walk_right",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_walk_right_3",
+   "file": "char_girl_walk_right_3.webp",
+   "href": "/world/assets/char_girl_walk_right_3.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "right",
+   "mirrored": true,
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_walk_right",
+    "frames": 4,
+    "fps": 8
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_watering",
+   "file": "char_girl_watering.webp",
+   "href": "/world/assets/char_girl_watering.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_watering",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "char_girl_wave",
+   "file": "char_girl_wave.webp",
+   "href": "/world/assets/char_girl_wave.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "character",
+   "facing": "front",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "group": "char_girl_wave",
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
   },
   {
    "id": "plant_flowerbed_01",
@@ -328,6 +2090,29 @@
    "source": "standalone"
   },
   {
+   "id": "prop_bench_side_01",
+   "file": "prop_bench_side_01.webp",
+   "href": "/world/assets/prop_bench_side_01.webp",
+   "footprint": {
+    "w": 1,
+    "h": 2
+   },
+   "anchor": "bottom-center",
+   "layer": "furniture",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": {
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
    "id": "prop_bridge_wood_01",
    "file": "prop_bridge_wood_01.webp",
    "href": "/world/assets/prop_bridge_wood_01.webp",
@@ -374,6 +2159,29 @@
    "source": "standalone"
   },
   {
+   "id": "prop_chair_wood_01",
+   "file": "prop_chair_wood_01.webp",
+   "href": "/world/assets/prop_chair_wood_01.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "furniture",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": {
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
+  },
+  {
    "id": "prop_fence_wood_01",
    "file": "prop_fence_wood_01.webp",
    "href": "/world/assets/prop_fence_wood_01.webp",
@@ -393,6 +2201,29 @@
    },
    "animation": "static",
    "source": "standalone"
+  },
+  {
+   "id": "prop_fence_wood_y_01",
+   "file": "prop_fence_wood_y_01.webp",
+   "href": "/world/assets/prop_fence_wood_y_01.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "furniture",
+   "facing": "south",
+   "collision": {
+    "blocks": true,
+    "deck": false
+   },
+   "animation": {
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "width": 512,
+   "height": 512
   },
   {
    "id": "prop_lamp_garden_01",
@@ -456,6 +2287,126 @@
    },
    "animation": "static",
    "source": "batch1"
+  },
+  {
+   "id": "terrain_corner_in",
+   "file": "terrain_corner_in.webp",
+   "href": "/world/assets/terrain_corner_in.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "terrain-part",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "terrainPart": "corner-in",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "terrain_corner_out",
+   "file": "terrain_corner_out.webp",
+   "href": "/world/assets/terrain_corner_out.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "bottom-center",
+   "layer": "terrain-part",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "terrainPart": "corner-out",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "terrain_edge_grass",
+   "file": "terrain_edge_grass.webp",
+   "href": "/world/assets/terrain_edge_grass.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "tile-edge",
+   "layer": "terrain-part",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "terrainPart": "edge",
+   "width": 512,
+   "height": 256
+  },
+  {
+   "id": "terrain_edge_water",
+   "file": "terrain_edge_water.webp",
+   "href": "/world/assets/terrain_edge_water.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "tile-edge",
+   "layer": "terrain-part",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "terrainPart": "water-edge",
+   "width": 512,
+   "height": 256
+  },
+  {
+   "id": "terrain_face_soil",
+   "file": "terrain_face_soil.webp",
+   "href": "/world/assets/terrain_face_soil.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "tile",
+   "layer": "terrain-part",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "terrainPart": "face",
+   "width": 512,
+   "height": 512
   },
   {
    "id": "terrain_grass_flat_01",
@@ -540,6 +2491,78 @@
    },
    "animation": "static",
    "source": "standalone"
+  },
+  {
+   "id": "terrain_top_grass_a",
+   "file": "terrain_top_grass_a.webp",
+   "href": "/world/assets/terrain_top_grass_a.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "tile",
+   "layer": "terrain-part",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "terrainPart": "top",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "terrain_top_grass_b",
+   "file": "terrain_top_grass_b.webp",
+   "href": "/world/assets/terrain_top_grass_b.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "tile",
+   "layer": "terrain-part",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "terrainPart": "top",
+   "width": 512,
+   "height": 512
+  },
+  {
+   "id": "terrain_top_grass_c",
+   "file": "terrain_top_grass_c.webp",
+   "href": "/world/assets/terrain_top_grass_c.webp",
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "anchor": "tile",
+   "layer": "terrain-part",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": {
+    "frames": 1,
+    "fps": 0
+   },
+   "source": "stage17.3",
+   "terrainPart": "top",
+   "width": 512,
+   "height": 512
   }
  ]
 }

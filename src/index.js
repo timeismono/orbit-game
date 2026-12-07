@@ -15,58 +15,226 @@ import { handlePet } from "./pet.js";
 import { handleCoop } from "./coop.js";
 import { handleLife } from "./life.js";
 import petAtlas from "./pet-atlas.png";
+import asset_building_cathouse_01 from "./assets/building_cathouse_01.webp";
+import asset_building_greenhouse_01 from "./assets/building_greenhouse_01.webp";
 import asset_building_house_garden_01 from "./assets/building_house_garden_01.webp";
 import asset_building_house_starter_01 from "./assets/building_house_starter_01.webp";
+import asset_building_pavilion_01 from "./assets/building_pavilion_01.webp";
 import asset_building_postoffice_01 from "./assets/building_postoffice_01.webp";
 import asset_building_warehouse_01 from "./assets/building_warehouse_01.webp";
 import asset_building_workshop_01 from "./assets/building_workshop_01.webp";
+import asset_char_boy_build from "./assets/char_boy_build.webp";
+import asset_char_boy_fishing from "./assets/char_boy_fishing.webp";
+import asset_char_boy_hold from "./assets/char_boy_hold.webp";
+import asset_char_boy_hug from "./assets/char_boy_hug.webp";
+import asset_char_boy_idle_back from "./assets/char_boy_idle_back.webp";
 import asset_char_boy_idle_front from "./assets/char_boy_idle_front.webp";
+import asset_char_boy_idle_left from "./assets/char_boy_idle_left.webp";
+import asset_char_boy_idle_right from "./assets/char_boy_idle_right.webp";
+import asset_char_boy_jump from "./assets/char_boy_jump.webp";
+import asset_char_boy_run_front_0 from "./assets/char_boy_run_front_0.webp";
+import asset_char_boy_run_front_1 from "./assets/char_boy_run_front_1.webp";
+import asset_char_boy_run_front_2 from "./assets/char_boy_run_front_2.webp";
+import asset_char_boy_run_front_3 from "./assets/char_boy_run_front_3.webp";
+import asset_char_boy_sit from "./assets/char_boy_sit.webp";
+import asset_char_boy_walk_back_0 from "./assets/char_boy_walk_back_0.webp";
+import asset_char_boy_walk_back_1 from "./assets/char_boy_walk_back_1.webp";
+import asset_char_boy_walk_back_2 from "./assets/char_boy_walk_back_2.webp";
+import asset_char_boy_walk_back_3 from "./assets/char_boy_walk_back_3.webp";
 import asset_char_boy_walk_front from "./assets/char_boy_walk_front.webp";
+import asset_char_boy_walk_front_0 from "./assets/char_boy_walk_front_0.webp";
+import asset_char_boy_walk_front_1 from "./assets/char_boy_walk_front_1.webp";
+import asset_char_boy_walk_front_2 from "./assets/char_boy_walk_front_2.webp";
+import asset_char_boy_walk_front_3 from "./assets/char_boy_walk_front_3.webp";
+import asset_char_boy_walk_left_0 from "./assets/char_boy_walk_left_0.webp";
+import asset_char_boy_walk_left_1 from "./assets/char_boy_walk_left_1.webp";
+import asset_char_boy_walk_left_2 from "./assets/char_boy_walk_left_2.webp";
+import asset_char_boy_walk_left_3 from "./assets/char_boy_walk_left_3.webp";
+import asset_char_boy_walk_right_0 from "./assets/char_boy_walk_right_0.webp";
+import asset_char_boy_walk_right_1 from "./assets/char_boy_walk_right_1.webp";
+import asset_char_boy_walk_right_2 from "./assets/char_boy_walk_right_2.webp";
+import asset_char_boy_walk_right_3 from "./assets/char_boy_walk_right_3.webp";
+import asset_char_boy_watering from "./assets/char_boy_watering.webp";
+import asset_char_boy_wave from "./assets/char_boy_wave.webp";
+import asset_char_cat_eat from "./assets/char_cat_eat.webp";
+import asset_char_cat_pet from "./assets/char_cat_pet.webp";
+import asset_char_cat_play from "./assets/char_cat_play.webp";
 import asset_char_cat_sit_front from "./assets/char_cat_sit_front.webp";
+import asset_char_cat_sleep from "./assets/char_cat_sleep.webp";
+import asset_char_cat_walk_0 from "./assets/char_cat_walk_0.webp";
+import asset_char_cat_walk_1 from "./assets/char_cat_walk_1.webp";
+import asset_char_cat_walk_2 from "./assets/char_cat_walk_2.webp";
+import asset_char_cat_walk_3 from "./assets/char_cat_walk_3.webp";
+import asset_char_girl_build from "./assets/char_girl_build.webp";
+import asset_char_girl_fishing from "./assets/char_girl_fishing.webp";
+import asset_char_girl_hold from "./assets/char_girl_hold.webp";
+import asset_char_girl_hug from "./assets/char_girl_hug.webp";
+import asset_char_girl_idle_back from "./assets/char_girl_idle_back.webp";
 import asset_char_girl_idle_front from "./assets/char_girl_idle_front.webp";
+import asset_char_girl_idle_left from "./assets/char_girl_idle_left.webp";
+import asset_char_girl_idle_right from "./assets/char_girl_idle_right.webp";
+import asset_char_girl_jump from "./assets/char_girl_jump.webp";
+import asset_char_girl_run_front_0 from "./assets/char_girl_run_front_0.webp";
+import asset_char_girl_run_front_1 from "./assets/char_girl_run_front_1.webp";
+import asset_char_girl_run_front_2 from "./assets/char_girl_run_front_2.webp";
+import asset_char_girl_run_front_3 from "./assets/char_girl_run_front_3.webp";
+import asset_char_girl_sit from "./assets/char_girl_sit.webp";
+import asset_char_girl_walk_back_0 from "./assets/char_girl_walk_back_0.webp";
+import asset_char_girl_walk_back_1 from "./assets/char_girl_walk_back_1.webp";
+import asset_char_girl_walk_back_2 from "./assets/char_girl_walk_back_2.webp";
+import asset_char_girl_walk_back_3 from "./assets/char_girl_walk_back_3.webp";
 import asset_char_girl_walk_front from "./assets/char_girl_walk_front.webp";
+import asset_char_girl_walk_front_0 from "./assets/char_girl_walk_front_0.webp";
+import asset_char_girl_walk_front_1 from "./assets/char_girl_walk_front_1.webp";
+import asset_char_girl_walk_front_2 from "./assets/char_girl_walk_front_2.webp";
+import asset_char_girl_walk_front_3 from "./assets/char_girl_walk_front_3.webp";
+import asset_char_girl_walk_left_0 from "./assets/char_girl_walk_left_0.webp";
+import asset_char_girl_walk_left_1 from "./assets/char_girl_walk_left_1.webp";
+import asset_char_girl_walk_left_2 from "./assets/char_girl_walk_left_2.webp";
+import asset_char_girl_walk_left_3 from "./assets/char_girl_walk_left_3.webp";
+import asset_char_girl_walk_right_0 from "./assets/char_girl_walk_right_0.webp";
+import asset_char_girl_walk_right_1 from "./assets/char_girl_walk_right_1.webp";
+import asset_char_girl_walk_right_2 from "./assets/char_girl_walk_right_2.webp";
+import asset_char_girl_walk_right_3 from "./assets/char_girl_walk_right_3.webp";
+import asset_char_girl_watering from "./assets/char_girl_watering.webp";
+import asset_char_girl_wave from "./assets/char_girl_wave.webp";
 import asset_plant_flowerbed_01 from "./assets/plant_flowerbed_01.webp";
 import asset_plant_tree_fruit_round_01 from "./assets/plant_tree_fruit_round_01.webp";
 import asset_plant_tree_pine_01 from "./assets/plant_tree_pine_01.webp";
 import asset_plant_tree_willow_01 from "./assets/plant_tree_willow_01.webp";
 import asset_prop_bench_01 from "./assets/prop_bench_01.webp";
+import asset_prop_bench_side_01 from "./assets/prop_bench_side_01.webp";
 import asset_prop_bridge_wood_01 from "./assets/prop_bridge_wood_01.webp";
 import asset_prop_catbed_01 from "./assets/prop_catbed_01.webp";
+import asset_prop_chair_wood_01 from "./assets/prop_chair_wood_01.webp";
 import asset_prop_fence_wood_01 from "./assets/prop_fence_wood_01.webp";
+import asset_prop_fence_wood_y_01 from "./assets/prop_fence_wood_y_01.webp";
 import asset_prop_lamp_garden_01 from "./assets/prop_lamp_garden_01.webp";
 import asset_prop_mailbox_01 from "./assets/prop_mailbox_01.webp";
 import asset_prop_table_chair_01 from "./assets/prop_table_chair_01.webp";
+import asset_terrain_corner_in from "./assets/terrain_corner_in.webp";
+import asset_terrain_corner_out from "./assets/terrain_corner_out.webp";
+import asset_terrain_edge_grass from "./assets/terrain_edge_grass.webp";
+import asset_terrain_edge_water from "./assets/terrain_edge_water.webp";
+import asset_terrain_face_soil from "./assets/terrain_face_soil.webp";
 import asset_terrain_grass_flat_01 from "./assets/terrain_grass_flat_01.webp";
 import asset_terrain_grass_flower_01 from "./assets/terrain_grass_flower_01.webp";
 import asset_terrain_grass_plain_01 from "./assets/terrain_grass_plain_01.webp";
 import asset_terrain_path_stone_01 from "./assets/terrain_path_stone_01.webp";
+import asset_terrain_top_grass_a from "./assets/terrain_top_grass_a.webp";
+import asset_terrain_top_grass_b from "./assets/terrain_top_grass_b.webp";
+import asset_terrain_top_grass_c from "./assets/terrain_top_grass_c.webp";
 
 const WORLD_ASSETS = {
+  "building_cathouse_01.webp": asset_building_cathouse_01,
+  "building_greenhouse_01.webp": asset_building_greenhouse_01,
   "building_house_garden_01.webp": asset_building_house_garden_01,
   "building_house_starter_01.webp": asset_building_house_starter_01,
+  "building_pavilion_01.webp": asset_building_pavilion_01,
   "building_postoffice_01.webp": asset_building_postoffice_01,
   "building_warehouse_01.webp": asset_building_warehouse_01,
   "building_workshop_01.webp": asset_building_workshop_01,
+  "char_boy_build.webp": asset_char_boy_build,
+  "char_boy_fishing.webp": asset_char_boy_fishing,
+  "char_boy_hold.webp": asset_char_boy_hold,
+  "char_boy_hug.webp": asset_char_boy_hug,
+  "char_boy_idle_back.webp": asset_char_boy_idle_back,
   "char_boy_idle_front.webp": asset_char_boy_idle_front,
+  "char_boy_idle_left.webp": asset_char_boy_idle_left,
+  "char_boy_idle_right.webp": asset_char_boy_idle_right,
+  "char_boy_jump.webp": asset_char_boy_jump,
+  "char_boy_run_front_0.webp": asset_char_boy_run_front_0,
+  "char_boy_run_front_1.webp": asset_char_boy_run_front_1,
+  "char_boy_run_front_2.webp": asset_char_boy_run_front_2,
+  "char_boy_run_front_3.webp": asset_char_boy_run_front_3,
+  "char_boy_sit.webp": asset_char_boy_sit,
+  "char_boy_walk_back_0.webp": asset_char_boy_walk_back_0,
+  "char_boy_walk_back_1.webp": asset_char_boy_walk_back_1,
+  "char_boy_walk_back_2.webp": asset_char_boy_walk_back_2,
+  "char_boy_walk_back_3.webp": asset_char_boy_walk_back_3,
   "char_boy_walk_front.webp": asset_char_boy_walk_front,
+  "char_boy_walk_front_0.webp": asset_char_boy_walk_front_0,
+  "char_boy_walk_front_1.webp": asset_char_boy_walk_front_1,
+  "char_boy_walk_front_2.webp": asset_char_boy_walk_front_2,
+  "char_boy_walk_front_3.webp": asset_char_boy_walk_front_3,
+  "char_boy_walk_left_0.webp": asset_char_boy_walk_left_0,
+  "char_boy_walk_left_1.webp": asset_char_boy_walk_left_1,
+  "char_boy_walk_left_2.webp": asset_char_boy_walk_left_2,
+  "char_boy_walk_left_3.webp": asset_char_boy_walk_left_3,
+  "char_boy_walk_right_0.webp": asset_char_boy_walk_right_0,
+  "char_boy_walk_right_1.webp": asset_char_boy_walk_right_1,
+  "char_boy_walk_right_2.webp": asset_char_boy_walk_right_2,
+  "char_boy_walk_right_3.webp": asset_char_boy_walk_right_3,
+  "char_boy_watering.webp": asset_char_boy_watering,
+  "char_boy_wave.webp": asset_char_boy_wave,
+  "char_cat_eat.webp": asset_char_cat_eat,
+  "char_cat_pet.webp": asset_char_cat_pet,
+  "char_cat_play.webp": asset_char_cat_play,
   "char_cat_sit_front.webp": asset_char_cat_sit_front,
+  "char_cat_sleep.webp": asset_char_cat_sleep,
+  "char_cat_walk_0.webp": asset_char_cat_walk_0,
+  "char_cat_walk_1.webp": asset_char_cat_walk_1,
+  "char_cat_walk_2.webp": asset_char_cat_walk_2,
+  "char_cat_walk_3.webp": asset_char_cat_walk_3,
+  "char_girl_build.webp": asset_char_girl_build,
+  "char_girl_fishing.webp": asset_char_girl_fishing,
+  "char_girl_hold.webp": asset_char_girl_hold,
+  "char_girl_hug.webp": asset_char_girl_hug,
+  "char_girl_idle_back.webp": asset_char_girl_idle_back,
   "char_girl_idle_front.webp": asset_char_girl_idle_front,
+  "char_girl_idle_left.webp": asset_char_girl_idle_left,
+  "char_girl_idle_right.webp": asset_char_girl_idle_right,
+  "char_girl_jump.webp": asset_char_girl_jump,
+  "char_girl_run_front_0.webp": asset_char_girl_run_front_0,
+  "char_girl_run_front_1.webp": asset_char_girl_run_front_1,
+  "char_girl_run_front_2.webp": asset_char_girl_run_front_2,
+  "char_girl_run_front_3.webp": asset_char_girl_run_front_3,
+  "char_girl_sit.webp": asset_char_girl_sit,
+  "char_girl_walk_back_0.webp": asset_char_girl_walk_back_0,
+  "char_girl_walk_back_1.webp": asset_char_girl_walk_back_1,
+  "char_girl_walk_back_2.webp": asset_char_girl_walk_back_2,
+  "char_girl_walk_back_3.webp": asset_char_girl_walk_back_3,
   "char_girl_walk_front.webp": asset_char_girl_walk_front,
+  "char_girl_walk_front_0.webp": asset_char_girl_walk_front_0,
+  "char_girl_walk_front_1.webp": asset_char_girl_walk_front_1,
+  "char_girl_walk_front_2.webp": asset_char_girl_walk_front_2,
+  "char_girl_walk_front_3.webp": asset_char_girl_walk_front_3,
+  "char_girl_walk_left_0.webp": asset_char_girl_walk_left_0,
+  "char_girl_walk_left_1.webp": asset_char_girl_walk_left_1,
+  "char_girl_walk_left_2.webp": asset_char_girl_walk_left_2,
+  "char_girl_walk_left_3.webp": asset_char_girl_walk_left_3,
+  "char_girl_walk_right_0.webp": asset_char_girl_walk_right_0,
+  "char_girl_walk_right_1.webp": asset_char_girl_walk_right_1,
+  "char_girl_walk_right_2.webp": asset_char_girl_walk_right_2,
+  "char_girl_walk_right_3.webp": asset_char_girl_walk_right_3,
+  "char_girl_watering.webp": asset_char_girl_watering,
+  "char_girl_wave.webp": asset_char_girl_wave,
   "plant_flowerbed_01.webp": asset_plant_flowerbed_01,
   "plant_tree_fruit_round_01.webp": asset_plant_tree_fruit_round_01,
   "plant_tree_pine_01.webp": asset_plant_tree_pine_01,
   "plant_tree_willow_01.webp": asset_plant_tree_willow_01,
   "prop_bench_01.webp": asset_prop_bench_01,
+  "prop_bench_side_01.webp": asset_prop_bench_side_01,
   "prop_bridge_wood_01.webp": asset_prop_bridge_wood_01,
   "prop_catbed_01.webp": asset_prop_catbed_01,
+  "prop_chair_wood_01.webp": asset_prop_chair_wood_01,
   "prop_fence_wood_01.webp": asset_prop_fence_wood_01,
+  "prop_fence_wood_y_01.webp": asset_prop_fence_wood_y_01,
   "prop_lamp_garden_01.webp": asset_prop_lamp_garden_01,
   "prop_mailbox_01.webp": asset_prop_mailbox_01,
   "prop_table_chair_01.webp": asset_prop_table_chair_01,
+  "terrain_corner_in.webp": asset_terrain_corner_in,
+  "terrain_corner_out.webp": asset_terrain_corner_out,
+  "terrain_edge_grass.webp": asset_terrain_edge_grass,
+  "terrain_edge_water.webp": asset_terrain_edge_water,
+  "terrain_face_soil.webp": asset_terrain_face_soil,
   "terrain_grass_flat_01.webp": asset_terrain_grass_flat_01,
   "terrain_grass_flower_01.webp": asset_terrain_grass_flower_01,
   "terrain_grass_plain_01.webp": asset_terrain_grass_plain_01,
-  "terrain_path_stone_01.webp": asset_terrain_path_stone_01
+  "terrain_path_stone_01.webp": asset_terrain_path_stone_01,
+  "terrain_top_grass_a.webp": asset_terrain_top_grass_a,
+  "terrain_top_grass_b.webp": asset_terrain_top_grass_b,
+  "terrain_top_grass_c.webp": asset_terrain_top_grass_c
 };
 
 import { handleLive } from "./room.js";
