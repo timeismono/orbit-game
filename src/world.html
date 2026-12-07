@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f6f0e4">
+<meta name="robots" content="noindex, nofollow">
+<title>ORBIT · OUR LIFE</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#f6f0e4;color:#5c4636;font:15px/1.45 "PingFang SC","Microsoft YaHei",sans-serif}
+button,a{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:transparent}
+a{text-decoration:none}
+:focus-visible{outline:2px solid #8d6248;outline-offset:2px}
+.stage{position:relative;height:100svh;height:100dvh;overflow:hidden}
+#map{position:absolute;left:0;right:0;top:calc(52px + env(safe-area-inset-top, 0px));width:100%;height:calc(100% - 120px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));touch-action:none}
+.stage.sheet-open #map{height:calc(100% - 120px - 42vh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))}
+.glass{background:linear-gradient(180deg,rgba(255,252,247,.74),rgba(246,240,232,.56));border:1px solid rgba(255,255,255,.72);box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 10px 28px rgba(70,52,36,.12);backdrop-filter:blur(18px) saturate(1.35);-webkit-backdrop-filter:blur(18px) saturate(1.35)}
+.status{position:absolute;left:8px;right:8px;top:calc(6px + env(safe-area-inset-top, 0px));z-index:3;display:flex;align-items:center;gap:8px;min-height:40px;padding:4px 10px;border-radius:18px;pointer-events:none;animation:breath 5.6s ease-in-out infinite}
+.status strong,.status span,.status a{pointer-events:auto}
+.status strong{font-size:12px;letter-spacing:.06em;white-space:nowrap}
+.status span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.status a{min-height:44px;display:inline-flex;align-items:center;white-space:nowrap}
+@keyframes breath{50%{box-shadow:inset 0 1px 0 rgba(255,255,255,.95),0 12px 30px rgba(226,194,122,.32)}}
+.dock{position:absolute;left:0;right:0;bottom:0;z-index:3;display:flex;flex-direction:column;gap:8px;padding:0 8px calc(8px + env(safe-area-inset-bottom, 0px));pointer-events:none}
+.dock nav,.dock #sheet{pointer-events:auto}
+.dock nav{display:flex;gap:4px;padding:4px;border-radius:22px}
+.dock nav button{flex:1;min-width:0;min-height:44px;padding:0 2px;border-radius:16px;font-size:14px;white-space:nowrap}
+.dock nav button:active{transform:scale(.96)}
+#sheet{max-height:42vh;overflow:auto;border-radius:22px;padding:10px 12px;touch-action:pan-y;transition:max-height .42s cubic-bezier(.2,1.15,.32,1),opacity .28s ease,transform .42s cubic-bezier(.2,1.15,.32,1)}
+#sheet.shut{max-height:0;opacity:0;padding-top:0;padding-bottom:0;overflow:hidden;pointer-events:none;border-width:0;transform:translateY(12px)}
+.quiet,#lookLine,#legacyNote,#playBox p{margin:0 0 8px;font-size:12px;color:#5c4636}
+.tools,#playBox{display:flex;flex-wrap:wrap;gap:8px}
+.tools button,#playBox button{min-height:44px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.72)}
+#buildbar{display:flex;gap:8px;overflow-x:auto;padding-bottom:8px;scrollbar-width:none}
+#buildbar[hidden]{display:none}
+#farmbox,#petbox,#lifebox{display:flex;flex-direction:column;gap:8px;max-height:34vh;overflow:auto;margin-bottom:8px;padding:10px 12px;border-radius:16px;background:rgba(255,250,243,.72);border:1px solid rgba(255,255,255,.72)}
+#lifebox{max-height:36vh}
+#farmbox[hidden],#petbox[hidden],#lifebox[hidden],#exploreBox[hidden],#playBox[hidden]{display:none}
+#farmbox .row,#petbox .row,#lifebox .row{display:flex;flex-wrap:wrap;gap:8px}
+#farmbox button,#petbox button,#petbox input,#lifebox button,#lifebox input,#lifebox select{min-height:44px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.8)}
+#lifebox textarea{min-height:72px;width:100%;padding:8px 12px;border-radius:16px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.8)}
+#farmbox p,#petbox p,#lifebox p{margin:0;font-size:12px;color:#5c4636}
+#lifebox img{display:block;max-width:100%;border-radius:12px}
+#coopbox{position:absolute;z-index:5;display:flex;flex-direction:column;gap:8px;width:min(280px,calc(100% - 24px));max-height:46vh;overflow:auto;padding:12px;border-radius:22px;background:rgba(255,250,243,.42);border:1px solid rgba(255,255,255,.72);box-shadow:0 18px 40px rgba(90,60,40,.16);backdrop-filter:blur(18px) saturate(1.35);-webkit-backdrop-filter:blur(18px) saturate(1.35)}
+#coopbox[hidden]{display:none}
+#coopbox button{min-height:44px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.72)}
+#coopbox button:disabled{opacity:.45}
+#coopbox p{margin:0;font-size:12px;color:#5c4636}
+#coopbox img{display:block;border-radius:12px}
+#buildbar button,#buildbar span{flex:none;min-height:44px;display:inline-flex;align-items:center;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.8)}
+#chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:8px;scrollbar-width:none}
+#chips button{flex:none;min-height:44px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.72)}
+.bubble{position:absolute;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom, 0px));z-index:4;margin:0;border-radius:16px;padding:8px 12px;background:rgba(255,250,243,.72);border:1px solid rgba(255,255,255,.8);box-shadow:inset 0 1px 0 rgba(255,255,255,.8);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);font-size:12px;pointer-events:none}
+.stage.sheet-open .bubble{bottom:calc(42vh + 76px + env(safe-area-inset-bottom, 0px))}
+#interact{bottom:calc(118px + env(safe-area-inset-bottom, 0px));pointer-events:auto;max-height:28vh;overflow:auto}
+.stage.sheet-open #interact{bottom:calc(42vh + 118px + env(safe-area-inset-bottom, 0px))}
+#interact[hidden]{display:none}
+#interact p{margin:4px 0}
+#interact .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+#interact button{min-height:44px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.8)}
+#interact button:disabled{opacity:.45}
+@media (prefers-reduced-motion:reduce){
+  .status{animation:none}
+  #sheet{transition:none}
+  .dock nav button:active{transform:none}
+}
+body.still .status{animation:none}
+body.still #sheet{transition:none}
+@media (max-width:360px){
+  .dock nav button{font-size:13px}
+  .status strong{font-size:11px}
+}
+@media(orientation:landscape) and (max-height:500px){
+  .quiet{display:none}
+  #map{top:calc(46px + env(safe-area-inset-top, 0px));height:calc(100% - 106px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))}
+  .stage.sheet-open #map{height:calc(100% - 106px - 34vh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))}
+  #sheet{max-height:34vh}
+  .stage.sheet-open .bubble{bottom:calc(34vh + 68px + env(safe-area-inset-bottom, 0px))}
+  .stage.sheet-open #interact{bottom:calc(34vh + 108px + env(safe-area-inset-bottom, 0px))}
+}
+</style>
+</head>
+<body>
+<main class="stage">
+  <header class="status glass" id="statusBar">
+    <strong>ORBIT · OUR LIFE</strong>
+    <span id="presence">对方的在线状态会显示在这里。</span>
+    <a href="/">返回首页</a>
+  </header>
+  <canvas id="map" aria-label="屋前庭院"></canvas>
+  <div id="coopbox" hidden></div>
+  <p id="inspector" class="bubble">点地面走路。点物体会走到跟前。拖动和双指缩放只移动画面。</p>
+  <div id="interact" class="bubble" hidden></div>
+  <div class="dock">
+    <div id="sheet" class="glass shut">
+      <div id="exploreBox" hidden>
+        <p class="quiet">同一张地图上的地点。两个人的脸部照片尚未开放。画面用同一套绘本笔触。</p>
+        <p id="legacyNote"></p>
+        <p id="lookLine"></p>
+        <div id="chips" aria-label="地点"></div>
+        <div class="tools">
+          <button id="zoomIn" type="button" aria-label="放大">放大</button>
+          <button id="zoomOut" type="button" aria-label="缩小">缩小</button>
+          <button id="resetView" type="button" aria-label="复位视角">复位</button>
+          <button id="stopMove" type="button" aria-label="停下">停下</button>
+          <button id="qualityToggle" type="button">标准画质</button>
+          <button id="motionToggle" type="button">动态随系统</button>
+        </div>
+      </div>
+      <div id="playBox" hidden>
+        <button id="farmToggle" type="button">田地</button>
+        <button id="petToggle" type="button">猫咪</button>
+        <p>点对方的角色可以一起互动。田地和猫咪从这里打开。</p>
+      </div>
+      <div id="lifebox" hidden></div>
+      <div id="petbox" hidden></div>
+      <div id="farmbox" hidden></div>
+      <div id="buildbar" hidden></div>
+    </div>
+    <nav class="glass" aria-label="操作">
+      <button id="exploreToggle" type="button">探索</button>
+      <button id="playToggle" type="button">互动</button>
+      <button id="buildToggle" type="button">建造</button>
+      <button id="lifeToggle" type="button">记录</button>
+    </nav>
+  </div>
+</main>
+<script type="module" src="/world/engine.js"></script>
+<script>
+fetch("/api/world",{credentials:"same-origin"}).then(r=>r.json()).then(data=>{
+  const wanted=new URLSearchParams(location.search).get("place")||"";
+  const place=(data.places||[]).find(item=>item.legacyKey===wanted);
+  const note=document.getElementById("legacyNote");
+  if(place) note.textContent=(place.legacyName?"原来的「"+place.legacyName+"」":"这个入口")+"已经并入同一张地图，对应「"+place.name+"」。现在不能单独进入。";
+}).catch(()=>{});
+</script>
+</body>
+</html>

@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#10101b"><meta name="robots" content="noindex, nofollow"><title>ORBIT · 星轨运营控制台</title>
+<style>
+:root{color-scheme:dark;--bg:#11121c;--panel:#1b1c2a;--line:#e3d9f018;--ink:#f2eff7;--muted:#a9a9bf;--pink:#e6bed9;--blue:#b4c7fd;--mint:#a6decb;--amber:#f3cb93;--red:#f5aeb7;--radius:20px;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+*{box-sizing:border-box}html{scroll-behavior:auto}body{margin:0;background:radial-gradient(ellipse at 80% 0%,#34304c66,transparent 45%),radial-gradient(ellipse at 15% 40%,#57425f2b,transparent 65%),var(--bg);min-height:100vh;color:var(--ink);font-size:14px}button,input,select,textarea{font:inherit}button,a{-webkit-tap-highlight-color:transparent;touch-action:manipulation}button{cursor:pointer;color:inherit;border:0;background:none}a{color:inherit;text-decoration:none}button:disabled{opacity:.4;cursor:not-allowed}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--pink);outline-offset:3px}button:active:not(:disabled){transform:scale(.98)}button,a{transition:background .18s,transform .18s,opacity .18s}svg.icon{height:20px;width:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;display:block;flex:none}
+.app{display:grid;grid-template-columns:228px minmax(0,1fr);min-height:100vh}.sidebar{position:sticky;top:0;height:100dvh;overflow-y:auto;padding:22px 13px 16px;display:flex;flex-direction:column;gap:20px;background:linear-gradient(155deg,#262437c7,#13131ed9);border-right:1px solid var(--line);backdrop-filter:blur(22px)}.brand{display:flex;gap:12px;align-items:center;padding:4px 9px}.brand-symbol{width:42px;height:42px;display:grid;place-items:center;background:radial-gradient(circle at 25% 20%,#f8e8f1,#c9a8cd 37%,#646893 75%,#32344e);border-radius:14px;box-shadow:inset 0 1px 2px #fff9,0 6px 22px #c6b4e52b;color:#292238}.brand-symbol svg{width:29px;height:29px;transform:rotate(-28deg)}.brand strong{display:block;letter-spacing:.22em;font-weight:600;font-size:15px}.brand small{display:block;color:var(--muted);font-size:9px;letter-spacing:.12em;margin-top:3px}.nav-title{padding:7px 10px 5px;font-size:10px;letter-spacing:.16em;color:#9695ad}.nav-list{display:grid;gap:3px}.nav-item{display:flex;align-items:center;gap:10px;text-align:left;width:100%;min-height:44px;color:#c2bfd3;padding:10px;border-radius:12px;font-size:13px}.nav-item .icon{width:18px;height:18px}.nav-item:hover{background:#fff0fa0a;color:#fff}.nav-item.active{background:linear-gradient(135deg,#e6c3e32b,#8c99cf21);box-shadow:inset 0 0 0 1px #eedaf231,inset 0 1px 1px #fff1;color:#f2d9ec}.nav-item .nav-number{margin-left:auto;color:var(--amber);font-size:10px;background:#ffc78218;border-radius:6px;padding:3px 6px}.side-foot{margin-top:auto;padding:10px;border-radius:14px;border:1px solid var(--line);background:#fff1;display:grid;gap:10px}.side-foot small{font-size:10px;color:var(--muted);line-height:1.5}.side-foot .name{font-size:12px}.side-foot a{font-size:11px;color:var(--pink);display:flex;align-items:center;gap:5px}
+.main{min-width:0;padding:20px clamp(18px,3vw,38px) 35px;max-width:1540px;width:100%;margin:0 auto}.topbar{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:46px;margin-bottom:23px}.breadcrumbs{font-size:12px;color:var(--muted);display:flex;gap:8px;align-items:center}.breadcrumbs strong{color:#eee3f2;font-weight:500}.toolbar{display:flex;gap:8px;align-items:center}.control{border:1px solid var(--line);border-radius:12px;min-height:42px;padding:9px 12px;background:#fff1;color:#d7d1e6;display:inline-flex;align-items:center;gap:7px;white-space:nowrap;font-size:12px}.control .icon{width:17px;height:17px}.search-control{min-width:145px;justify-content:flex-start}.shortcut{color:#b7aec8;font-size:10px;margin-left:auto}.avatar{height:40px;width:40px;border-radius:13px;background:linear-gradient(145deg,#edccdf,#7e86b4);color:#2d273e;font-weight:600;font-size:14px;display:grid;place-items:center;border:1px solid #fff6}.badge{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:8px;font-size:10px;line-height:1.5;white-space:nowrap;background:#b4c6ed16;color:#c1d1f4;border:1px solid #b4c6ed25}.badge.good{color:var(--mint);background:#a6decb13;border-color:#a6decb24}.badge.warn{color:var(--amber);background:#f3cb9316;border-color:#f3cb9325}.badge.bad{color:var(--red);background:#f5aeb719;border-color:#f5aeb725}.badge.neutral{color:#c2b9cf;background:#b6accc13;border-color:#b6accc20}
+.banner{display:flex;align-items:center;gap:8px;justify-content:space-between;background:#e9c6e50a;border:1px solid #dec6de24;border-radius:12px;padding:9px 12px;margin-bottom:18px;color:#c9bed5;font-size:11px;line-height:1.65}.banner strong{color:#f1d3e8;font-weight:500}.banner a{color:var(--blue);white-space:nowrap}
+.page-title{display:flex;align-items:end;justify-content:space-between;gap:12px;margin-bottom:18px}.eyebrow{font-size:10px;font-weight:600;letter-spacing:.15em;color:var(--pink);text-transform:uppercase}.page-title h1{font-weight:500;letter-spacing:-.03em;font-size:clamp(27px,4.7vw,39px);line-height:1.2;margin:7px 0 6px}.page-title p{font-size:12px;color:var(--muted);line-height:1.55;margin:0}.glass{border:1px solid var(--line);border-radius:var(--radius);background:linear-gradient(145deg,#ffffff0b,#ffffff05 43%,#17182747);box-shadow:inset 0 1px 1px #fff1,0 12px 28px #07081827;position:relative;overflow:hidden}.glass:before{content:"";position:absolute;pointer-events:none;top:0;left:12%;width:30%;height:1px;background:linear-gradient(90deg,transparent,#eed7ed55,transparent)}
+.hero{padding:21px 22px;margin-bottom:18px;display:flex;align-items:center;justify-content:space-between;gap:18px;min-height:158px;background:radial-gradient(ellipse at 85% 35%,#c5a7ed22,transparent 55%),linear-gradient(135deg,#55415b52,#29304950 67%,#2c314959);border-radius:24px}.hero h2{font-weight:500;font-size:25px;margin:8px 0 6px;letter-spacing:-.01em}.hero p{color:#c7c3da;font-size:12px;line-height:1.6;margin:0 0 16px;max-width:440px}.hero-art{flex:none;width:185px;height:116px;position:relative}.hero-art svg{position:absolute;inset:0;width:100%;height:100%}.hero-orb{position:absolute;top:27px;left:27px;width:62px;height:62px;border-radius:50%;background:radial-gradient(circle at 25% 20%,#fff,#f5c7de 25%,#ad83bb 48%,#51476f 79%,#e6cde9);box-shadow:inset 0 0 1px 1px #fff9,0 0 30px #e7b5d94d;animation:float 7s ease-in-out infinite}.hero-orb.b{top:42px;left:108px;width:48px;height:48px;background:radial-gradient(circle at 25% 20%,#fff,#d2e4ff 25%,#8a9fce 48%,#4f5c88 79%,#caddfa);animation-delay:-3s}.hero-orb.tiny{top:13px;left:131px;height:10px;width:10px;background:#ebe0fc;box-shadow:0 0 15px #e7d7ff}
+@keyframes float{50%{transform:translateY(-5px)}}.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:41px;border:1px solid #e1cfe02c;border-radius:12px;padding:9px 13px;font-size:12px;font-weight:500;background:#fff1;color:#e6dcef;white-space:nowrap}.btn .icon{width:16px;height:16px}.btn:hover{background:#fff2}.btn.primary{background:linear-gradient(120deg,#f7e1e5,#dac6ee,#bac9f5);color:#28243a;border-color:#f4d8ee;box-shadow:0 4px 15px #c1b2ee23;font-weight:600}.btn.danger{border-color:#f5aeb75c;color:#ffc6ce;background:#f5aeb712}.btn.small{min-height:36px;font-size:11px;padding:7px 10px}.btn.wide{width:100%}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:18px}.kpi{padding:15px 14px;text-align:left;min-height:126px;display:flex;flex-direction:column;justify-content:space-between;gap:8px}.kpi-line{display:flex;align-items:center;justify-content:space-between;gap:6px;color:var(--muted);font-size:12px}.kpi-icon{width:35px;height:35px;display:grid;place-items:center;background:#ead1ef12;border:1px solid #ead1ef1e;border-radius:11px;color:var(--pink)}.kpi-icon .icon{width:18px;height:18px}.kpi strong{font-size:30px;font-weight:500;font-variant-numeric:tabular-nums;letter-spacing:-.04em;color:#f3e8f5;line-height:1}.kpi small{font-size:10px;color:var(--muted)}.kpi:nth-child(2) .kpi-icon{color:var(--blue);background:#b7caff15}.kpi:nth-child(3) .kpi-icon{color:var(--mint);background:#b4e2d318}.kpi:nth-child(4) .kpi-icon{color:var(--amber);background:#e5b56b18}
+.dashboard-row{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:12px;margin-bottom:18px}.panel{padding:17px}.panel-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}.panel-head h2{font-size:16px;font-weight:500;margin:0}.panel-head p{font-size:11px;color:var(--muted);margin:4px 0 0}.seg{display:flex;gap:2px;min-width:0;border:1px solid var(--line);padding:3px;border-radius:10px;background:#11121e80}.seg button{min-height:33px;padding:7px 8px;font-size:11px;border-radius:7px;color:var(--muted);white-space:nowrap}.seg button.active{color:var(--ink);background:#d5c0e426;box-shadow:inset 0 1px 1px #fff2}.chart-wrap{position:relative;min-height:226px;margin:8px 0 0}.chart-wrap svg{display:block;width:100%;height:200px;overflow:visible}.chart-note{font-size:10px;color:var(--muted);display:flex;justify-content:space-between;gap:5px}.legend{display:flex;gap:9px;flex-wrap:wrap;margin-bottom:10px}.legend span{display:flex;align-items:center;gap:5px;font-size:10px;color:var(--muted)}.legend i{width:8px;height:8px;border-radius:50%;background:var(--pink)}.legend i.blue{background:var(--blue)}
+.todo{display:grid;gap:6px}.todo button{width:100%;min-height:66px;text-align:left;display:flex;align-items:center;gap:10px;padding:10px;background:#ffffff06;border:1px solid #ffffff0a;border-radius:12px}.todo button:hover{background:#fff1}.todo .mini-icon{width:35px;height:35px;border-radius:10px;display:grid;place-items:center;background:#e9c4e315;color:var(--pink)}.todo .mini-icon .icon{width:18px;height:18px}.todo strong{font-weight:500;font-size:13px;display:block;margin:0 0 4px}.todo small{font-size:10px;color:var(--muted);display:block}.todo .count{margin-left:auto;font-size:18px;color:var(--amber);font-variant-numeric:tabular-nums}.todo .chev{width:15px;height:15px;color:var(--muted)}
+.list-card{padding:16px}.filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:13px}.field-input,.filters select{min-height:42px;border-radius:11px;border:1px solid var(--line);background:#11121e87;color:var(--ink);padding:10px 12px;font-size:16px;min-width:0}.filters .field-input{flex:1;min-width:150px;font-size:14px}.filters select{font-size:13px;max-width:155px}.filters .btn{flex:none}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;line-height:1.4}th{padding:10px 10px;background:#11121e40;color:#aeadc5;font-size:11px;font-weight:500}td{padding:12px 10px;border-bottom:1px solid #e3d9f00e;font-size:12px;color:#ded9e8}tr:last-child td{border-bottom:none}tbody tr:hover{background:#ffffff06}.row-main{display:flex;gap:8px;align-items:center;white-space:normal;min-width:0}.row-main strong{font-size:13px;font-weight:500;color:#f1eaf4;display:block}.row-main small{display:block;font-size:10px;color:var(--muted);margin-top:4px}.user-orb{width:34px;height:34px;border-radius:11px;flex:none;display:grid;place-items:center;background:radial-gradient(circle at 25% 20%,#f7e8ef,#c3accf 38%,#6f78ab 85%);color:#2b263a;font-size:15px;border:1px solid #fff4}.page-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11px;color:var(--muted);padding-top:11px}.page-foot .btn{min-height:36px}.pages{display:flex;gap:6px}.empty{padding:35px;text-align:center;color:var(--muted);font-size:13px}.table-title{font-size:16px;font-weight:500;margin:0}.small-muted{font-size:11px;color:var(--muted);line-height:1.6}.module-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}.module{padding:15px;min-height:157px;display:flex;flex-direction:column;justify-content:space-between;gap:10px}.module .module-top{display:flex;justify-content:space-between;align-items:center;gap:5px}.module strong{font-size:15px;font-weight:500}.module p{font-size:11px;color:var(--muted);line-height:1.6;margin:5px 0}.module .btn{min-height:37px}.module .icon{color:var(--pink)}
+.mobile-nav{display:none}.dialog{width:min(calc(100% - 24px),520px);max-height:calc(100dvh - 26px);border:1px solid #e9d5ef55;border-radius:24px;color:var(--ink);background:linear-gradient(145deg,#302b40,#1b1c2b 85%);box-shadow:0 28px 100px #070613b0,inset 0 1px 1px #fff4;padding:19px;overflow:auto}.dialog::backdrop{background:#080914ba;backdrop-filter:blur(5px)}.dialog[open]{animation:enter .26s ease both}@keyframes enter{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}.dialog-top{display:flex;justify-content:space-between;align-items:center;gap:9px;margin-bottom:14px}.dialog-top h2{font-size:18px;font-weight:500;margin:0}.icon-btn{height:41px;width:41px;display:grid;place-items:center;border:1px solid var(--line);border-radius:12px;background:#fff1;flex:none}.dialog-body p{font-size:13px;color:var(--muted);line-height:1.7;margin:8px 0 13px}.dialog-body .btn+.btn{margin-top:8px}.detail-list{display:grid;gap:1px;border:1px solid var(--line);border-radius:14px;overflow:hidden;margin:12px 0}.detail-line{background:#fff1;padding:10px 12px;display:flex;gap:8px;justify-content:space-between;line-height:1.5;font-size:12px}.detail-line span:first-child{color:var(--muted);flex:none}.detail-line span:last-child{text-align:right;overflow-wrap:anywhere;word-break:break-word}.form-label{display:block;font-size:12px;color:var(--muted);margin:10px 0}.form-label input,.form-label textarea,.form-label select{display:block;width:100%;min-height:44px;border-radius:12px;background:#141321a0;border:1px solid #fff3;color:var(--ink);padding:11px;margin-top:6px;font-size:16px}.form-label textarea{height:82px;resize:vertical}.check{display:flex;align-items:flex-start;gap:8px;color:#dbd2e6;font-size:12px;line-height:1.6;margin:13px 0 16px}.check input{height:19px;width:19px;accent-color:var(--pink);flex:none}.dialog-note{font-size:12px;color:var(--pink);line-height:1.6;margin-top:10px}.dialog-note:empty{display:none}.dialog-actions{display:flex;gap:7px;flex-wrap:wrap}.dialog-actions .btn{flex:1}.dialog-actions .btn+.btn{margin:0}.search-results{display:grid;gap:7px;margin-top:11px}.search-result{display:flex;align-items:center;justify-content:space-between;text-align:left;width:100%;min-height:46px;padding:10px 12px;background:#fff1;border:1px solid var(--line);border-radius:11px;font-size:13px;gap:8px}.search-result small{color:var(--muted);font-size:10px}.toast{position:fixed;z-index:12;right:22px;bottom:20px;max-width:calc(100% - 30px);padding:12px 16px;background:#383146f2;border:1px solid #eed5e747;color:var(--ink);border-radius:14px;font-size:12px;box-shadow:0 12px 35px #08061580;opacity:0;transform:translateY(6px);pointer-events:none;transition:.2s}.toast.show{opacity:1;transform:translateY(0)}
+.note-card{border:1px solid #bdc8e82b;background:#b7caff0a;border-radius:13px;padding:12px 14px;font-size:12px;color:var(--muted);line-height:1.65;margin:12px 0}.note-card strong{color:var(--blue)}.permission-list{display:grid;gap:8px}.permission-list button{min-height:51px;border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;background:#fff1;border-radius:12px;color:var(--muted);text-align:left}.permission-list button[aria-pressed=true]{border-color:var(--pink);color:var(--pink)}.login-demo{padding:21px;border:1px solid #e8cee93b;border-radius:20px;background:radial-gradient(ellipse at 80% 0%,#c6a8e328,transparent 60%),#292639}.login-demo h3{font-size:25px;font-weight:500;margin:6px 0 10px}.login-demo input:disabled{opacity:.75}.login-demo .btn{margin-top:8px}.status-line{display:flex;align-items:center;gap:6px}.dot{width:6px;height:6px;border-radius:50%;background:var(--mint);box-shadow:0 0 10px #a6decb77}.mobile-only{display:none}.page-content{animation:enter .27s ease both}[hidden]{display:none!important}.motion-off *, .motion-off *:before,.motion-off *:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+@media(max-width:1100px){.app{grid-template-columns:196px minmax(0,1fr)}.sidebar{padding:19px 10px}.brand{padding-left:5px}.hero-art{width:150px;transform:scale(.88);transform-origin:right}.dashboard-row{grid-template-columns:1fr}.module-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.search-control{min-width:125px}}
+@media(max-width:760px){.app{display:block}.sidebar{display:none}.main{padding:calc(12px + env(safe-area-inset-top,0px)) 14px calc(100px + env(safe-area-inset-bottom,0px));max-width:550px}.topbar{margin-bottom:14px}.breadcrumbs{gap:6px}.breadcrumbs span{display:none}.breadcrumbs strong{font-size:15px;letter-spacing:.05em}.mobile-only{display:block}.toolbar{gap:6px}.toolbar .control{padding:9px;min-height:43px;width:43px;justify-content:center}.toolbar .control span,.shortcut{display:none}.toolbar .avatar{width:43px;height:43px}.banner{margin-bottom:15px;align-items:flex-start;gap:5px;font-size:10px}.page-title{margin-bottom:15px}.page-title h1{font-size:29px}.page-title p{font-size:11px}.page-title .btn{font-size:11px;padding:8px 10px}.hero{padding:15px;min-height:150px;gap:0;margin-bottom:12px;border-radius:20px;overflow:hidden}.hero h2{font-size:20px}.hero p{font-size:11px;margin-bottom:12px}.hero-art{width:112px;transform:scale(.77);height:118px;transform-origin:left center;margin-right:4px}.hero .btn{min-height:38px;font-size:11px}.kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:13px}.kpi{padding:12px;min-height:117px}.kpi strong{font-size:28px}.kpi-icon{height:30px;width:30px}.dashboard-row{gap:10px;margin-bottom:12px}.panel{padding:13px}.panel-head h2{font-size:15px}.chart-wrap{min-height:206px}.chart-wrap svg{height:184px}.list-card{padding:12px}.filters .field-input{min-width:calc(100% - 0px);flex:1 0 100%;font-size:16px}.filters select{flex:1;max-width:none;font-size:14px;min-height:44px}.filters .btn{min-height:44px}.tablewrap{overflow:visible}.responsive-table{display:block;white-space:normal}.responsive-table thead{display:none}.responsive-table tbody,.responsive-table tr{display:block}.responsive-table tr{border:1px solid var(--line);border-radius:14px;padding:9px 11px;margin-bottom:9px;background:#fff1}.responsive-table td{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0;border:0;min-height:29px;text-align:right;font-size:12px;white-space:normal;overflow-wrap:anywhere}.responsive-table td:first-child{padding:0 0 9px;margin-bottom:3px;border-bottom:1px solid var(--line);text-align:left}.responsive-table td:first-child:before{display:none}.responsive-table td:not(:first-child):before{content:attr(data-label);font-size:11px;color:var(--muted);flex:none;text-align:left}.responsive-table td:last-child .btn{min-height:42px}.responsive-table .row-main{width:100%}.page-foot{flex-wrap:wrap}.module-grid{grid-template-columns:1fr 1fr;gap:9px}.module{padding:11px;min-height:147px}.module strong{font-size:13px}.module p{font-size:10px}.mobile-nav{position:fixed;z-index:8;bottom:0;left:0;right:0;display:flex;justify-content:center;padding:6px 12px calc(10px + env(safe-area-inset-bottom,0px));background:linear-gradient(0deg,var(--bg),transparent);pointer-events:none}.mobile-nav-inner{display:flex;align-items:center;justify-content:space-around;width:min(100%,520px);border:1px solid #ead2ed36;background:linear-gradient(135deg,#433a52d9,#1f2034e9);backdrop-filter:blur(22px);border-radius:23px;padding:5px;box-shadow:0 13px 30px #08091470;pointer-events:auto;gap:3px}.mobile-nav button{display:flex;flex:1;min-width:0;min-height:50px;justify-content:center;align-items:center;flex-direction:column;gap:3px;color:var(--muted);border-radius:17px;font-size:10px;padding:4px 2px}.mobile-nav .active{color:#f7e3f4;background:#e5c5e523;box-shadow:inset 0 0 0 1px #ebd5ee31}.mobile-nav svg.icon{width:20px;height:20px}.dialog{margin:auto auto max(10px,env(safe-area-inset-bottom,0px));padding:16px;max-height:calc(100dvh - 22px)}.toast{bottom:calc(86px + env(safe-area-inset-bottom,0px));left:50%;right:auto;width:max-content;transform:translate(-50%,6px);text-align:center}.toast.show{transform:translate(-50%,0)}}
+@media(max-width:355px){.main{padding-left:11px;padding-right:11px}.hero h2{font-size:18px}.hero-art{width:82px;transform:scale(.6)}.page-title h1{font-size:25px}.kpi-line{font-size:11px}.kpi strong{font-size:25px}.module-grid{grid-template-columns:1fr}.panel-head{gap:4px}.seg button{padding:6px}.toolbar{gap:3px}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style></head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="i-orbit" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><ellipse cx="12" cy="12" rx="11" ry="4"/></symbol>
+<symbol id="i-home" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
+<symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20v-3a7 7 0 0 1 14 0v3M16 5a3.5 3.5 0 0 1 0 7m2 2c3 1 4 3 4 6"/></symbol>
+<symbol id="i-heart" viewBox="0 0 24 24"><path d="M20.8 8.5c0 4.6-8.8 10.1-8.8 10.1S3.2 13.1 3.2 8.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 8.8 1.5Z"/></symbol>
+<symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="8" r="5"/><path d="m12 12 9 9m-4-4 3-3m-6 0 3-3"/></symbol>
+<symbol id="i-flag" viewBox="0 0 24 24"><path d="M4 21V3m0 2c6-5 10 5 16 0v11c-6 5-10-5-16 0"/></symbol>
+<symbol id="i-box" viewBox="0 0 24 24"><path d="m12 3 9 5v9l-9 5-9-5V8l9-5ZM3 8l9 5 9-5m-9 5v9"/></symbol>
+<symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2.5" fill="#212234"/><circle cx="15" cy="12" r="2.5" fill="#212234"/><circle cx="10" cy="18" r="2.5" fill="#212234"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 21 7v6c0 5-5 8-9 9-4-1-9-4-9-9V7l9-4Z"/><path d="m8 12 3 3 5-6"/></symbol>
+<symbol id="i-log" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h6m-6 5h6m-6 5h4"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></symbol>
+<symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+<symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 8a9 9 0 1 0 0 8M20 3v5h-5"/></symbol>
+<symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+<symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M9 20a3 3 0 0 0 6 0"/></symbol>
+<symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></symbol>
+<symbol id="i-site" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M7 6.5h1m2 0h1"/></symbol>
+</defs></svg>
+<div class="app"><aside class="sidebar" aria-label="后台主导航">
+<div class="brand"><div class="brand-symbol"><svg class="icon"><use href="#i-orbit"/></svg></div><div><strong>ORBIT</strong><small>CONTROL CENTER</small></div></div>
+<div id="sideNav"></div>
+<div class="side-foot"><div class="status-line"><span class="dot"></span><span class="name" id="sideRole">正在确认身份</span></div><small>不读取情侣私信，也不显示完整邀请码。</small><a href="/">返回前台 <svg class="icon" style="width:13px;height:13px"><use href="#i-arrow"/></svg></a></div>
+</aside>
+<main class="main">
+<header class="topbar"><div class="breadcrumbs"><span>ORBIT / 运营中心</span><strong id="crumb">总览</strong></div><div class="toolbar"><button class="control search-control" id="globalSearch" type="button" aria-label="搜索账号或空间"><svg class="icon"><use href="#i-search"/></svg><span>全局搜索</span><span class="shortcut">Ctrl K</span></button><button id="notices" class="control" type="button" aria-label="需要留意的事项"><svg class="icon"><use href="#i-bell"/></svg><span>待处理</span></button><button class="avatar" id="account" type="button" aria-label="当前管理员">·</button></div></header>
+<div class="banner" id="banner"><span><strong>正在确认身份</strong> · 未确认前不会读取账号。</span><a href="/login?next=/admin">登录</a></div>
+<div id="content" class="page-content"></div>
+</main></div>
+<div class="mobile-nav"><nav id="mobileNav" class="mobile-nav-inner" aria-label="手机端后台导航"></nav></div>
+<dialog id="dialog" class="dialog" aria-labelledby="dialogTitle"><div class="dialog-top"><h2 id="dialogTitle">操作详情</h2><button class="icon-btn" id="close" type="button" aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button></div><div class="dialog-body" id="dialogBody"></div><div id="dialogNote" class="dialog-note" role="status" aria-live="polite"></div></dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), $all=s=>Array.from(document.querySelectorAll(s));
+const icon=name=>'<svg class="icon" aria-hidden="true"><use href="#i-'+name+'"/></svg>';
+const esc=value=>String(value==null?'':value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const nav=[{id:'overview',name:'总览',icon:'home',group:'工作台'},{id:'users',name:'用户管理',icon:'users',group:'用户与关系'},{id:'couples',name:'情侣空间',icon:'heart',group:'用户与关系'},{id:'invites',name:'邀请码管理',icon:'key',group:'用户与关系'},{id:'moderation',name:'内容审核',icon:'flag',group:'内容与运营'},{id:'modules',name:'前台模块',icon:'box',group:'内容与运营'},{id:'assets',name:'资源管理',icon:'site',group:'内容与运营'},{id:'security',name:'权限与安全',icon:'shield',group:'系统管理'},{id:'logs',name:'操作审计',icon:'log',group:'系统管理'}];
+const labels={active:'正常',disabled:'已停用',used:'已使用',expired:'已过期',revoked:'已撤销',visible:'正常展示',hidden:'已下架'};
+let me=null, admin=false, page='overview', query='', filter='all', pageNum=1, range=7, metric='both', counts=null, toastTimer=0, dialogFocus=null, rows=[];
+const dialog=$('dialog'), body=$('dialogBody');
+function when(ms){const t=Number(ms);if(!t)return '—';const d=new Date(t),p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())}
+function notify(msg){if(dialog.open)$('dialogNote').textContent=msg;$('toast').textContent=msg;$('toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('show'),2600)}
+function badge(status){const tone=status==='active'||status==='visible'||status==='used'?'good':status==='hidden'?'warn':status==='disabled'||status==='revoked'?'bad':'neutral';return '<span class="badge '+tone+'">'+esc(labels[status]||status)+'</span>'}
+async function call(path,payload){
+ const res=await fetch(path,{method:payload?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:payload?{'Content-Type':'application/json'}:undefined,body:payload?JSON.stringify(payload):undefined});
+ const data=await res.json().catch(()=>({ok:false,error:'响应无法读取'}));
+ if(res.status===401){location.assign('/login?next=/admin');throw new Error('请先登录')}
+ if(!res.ok||!data||data.ok!==true)throw new Error(data&&data.error||'没有完成');
+ return data;
+}
+function open(title,markup){if(!dialog.open)dialogFocus=document.activeElement;$('dialogTitle').textContent=title;$('dialogNote').textContent='';body.innerHTML=markup;if(!dialog.open)dialog.showModal()}
+function close(){if(dialog.open)dialog.close()}
+$('close').type='button';$('close').onclick=close;
+dialog.addEventListener('close',()=>{if(dialogFocus&&document.contains(dialogFocus))dialogFocus.focus()});
+function go(next,nextFilter){if(!nav.some(item=>item.id===next))return;page=next;query='';filter=nextFilter||'all';pageNum=1;close();window.scrollTo({top:0,behavior:'auto'});load()}
+function navButton(item){const flag=item.id==='moderation'&&counts&&counts.posts&&counts.posts.hidden?'<span class="nav-number">'+counts.posts.hidden+'</span>':'';return '<button type="button" class="nav-item '+(item.id===page?'active':'')+'" data-go="'+item.id+'" '+(item.id===page?'aria-current="page"':'')+'>'+icon(item.icon)+'<span>'+item.name+'</span>'+flag+'</button>'}
+function renderNav(){
+ const groups=[...new Set(nav.map(item=>item.group))];
+ $('sideNav').innerHTML=groups.map(group=>'<div class="nav-title">'+group+'</div><div class="nav-list">'+nav.filter(item=>item.group===group).map(navButton).join('')+'</div>').join('');
+ $('mobileNav').innerHTML=['overview','users','moderation','couples'].map(id=>{const item=nav.find(entry=>entry.id===id);return '<button type="button" data-go="'+id+'" class="'+(page===id?'active':'')+'">'+icon(item.icon)+({overview:'总览',users:'用户',moderation:'审核',couples:'情侣'}[id])+'</button>'}).join('')+'<button type="button" id="more" class="'+(['invites','modules','assets','security','logs'].includes(page)?'active':'')+'">'+icon('more')+'更多</button>';
+ $('more').onclick=()=>{open('运营模块','<div class="nav-list">'+nav.map(navButton).join('')+'</div>');wire()};
+ $('crumb').textContent=nav.find(item=>item.id===page).name;
+ $('sideRole').textContent=(me&&me.nickName||'管理员')+' · 管理员';
+ $('account').textContent=Array.from(me&&me.nickName||'管')[0];
+ document.body.classList.toggle('motion-off',localStorage.getItem('orbit-admin-motion')==='off'||document.hidden);
+}
+function wire(){$all('[data-go]').forEach(node=>node.onclick=()=>go(node.dataset.go,node.dataset.filter||'all'))}
+function title(kicker,heading,text,extra){return '<div class="page-title"><div><div class="eyebrow">'+kicker+'</div><h1>'+heading+'</h1><p>'+text+'</p></div>'+(extra||'')+'</div>'}
+function table(headers,items){return '<div class="tablewrap"><table class="responsive-table"><thead><tr>'+headers.map(header=>'<th scope="col">'+esc(header)+'</th>').join('')+'</tr></thead><tbody>'+(items.length?items.map(cells=>'<tr>'+cells.map((cell,index)=>'<td data-label="'+esc(headers[index])+'">'+cell+'</td>').join('')+'</tr>').join(''):'<tr><td colspan="'+headers.length+'" class="empty">暂无符合条件的记录</td></tr>')+'</tbody></table></div>'}
+function person(name,sub){return '<div class="row-main"><span class="user-orb">'+esc(Array.from(String(name||'星'))[0])+'</span><span><strong>'+esc(name||'未命名')+'</strong><small>'+esc(sub||'')+'</small></span></div>'}
+function detailButton(id){return '<button type="button" class="btn small" data-detail="'+esc(id)+'">详情</button>'}
+function chart(points){
+ const list=points&&points.length?points:[{day:'今天',users:0,couples:0}];
+ const shown=list.length===1?[list[0],list[0]]:list;
+ const n=shown.length, users=shown.map(item=>item.users), couples=shown.map(item=>item.couples);
+ const max=Math.max(1,...users,...couples), W=470,H=176,left=32,right=10,top=9,bottom=25;
+ const x=i=>left+i*(W-left-right)/(n-1), y=value=>top+(max-value)*(H-top-bottom)/max;
+ const line=values=>values.map((value,index)=>(index?'L':'M')+x(index).toFixed(1)+','+y(value).toFixed(1)).join(' ');
+ const grid=Array.from({length:4},(_,index)=>{const value=Math.round(max*(3-index)/3);return '<text x="4" y="'+(y(value)+4)+'" font-size="10" fill="#a9a9bf">'+value+'</text>'});
+ const userLine=metric==='couples'?'':'<path d="'+line(users)+'" stroke="#e6bed9" fill="none" stroke-width="2.3" stroke-linecap="round"/>';
+ const coupleLine=metric==='users'?'':'<path d="'+line(couples)+'" stroke="#b4c7fd" fill="none" stroke-width="2.1" stroke-linecap="round"/>';
+ const labels=[0,Math.floor((n-1)/2),n-1].map(index=>'<text x="'+x(index)+'" y="170" text-anchor="'+(index===0?'start':index===n-1?'end':'middle')+'" font-size="10" fill="#a9a9bf">'+esc(shown[index].day)+'</text>').join('');
+ return '<svg viewBox="0 0 470 176" role="img" aria-label="注册与新的双人空间">'+grid.join('')+userLine+coupleLine+labels+'</svg>';
+}
+function overview(data){
+ const c=data.counts||{};
+ const postNote=c.posts?c.posts.hidden+' 条已下架':'原有工具中查看';
+ const card=(target,glyph,name,value,note,nextFilter)=>'<button type="button" class="kpi glass" data-go="'+target+'" data-filter="'+(nextFilter||'all')+'"><div class="kpi-line"><span>'+name+'</span><span class="kpi-icon">'+icon(glyph)+'</span></div><strong>'+esc(value)+'</strong><small>'+esc(note)+'</small></button>';
+ return title('01 / overview','运营总览','从一颗星的注册，到两个世界的连接。','<button type="button" class="btn" id="refresh">'+icon('refresh')+'刷新</button>')+
+  '<section class="hero glass"><div><div class="eyebrow">ORBIT CONTROL CENTER</div><h2>星轨运营控制台</h2><p>查看账号、双人空间和邀请。私信、密码和完整邀请码不会出现在这里。</p><button type="button" class="btn primary" data-go="moderation">查看公开内容 '+icon('arrow')+'</button></div><div class="hero-art" aria-hidden="true"><svg viewBox="0 0 185 116"><ellipse cx="93" cy="58" rx="89" ry="31" transform="rotate(-20 93 58)" fill="none" stroke="#e4c9e86b"/><ellipse cx="93" cy="58" rx="89" ry="31" transform="rotate(20 93 58)" fill="none" stroke="#b8c9f36b"/><circle cx="93" cy="58" r="47" fill="none" stroke="#e6d2ec70" stroke-dasharray="1 6"/></svg><span class="hero-orb"></span><span class="hero-orb b"></span><span class="hero-orb tiny"></span></div></section>'+
+  '<div class="kpis">'+card('users','users','用户总数',c.users,'含已停用账号')+card('couples','heart','有效双人空间',c.couples,'每个空间两位成员')+card('invites','key','有效邀请',c.invites,'只显示末两位','active')+card('moderation','flag','公开内容',c.posts?c.posts.total:'—',postNote,'hidden')+'</div>'+
+  '<div class="dashboard-row"><section class="glass panel"><div class="panel-head"><div><h2>注册与相遇</h2><p>按北京时间统计新的账号和双人空间</p></div><div class="seg"><button type="button" data-range="7" class="'+(range===7?'active':'')+'">7 日</button><button type="button" data-range="30" class="'+(range===30?'active':'')+'">30 日</button></div></div><div class="legend"><span><i></i>新注册</span><span><i class="blue"></i>新的双人空间</span></div><div class="chart-wrap">'+chart(data.trend)+'</div><div class="seg"><button type="button" data-metric="both" class="'+(metric==='both'?'active':'')+'">全部</button><button type="button" data-metric="users" class="'+(metric==='users'?'active':'')+'">仅注册</button><button type="button" data-metric="couples" class="'+(metric==='couples'?'active':'')+'">仅空间</button></div></section>'+
+  '<section class="glass panel"><div class="panel-head"><div><h2>需要留意</h2><p>数字来自当前数据库</p></div></div><div class="todo">'+
+  '<button type="button" data-go="users" data-filter="disabled"><span class="mini-icon">'+icon('users')+'</span><span><strong>已停用账号</strong><small>停用后会话会失效</small></span><span class="count">'+esc(c.disabled)+'</span></button>'+
+  '<button type="button" data-go="invites" data-filter="active"><span class="mini-icon">'+icon('key')+'</span><span><strong>未过期邀请</strong><small>可以撤销，不能查看完整邀请码</small></span><span class="count">'+esc(c.invites)+'</span></button>'+
+  '<button type="button" data-go="moderation" data-filter="hidden"><span class="mini-icon">'+icon('flag')+'</span><span><strong>已下架公开内容</strong><small>只处理公开帖子</small></span><span class="count">'+(c.posts?esc(c.posts.hidden):'—')+'</span></button>'+
+  '</div></section></div>'+
+  '<section class="glass panel"><div class="panel-head"><div><h2>最近操作</h2><p>只记录这个控制台里确认过的动作</p></div><button type="button" class="btn small" data-go="logs">查看全部</button></div>'+table(['时间','操作者','操作','对象'],(data.recent||[]).map(item=>[esc(when(item.createdAt)),esc(item.actor),esc(item.action),esc(item.target)]))+'</section>';
+}
+function filters(placeholder,options){
+ return '<div class="filters"><input class="field-input" id="query" placeholder="'+esc(placeholder)+'" aria-label="搜索" value="'+esc(query)+'"><select id="filter" aria-label="筛选">'+(options||[]).map(([value,label])=>'<option value="'+value+'" '+(filter===value?'selected':'')+'>'+label+'</option>').join('')+'</select><button type="button" class="btn" id="clear">重置</button><button type="button" class="btn" id="export">导出当前页</button></div>';
+}
+function footer(total){const pages=Math.max(1,Math.ceil(total/8));pageNum=Math.min(pageNum,pages);return '<div class="page-foot"><span>共 '+total+' 条 · 第 '+pageNum+' / '+pages+' 页</span><div class="pages"><button type="button" class="btn small" id="prev" '+(pageNum<=1?'disabled':'')+'>上一页</button><button type="button" class="btn small" id="next" '+(pageNum>=pages?'disabled':'')+'>下一页</button></div></div>'}
+function listShell(kicker,heading,text,placeholder,options,headers,cells,total){
+ return title(kicker,heading,text)+'<section class="glass list-card">'+filters(placeholder,options)+table(headers,cells)+footer(total)+'</section>';
+}
+function modules(){
+ const items=[['首页','/','星轨首页',true],['双人空间','/couple','邀请、确认和共同设置',true],['个人空间','/profile','星卡和关系入口',true],['听海别苑','/voyage','已有航行场景',true],['冬日贺卡','/winter-cards.html','已经写好的贺卡',true],['小世界','/world','匹配后可以一起种田、布置、养猫、互动和写信。脸部照片仍未开放。',false]];
+ return title('06 / modules','前台模块','这里只标明哪些页面已经上线，不能用开关假装发布新功能。')+'<div class="module-grid">'+items.map(([name,href,desc,live])=>'<div class="glass module"><div class="module-top">'+icon('box')+'<span class="badge '+(live?'good':'neutral')+'">'+(live?'已上线':'未接入')+'</span></div><div><strong>'+esc(name)+'</strong><p>'+esc(desc)+'</p></div>'+(href?'<a class="btn small" href="'+href+'">打开页面</a>':'<button type="button" class="btn small" disabled>尚未接入</button>')+'</div>').join('')+'</div>';
+}
+function assets(){
+ return title('07 / assets','资源管理','没有登记模型文件，因此不显示大小、地址或健康状态。')+'<div class="module-grid"><div class="glass module"><div class="module-top">'+icon('site')+'<span class="badge neutral">页面</span></div><div><strong>前台页面</strong><p>首页、双人空间和个人空间由现有页面提供。</p></div></div><div class="glass module"><div class="module-top">'+icon('site')+'<span class="badge neutral">未接入</span></div><div><strong>人物与猫咪模型</strong><p>蓝铃已经转成庭院里的二维动画。后台仍然不上传模型文件。</p></div></div></div>';
+}
+function security(){
+ const motion=localStorage.getItem('orbit-admin-motion')!=='off';
+ return title('08 / security','权限与安全','管理员身份由服务端检查。这个页面不能切换角色。')+'<section class="glass panel"><div class="detail-list"><div class="detail-line"><span>当前账号</span><span>'+esc(me.email||'')+'</span></div><div class="detail-line"><span>昵称</span><span>'+esc(me.nickName||'')+'</span></div><div class="detail-line"><span>权限</span><span>管理员</span></div></div><div class="note-card"><strong>边界：</strong>不能读取情侣私信、密码或完整邀请码。停用账号、撤销邀请和下架公开内容都会留下操作记录。</div><a class="btn" href="/admin/legacy">打开原有运营工具</a> <button type="button" class="btn" id="motion">动效：'+(motion?'开启':'关闭')+'</button> <button type="button" class="btn" id="leave">退出登录</button></section>';
+}
+function paint(data){
+ renderNav();
+ if(page==='overview'){$('content').innerHTML=overview(data);wire();$('refresh').onclick=()=>load();$all('[data-range]').forEach(node=>node.onclick=()=>{range=Number(node.dataset.range);load()});$all('[data-metric]').forEach(node=>node.onclick=()=>{metric=node.dataset.metric;paint(data)});return}
+ if(page==='modules'){$('content').innerHTML=modules();wire();return}
+ if(page==='assets'){$('content').innerHTML=assets();wire();return}
+ if(page==='security'){$('content').innerHTML=security();wire();$('motion').onclick=()=>{localStorage.setItem('orbit-admin-motion',localStorage.getItem('orbit-admin-motion')==='off'?'on':'off');paint();};$('leave').onclick=logout;return}
+ rows=data.items||[];
+ const total=data.total||0;
+ let html='';
+ if(data.unavailable)html=title('05 / moderation','内容审核','公开帖子还没有接入这个控制台。')+'<section class="glass panel"><p class="small-muted">需要处理旧的社区、订单或其他运营项目时，使用原有运营工具。</p><a class="btn" href="/admin/legacy">打开原有运营工具</a></section>';
+ else if(page==='users')html=listShell('02 / users','用户管理','只显示账号状态。不提供密码、手机号或私密内容。','搜索昵称、邮箱或编号',[['all','全部状态'],['active','正常'],['disabled','已停用']],['用户','状态','关系','注册','操作'],rows.map(row=>[person(row.nickName,row.email),badge(row.status)+(row.super?' <span class="badge neutral">超级管理员</span>':''),row.paired?'已绑定':'未绑定',esc(when(row.createdAt)),detailButton(row.id)]),total);
+ else if(page==='couples')html=listShell('03 / relationships','情侣空间','只显示空间名称、成员昵称和状态。','搜索空间或昵称',[['all','全部状态']],['空间','成员','状态','建立','操作'],rows.map(row=>[person(row.name||'双人空间',row.id),esc((row.members||[]).join(' · ')||'—'),badge(row.status),esc(when(row.createdAt)),detailButton(row.id)]),total);
+ else if(page==='invites')html=listShell('04 / invitations','邀请码管理','邀请码只显示末两位，不能在这里复制完整邀请码。','搜索创建者或记录编号',[['all','全部状态'],['active','有效'],['used','已使用'],['expired','已过期'],['revoked','已撤销']],['记录','创建者','末两位','状态','到期','操作'],rows.map(row=>[person('邀请记录',row.id),esc(row.issuer),'••••'+esc(row.tail),row.status==='active'?'<span class="badge good">有效</span>':badge(row.status),esc(when(row.expiresAt)),detailButton(row.id)]),total);
+ else if(page==='moderation')html=listShell('05 / moderation','内容审核','只处理公开帖子，不把双人私密内容放进审核列表。','搜索标题或作者',[['all','全部状态'],['visible','正常展示'],['hidden','已下架']],['公开内容','作者','状态','时间','操作'],rows.map(row=>[person(row.title,row.id),esc(row.author),badge(row.status),esc(when(row.createdAt)),detailButton(row.id)]),total);
+ else html=listShell('09 / audit','操作审计','记录这个控制台里确认过的停用、撤销和下架。','搜索动作、对象或原因',[['all','全部记录']],['时间 / 操作','操作者','对象','原因','操作'],rows.map(row=>[person(row.action,when(row.createdAt)),esc(row.actor),esc(row.target),esc(row.reason),detailButton(row.id)]),total);
+ $('content').innerHTML=html;wire();bindList(data);
+}
+function bindList(data){
+ const input=$('query');if(!input)return;
+ input.oninput=()=>{query=input.value;pageNum=1;clearTimeout(input._timer);input._timer=setTimeout(load,280)};
+ if($('filter'))$('filter').onchange=()=>{filter=$('filter').value;pageNum=1;load()};
+ $('clear').onclick=()=>{query='';filter='all';pageNum=1;load()};
+ $('prev').onclick=()=>{if(pageNum>1){pageNum--;load()}};
+ $('next').onclick=()=>{pageNum++;load()};
+ $('export').onclick=()=>download(data.items||[]);
+ $all('[data-detail]').forEach(node=>node.onclick=()=>showDetail(node.dataset.detail));
+}
+function lines(pairs){return '<div class="detail-list">'+pairs.map(([name,value])=>'<div class="detail-line"><span>'+esc(name)+'</span><span>'+esc(value)+'</span></div>').join('')+'</div>'}
+function confirmBox(titleText,desc,run){
+ open(titleText,'<p>'+esc(desc)+'</p><label class="form-label">操作原因<textarea id="reason" maxlength="160" placeholder="写明原因"></textarea></label><label class="check"><input id="confirmCheck" type="checkbox">我确认这个操作会立即生效</label><button type="button" class="btn danger wide" id="confirmAction" disabled>确认</button>');
+ const valid=()=>{$('confirmAction').disabled=$('reason').value.trim().length<2||!$('confirmCheck').checked};
+ $('reason').oninput=valid;$('confirmCheck').onchange=valid;
+ $('confirmAction').onclick=async()=>{
+  if($('confirmAction').disabled)return;
+  $('confirmAction').disabled=true;
+  try{await run($('reason').value.trim().slice(0,160));close();notify('已记录这次操作');load()}
+  catch(error){notify(error.message);$('confirmAction').disabled=false}
+ };
+}
+function showDetail(id){
+ const row=rows.find(item=>item.id===id);if(!row)return;
+ if(page==='users'){
+  open('账号详情',lines([['昵称',row.nickName],['邮箱',row.email],['状态',labels[row.status]||row.status],['关系',row.paired?'已绑定':'未绑定'],['角色',row.role==='admin'?'管理员':'成员'],['注册',when(row.createdAt)]])+'<p>不显示密码和手机号。</p>'+(row.super||row.id===me.id?'':'<button type="button" class="btn '+(row.status==='active'?'danger':'')+' wide" id="userAction">'+(row.status==='active'?'停用账号':'恢复账号')+'</button>'));
+  if($('userAction'))$('userAction').onclick=()=>confirmBox(row.status==='active'?'停用账号':'恢复账号','停用后，这个账号的登录会话会失效。',reason=>call('/api/orbit-admin/users/status',{id:row.id,status:row.status==='active'?'disabled':'active',reason}));
+ }else if(page==='couples'){
+  open('双人空间',lines([['名称',row.name],['成员',(row.members||[]).join(' · ')||'—'],['状态',labels[row.status]||row.status],['建立',when(row.createdAt)]])+'<p>这里没有私信、照片、信件或空间备注。解除关系仍由双方在双人空间里用密码完成。</p>');
+ }else if(page==='invites'){
+  open('邀请记录',lines([['创建者',row.issuer],['邀请码','••••'+row.tail],['状态',labels[row.status]||row.status],['到期',when(row.expiresAt)]])+'<p>后台不提供完整邀请码。</p>'+(row.status==='active'?'<button type="button" class="btn danger wide" id="revokeInvite">撤销邀请</button>':''));
+  if($('revokeInvite'))$('revokeInvite').onclick=()=>confirmBox('撤销邀请','撤销后，这张邀请不能再用来建立关系。',reason=>call('/api/orbit-admin/invites/revoke',{id:row.id,reason}));
+ }else if(page==='moderation'){
+  open('公开内容',lines([['标题',row.title],['作者',row.author],['状态',labels[row.status]||row.status],['时间',when(row.createdAt)]])+'<div class="dialog-actions"><button type="button" class="btn" id="showPost" '+(row.status==='visible'?'disabled':'')+'>恢复展示</button><button type="button" class="btn danger" id="hidePost" '+(row.status==='hidden'?'disabled':'')+'>下架</button></div>');
+  const change=status=>confirmBox(status==='hidden'?'下架公开内容':'恢复展示','这个操作只改变公开帖子的展示状态。',reason=>call('/api/orbit-admin/posts/status',{id:row.id,status,reason}));
+  $('showPost').onclick=()=>change('visible');$('hidePost').onclick=()=>change('hidden');
+ }else open('操作记录',lines([['时间',when(row.createdAt)],['操作者',row.actor],['动作',row.action],['对象',row.target],['原因',row.reason]]));
+}
+function download(items){
+ const blob=new Blob([JSON.stringify({type:'ORBIT_ADMIN_EXPORT',page,exportedAt:new Date().toISOString(),records:items},null,2)],{type:'application/json'});
+ const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='orbit-admin-'+page+'.json';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);notify('已导出当前页 '+items.length+' 条');
+}
+async function logout(){
+ try{const res=await fetch('/api/auth/logout',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:'{}'});if(!res.ok)throw new Error('退出没有完成');location.assign('/')}
+ catch(error){notify(error.message)}
+}
+function gate(){
+ $('sideNav').innerHTML='';$('mobileNav').innerHTML='';$('crumb').textContent='入口';
+ $('sideRole').textContent=me?me.nickName+' · '+me.role:'未登录';
+ $('account').textContent=me?Array.from(me.nickName||'星')[0]:'·';
+ $('banner').innerHTML=me?'<span><strong>权限不足</strong> · 这个账号不能进入运营控制台。</span><button type="button" id="leaveGate">退出登录</button>':'<span><strong>需要登录</strong> · 未登录时不会读取任何账号。</span><a href="/login?next=/admin">登录</a>';
+ if($('leaveGate'))$('leaveGate').onclick=logout;
+ $('content').innerHTML='<section class="hero glass"><div><div class="eyebrow">ORBIT CONTROL CENTER</div><h2>'+(me?'这个账号不是管理员':'星轨运营控制台')+'</h2><p>'+(me?'请使用管理员账号。原有运营工具同样要求管理员身份。':'登录之后才能查看账号、双人空间和邀请。')+'</p>'+(me?'<button type="button" class="btn" id="leaveMain">退出登录</button>':'<a class="btn primary" href="/login?next=/admin">登录</a>')+'</div></section>';
+ if($('leaveMain'))$('leaveMain').onclick=logout;
+}
+async function load(){
+ if(!admin){gate();return}
+ try{
+  const path=page==='overview'?'/api/orbit-admin/overview?range='+range
+   :page==='users'?'/api/orbit-admin/users?page='+pageNum+'&q='+encodeURIComponent(query)+'&status='+encodeURIComponent(filter)
+   :page==='couples'?'/api/orbit-admin/couples?page='+pageNum+'&q='+encodeURIComponent(query)
+   :page==='invites'?'/api/orbit-admin/invites?page='+pageNum+'&q='+encodeURIComponent(query)+'&status='+encodeURIComponent(filter)
+   :page==='moderation'?'/api/orbit-admin/posts?page='+pageNum+'&q='+encodeURIComponent(query)+'&status='+encodeURIComponent(filter==='all'?'':filter)
+   :page==='logs'?'/api/orbit-admin/logs?page='+pageNum+'&q='+encodeURIComponent(query)
+   :'';
+  const data=path?await call(path):{};
+  if(page==='overview')counts=data.counts;
+  else if(!counts){try{counts=(await call('/api/orbit-admin/overview?range=7')).counts}catch{counts=null}}
+  paint(data);
+  $('banner').innerHTML='<span><strong>已连接</strong> · 数据来自当前账号库。邀请码只显示末两位。</span><a href="/admin/legacy">原有运营工具</a>';
+ }catch(error){
+  $('content').innerHTML='<section class="glass panel"><h2>后台暂时没有连上</h2><p class="small-muted">'+esc(error.message)+'</p><button type="button" class="btn" id="retry">重新连接</button></section>';
+  $('retry').onclick=load;
+ }
+}
+async function search(){
+ open('搜索','<input id="globalQuery" class="field-input" style="width:100%" placeholder="搜索昵称、邮箱或空间" aria-label="搜索"><div id="results" class="search-results"></div>');
+ const run=async()=>{
+  const q=$('globalQuery').value.trim();
+  if(!q){$('results').innerHTML='<p class="small-muted">输入昵称、邮箱或空间名称。</p>';return}
+  try{
+   const [users,couples]=await Promise.all([call('/api/orbit-admin/users?q='+encodeURIComponent(q)),call('/api/orbit-admin/couples?q='+encodeURIComponent(q))]);
+   const items=[...users.items.map(row=>({name:row.nickName,sub:row.email,page:'users',row})),...couples.items.map(row=>({name:row.name||'双人空间',sub:(row.members||[]).join(' · '),page:'couples',row}))].slice(0,12);
+   $('results').innerHTML=items.length?items.map((item,index)=>'<button type="button" class="search-result" data-result="'+index+'"><span>'+esc(item.name)+'</span><small>'+esc(item.sub)+'</small></button>').join(''):'<p class="small-muted">没有匹配项</p>';
+   $all('[data-result]').forEach(node=>node.onclick=()=>{const item=items[Number(node.dataset.result)];page=item.page;query=item.page==='users'?item.row.nickName:(item.row.name||'');filter='all';pageNum=1;close();load()});
+  }catch(error){$('results').innerHTML='<p class="small-muted">'+esc(error.message)+'</p>'}
+ };
+ $('globalQuery').oninput=run;$('globalQuery').focus();
+}
+$('globalSearch').onclick=search;$('account').onclick=()=>go('security');$('notices').onclick=()=>{if(!admin){gate();return}open('需要留意','<div class="todo"><button type="button" data-go="users" data-filter="disabled">已停用账号</button><button type="button" data-go="invites" data-filter="active">有效邀请</button><button type="button" data-go="moderation" data-filter="hidden">已下架内容</button></div>');wire()};
+document.addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){event.preventDefault();if(admin)search()}});
+document.addEventListener('visibilitychange',()=>document.body.classList.toggle('motion-off',localStorage.getItem('orbit-admin-motion')==='off'||document.hidden));
+async function boot(){
+ try{
+  const data=await call('/api/orbit-admin/me');
+  admin=!!data.admin;me=data.user;
+  if(!admin){gate();return}
+  await load();
+ }catch(error){$('banner').innerHTML='<span><strong>没有连上</strong> · '+esc(error.message)+'</span><a href="/admin">重试</a>';$('content').innerHTML='<section class="glass panel"><button type="button" class="btn" id="retry">重新连接</button></section>';$('retry').onclick=boot}
+}
+boot();
+</script></body></html>

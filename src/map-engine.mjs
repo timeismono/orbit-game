@@ -1,0 +1,3738 @@
+export const LAYER_ORDER = ["terrain", "road", "water", "plant", "building", "furniture", "character", "collision", "interaction", "light", "effect"];
+
+export function rotatedSize(item, rot) {
+  const turn = Number(rot);
+  if (!item || ![0, 90, 180, 270].includes(turn)) return null;
+  if (!Array.isArray(item.rotations) || !item.rotations.includes(turn)) return null;
+  const swap = turn === 90 || turn === 270;
+  return { w: swap ? item.h : item.w, h: swap ? item.w : item.h, rot: turn };
+}
+function cellsFor(x, y, w, h) {
+  const cells = [];
+  for (let dy = 0; dy < h; dy += 1) for (let dx = 0; dx < w; dx += 1) cells.push({ x: x + dx, y: y + dy });
+  return cells;
+}
+function coversCell(block, x, y) {
+  return x >= block.x && y >= block.y && x < block.x + block.w && y < block.y + block.h;
+}
+export function placementIssue(spec) {
+  const size = rotatedSize(spec.item, spec.rot);
+  if (!size) return "这个方向不能转。";
+  if (!spec.item.maps.includes(spec.mapId)) return "这件东西不能放在这张场景。";
+  if (!Number.isInteger(spec.x) || !Number.isInteger(spec.y)) return "只能放在格子上。";
+  const map = spec.maps && spec.maps[spec.mapId];
+  if (!map) return "没有这张地图。";
+  const cells = cellsFor(spec.x, spec.y, size.w, size.h);
+  if (cells.some((cell) => cell.x < 0 || cell.y < 0 || cell.x >= map.cols || cell.y >= map.rows)) return "已经到可放置范围外面了。";
+  if (cells.some((cell) => (spec.blockers || []).some((block) => coversCell(block, cell.x, cell.y)))) return "这里有东西挡着。";
+  for (const other of spec.placed || []) {
+    if (other.id === spec.ignoreId || other.mapId !== spec.mapId) continue;
+    const otherItem = spec.catalogById && spec.catalogById.get(other.itemId);
+    const otherSize = otherItem && rotatedSize(otherItem, other.rot);
+    if (!otherSize) continue;
+    const used = new Set(cellsFor(other.x, other.y, otherSize.w, otherSize.h).map((cell) => cell.x + ":" + cell.y));
+    if (cells.some((cell) => used.has(cell.x + ":" + cell.y))) return "和已经放下的东西重叠了。";
+  }
+  return "";
+}
+
+const painters = {};
+
+export function registerPainter(shape, painter) {
+  painters[shape] = painter;
+}
+
+function hash(text) {
+  let n = 2166136261;
+  for (let i = 0; i < text.length; i += 1) n = Math.imul(n ^ text.charCodeAt(i), 16777619);
+  return n >>> 0;
+}
+
+export const LOOK = {
+  ink: "#5c4636",
+  cream: "#f6f0e4",
+  leaf: "#6e8f62",
+  gold: "#e2c27a",
+  pink: "#e3b7c0",
+  water: "#8fb4b0"
+};
+
+const lookPref = { quality: "full", motion: "auto", garland: false };
+const sceneLook = {
+  light: 1,
+  night: false,
+  season: "spring",
+  leaf: LOOK.leaf,
+  sky: "#efe4d4",
+  weather: "clear",
+  still: false,
+  simple: false,
+  sway: 0,
+  garland: false,
+  festival: ""
+};
+
+export const FESTIVALS = [
+  { month: 1, day: 1, name: "元旦" },
+  { month: 2, day: 14, name: "情人节" },
+  { month: 12, day: 24, name: "冬日" },
+  { month: 12, day: 25, name: "冬日" }
+];
+
+function shifted(now) {
+  return new Date(Number(now) + 8 * 3600 * 1000);
+}
+
+export function dayLight(now) {
+  const clock = shifted(now);
+  const minutes = clock.getUTCHours() * 60 + clock.getUTCMinutes();
+  const rise = 6 * 60;
+  const high = 12 * 60;
+  const dusk = 17 * 60 + 30;
+  const dark = 19 * 60 + 30;
+  let light = 0.22;
+  if (minutes >= rise && minutes < high) light = 0.22 + 0.78 * ((minutes - rise) / (high - rise));
+  else if (minutes >= high && minutes < dusk) light = 1;
+  else if (minutes >= dusk && minutes < dark) light = 1 - 0.78 * ((minutes - dusk) / (dark - dusk));
+  return { minutes, light, night: light < 0.46 };
+}
+
+export function seasonOf(now) {
+  const month = shifted(now).getUTCMonth() + 1;
+  if (month === 12 || month <= 2) return { id: "winter", name: "冬", leaf: "#7f8f78", sky: "#d7e0da" };
+  if (month <= 5) return { id: "spring", name: "春", leaf: "#7ea36a", sky: "#e7f0df" };
+  if (month <= 8) return { id: "summer", name: "夏", leaf: "#5f8a52", sky: "#e4f0e2" };
+  return { id: "autumn", name: "秋", leaf: "#c4a15a", sky: "#f3e6cf" };
+}
+
+export function weatherOf(now) {
+  const clock = shifted(now);
+  const key = clock.getUTCFullYear() * 1000 + (clock.getUTCMonth() + 1) * 50 + clock.getUTCDate();
+  const roll = key % 7;
+  if (seasonOf(now).id === "winter" && (roll === 0 || roll === 1)) return { id: "snow", name: "雪" };
+  if (roll === 2 || roll === 3) return { id: "rain", name: "雨" };
+  return { id: "clear", name: "晴" };
+}
+
+export function festivalOf(now) {
+  const clock = shifted(now);
+  const month = clock.getUTCMonth() + 1;
+  const day = clock.getUTCDate();
+  return FESTIVALS.find((item) => item.month === month && item.day === day) || null;
+}
+
+export function readLook(storage) {
+  let parsed = {};
+  try { parsed = JSON.parse((storage && storage.getItem && storage.getItem("orbit-world-look-v1")) || "{}"); } catch (error) { parsed = {}; }
+  return {
+    quality: parsed.quality === "low" ? "low" : "full",
+    motion: parsed.motion === "reduce" || parsed.motion === "full" ? parsed.motion : "auto"
+  };
+}
+
+function reduced() {
+  if (lookPref.motion === "reduce") return true;
+  if (lookPref.motion === "full") return false;
+  return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function applyLook(now) {
+  const light = dayLight(now);
+  const season = seasonOf(now);
+  const weather = weatherOf(now);
+  const festival = festivalOf(now);
+  sceneLook.light = light.light;
+  sceneLook.night = light.night;
+  sceneLook.season = season.id;
+  sceneLook.leaf = season.leaf;
+  sceneLook.sky = season.sky;
+  sceneLook.weather = weather.id;
+  sceneLook.festival = festival ? festival.name : "";
+  sceneLook.still = reduced();
+  sceneLook.simple = lookPref.quality === "low";
+  sceneLook.sway = sceneLook.still || sceneLook.simple ? 0 : Math.sin(Number(now) / 700);
+  sceneLook.garland = !!lookPref.garland || !!festival;
+}
+
+function paintSky(ctx, width, height) {
+  const sky = ctx.createLinearGradient(0, 0, 0, height);
+  const night = sceneLook.night ? 1 - sceneLook.light : 0;
+  sky.addColorStop(0, sceneLook.night ? "#24343c" : sceneLook.sky);
+  sky.addColorStop(1, night > 0.4 ? "#3c342c" : LOOK.cream);
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, width, height);
+}
+
+function paintAir(ctx, width, height, now) {
+  if (sceneLook.simple || sceneLook.still || sceneLook.weather === "clear") return;
+  const snow = sceneLook.weather === "snow";
+  ctx.save();
+  ctx.strokeStyle = snow ? "rgba(255,255,255,.82)" : "rgba(90,120,130,.42)";
+  ctx.lineWidth = snow ? 2 : 1;
+  for (let i = 0; i < 24; i += 1) {
+    const x = (i * 97 + (snow ? 0 : 12)) % width;
+    const y = (i * 53 + now * (snow ? 0.03 : 0.16)) % height;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + (snow ? 0 : 2), y + (snow ? 2 : 9));
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function paintGarland(ctx, width) {
+  if (!sceneLook.garland || sceneLook.simple) return;
+  ctx.save();
+  for (let i = 0; i < 8; i += 1) {
+    ctx.fillStyle = i % 2 ? LOOK.gold : LOOK.pink;
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    ctx.arc(24 + i * ((width - 48) / 7), 18 + (i % 2) * 6, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+export function airCount(look) {
+  if (!look || look.simple || look.still || !look.weather || look.weather === "clear") return 0;
+  return 24;
+}
+
+function paintNight(ctx, width, height) {
+  if (sceneLook.light > 0.92) return;
+  ctx.save();
+  ctx.fillStyle = "rgba(28,40,48," + ((1 - sceneLook.light) * 0.38).toFixed(3) + ")";
+  ctx.fillRect(0, 0, width, height);
+  ctx.restore();
+}
+function depth(object) {
+  if (object.layer === "terrain") return 0;
+  if (object.layer === "road") return 1;
+  if (object.layer === "water") return 2;
+  if (object.layer === "light") return 8000 + (object.z || 0);
+  if (object.layer === "effect") return 9000 + (object.z || 0);
+  if (object.layer === "collision" || object.layer === "interaction") return 10000;
+  return 100 + (object.y + object.h) * 10 + (object.z || 0) / 100;
+}
+export function sortObjects(objects) {
+  return objects.slice().sort((a, b) => depth(a) - depth(b) || String(a.id).localeCompare(String(b.id)));
+}
+export function cullObjects(objects, view) {
+  return objects.filter((item) => item.x < view.x + view.w && item.x + item.w > view.x && item.y < view.y + view.h && item.y + item.h > view.y);
+}
+export function viewOf(camera, width, height, tile) {
+  const zoom = camera.zoom || 1;
+  return { x: camera.x, y: camera.y, w: width / (tile * zoom), h: height / (tile * zoom) };
+}
+export function hitTest(objects, x, y) {
+  const hits = objects.filter((item) => x >= item.x && y >= item.y && x < item.x + item.w && y < item.y + item.h);
+  const interaction = hits.filter((item) => item.layer === "interaction");
+  const pool = interaction.length ? interaction : hits.filter((item) => !["collision", "light", "effect", "terrain", "road"].includes(item.layer));
+  pool.sort((a, b) => depth(b) - depth(a));
+  return pool[0] || null;
+}
+export function buildGrid(cols, rows, objects) {
+  const blocked = Array.from({ length: rows }, () => Array(cols).fill(false));
+  for (const object of objects) {
+    if (!object.blocks && object.layer !== "collision") continue;
+    const x0 = Math.max(0, Math.floor(object.x));
+    const y0 = Math.max(0, Math.floor(object.y));
+    const x1 = Math.min(cols - 1, Math.ceil(object.x + object.w) - 1);
+    const y1 = Math.min(rows - 1, Math.ceil(object.y + object.h) - 1);
+    for (let y = y0; y <= y1; y += 1) for (let x = x0; x <= x1; x += 1) blocked[y][x] = true;
+  }
+  return blocked;
+}
+export function segmentBlocked(blocked, a, b) {
+  const rows = blocked.length;
+  const cols = blocked[0].length;
+  const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) * 8));
+  for (let i = 0; i <= steps; i += 1) {
+    const t = i / steps;
+    const x = a.x + (b.x - a.x) * t;
+    const y = a.y + (b.y - a.y) * t;
+    const x0 = Math.max(0, Math.floor(x + 0.001));
+    const y0 = Math.max(0, Math.floor(y + 0.001));
+    const x1 = Math.min(cols - 1, Math.floor(x + 0.999));
+    const y1 = Math.min(rows - 1, Math.floor(y + 0.999));
+    for (let cy = y0; cy <= y1; cy += 1) {
+      for (let cx = x0; cx <= x1; cx += 1) if (blocked[cy][cx]) return true;
+    }
+  }
+  return false;
+}
+export function smoothPath(blocked, points) {
+  if (points.length < 3) return points.slice();
+  const out = [points[0]];
+  let anchor = 0;
+  while (anchor < points.length - 1) {
+    let next = anchor + 1;
+    for (let i = points.length - 1; i > anchor + 1; i -= 1) {
+      if (!segmentBlocked(blocked, points[anchor], points[i])) {
+        next = i;
+        break;
+      }
+    }
+    out.push(points[next]);
+    anchor = next;
+  }
+  return out;
+}
+export function findPath(blocked, start, goal) {
+  const rows = blocked.length;
+  const cols = blocked[0].length;
+  const inside = (point) => point.x >= 0 && point.y >= 0 && point.x < cols && point.y < rows;
+  if (!inside(start) || !inside(goal)) return { ok: false, reason: "bounds" };
+  if (blocked[goal.y][goal.x] || blocked[start.y][start.x]) return { ok: false, reason: "blocked" };
+  if (start.x === goal.x && start.y === goal.y) return { ok: true, path: [{ x: start.x, y: start.y }] };
+  const key = (x, y) => y * cols + x;
+  const open = [{ x: start.x, y: start.y, g: 0, f: Math.abs(goal.x - start.x) + Math.abs(goal.y - start.y) }];
+  const came = new Map();
+  const best = new Map([[key(start.x, start.y), 0]]);
+  const seen = new Set();
+  while (open.length) {
+    open.sort((a, b) => a.f - b.f);
+    const current = open.shift();
+    const id = key(current.x, current.y);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    if (current.x === goal.x && current.y === goal.y) {
+      const path = [{ x: goal.x, y: goal.y }];
+      let cursor = id;
+      while (came.has(cursor)) {
+        cursor = came.get(cursor);
+        path.push({ x: cursor % cols, y: Math.floor(cursor / cols) });
+      }
+      path.reverse();
+      return { ok: true, path: smoothPath(blocked, path) };
+    }
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const x = current.x + dx;
+      const y = current.y + dy;
+      if (!inside({ x, y }) || blocked[y][x]) continue;
+      const g = current.g + 1;
+      const next = key(x, y);
+      if (best.has(next) && best.get(next) <= g) continue;
+      best.set(next, g);
+      came.set(next, id);
+      open.push({ x, y, g, f: g + Math.abs(goal.x - x) + Math.abs(goal.y - y) });
+    }
+  }
+  return { ok: false, reason: "unreachable" };
+}
+export function createMover(blocked, actor, config) {
+  const speed = Number(config && config.speed) > 0 ? Number(config.speed) : 2.4;
+  const runAt = Number(config && config.runAt) > 0 ? Number(config.runAt) : 4;
+  const motion = { state: "idle", facing: "s", frame: 0, points: [], cursor: 0, goal: null, speed, runAt };
+  let overlay = null;
+  function pose() {
+    actor.pose = overlay
+      ? { state: overlay.state, facing: overlay.facing || motion.facing, frame: motion.frame }
+      : { state: motion.state, facing: motion.facing, frame: motion.frame };
+    return actor.pose;
+  }
+  function face(dx, dy) {
+    if (Math.abs(dx) > Math.abs(dy)) motion.facing = dx > 0 ? "e" : "w";
+    else if (dy !== 0) motion.facing = dy > 0 ? "s" : "n";
+  }
+  pose();
+  return {
+    motion,
+    command(x, y) {
+      const goal = { x: Math.floor(x), y: Math.floor(y) };
+      const start = { x: Math.floor(actor.x + actor.w / 2), y: Math.floor(actor.y + actor.h / 2) };
+      const found = findPath(blocked, start, goal);
+      if (!found.ok) return found;
+      const points = [{ x: actor.x, y: actor.y }];
+      for (const point of found.path) {
+        if (point.x === start.x && point.y === start.y) continue;
+        points.push(point);
+      }
+      overlay = null;
+      motion.points = points;
+      motion.cursor = 0;
+      motion.goal = goal;
+      motion.state = points.length < 2 ? "idle" : speed >= runAt ? "run" : "walk";
+      pose();
+      return {
+        ok: true,
+        path: found.path,
+        state: motion.state,
+        arrived: motion.state === "idle",
+        intent: { kind: "move", x: actor.x, y: actor.y, goal, path: found.path, speed, state: motion.state }
+      };
+    },
+    cancel() {
+      motion.points = [];
+      motion.cursor = 0;
+      motion.goal = null;
+      motion.state = "idle";
+      pose();
+    },
+    setPose(next) {
+      overlay = next;
+      if (next && next.facing) motion.facing = next.facing;
+      pose();
+    },
+    tick(dt) {
+      if (motion.state === "idle" || motion.points.length < 2) return pose();
+      let remain = motion.speed * dt;
+      while (remain > 0 && motion.cursor < motion.points.length - 1) {
+        const next = motion.points[motion.cursor + 1];
+        const dx = next.x - actor.x;
+        const dy = next.y - actor.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 0.001) {
+          motion.cursor += 1;
+          continue;
+        }
+        face(dx, dy);
+        const step = Math.min(remain, dist);
+        actor.x += dx / dist * step;
+        actor.y += dy / dist * step;
+        motion.frame += step * (motion.state === "run" ? 6 : 4);
+        remain -= step;
+        if (step >= dist - 0.0001) motion.cursor += 1;
+      }
+      if (motion.cursor >= motion.points.length - 1) motion.state = "idle";
+      return pose();
+    }
+  };
+}
+
+export const ACTIONS = {
+  enter: { label: "进入", pose: "use", kind: "scene" },
+  leave: { label: "离开", pose: "use", kind: "scene" },
+  sit: { label: "坐下", pose: "sit", kind: "occupy" },
+  stand: { label: "起身", pose: "idle", kind: "release" },
+  receive: { label: "收取信件", pose: "idle", kind: "life", place: "letters" },
+  send: { label: "寄出信件", pose: "idle", kind: "life", place: "letters" },
+  memorial: { label: "查看纪念", pose: "use", kind: "memorial" },
+  checkin: { label: "打卡", pose: "idle", kind: "life", place: "field" },
+  soil: { label: "查看土壤", pose: "use", kind: "soil" },
+  plant: { label: "种植", pose: "idle", kind: "farm" },
+  pet: { label: "看猫咪", pose: "idle", kind: "pet" },
+  lamp: { label: "开关灯", pose: "use", kind: "lamp" },
+  photos: { label: "查看照片", pose: "idle", kind: "life", place: "memories" },
+  wish: { label: "看看愿望", pose: "idle", kind: "life", place: "wish" },
+  square: { label: "看看约定", pose: "idle", kind: "life", place: "town" },
+  build: { label: "打开建造", pose: "idle", kind: "mode" },
+  craft: { label: "打开工作台", pose: "idle", kind: "farm" }
+};
+
+function cloneState(state) {
+  return JSON.parse(JSON.stringify(state || {}));
+}
+export function asInteractable(object) {
+  const raw = object && object.interact;
+  if (!raw || !raw.type || object.layer !== "interaction") return null;
+  const spot = raw.spot && Number.isFinite(Number(raw.spot.x)) && Number.isFinite(Number(raw.spot.y))
+    ? { x: Number(raw.spot.x), y: Number(raw.spot.y) }
+    : { x: object.x, y: object.y + object.h };
+  const actions = Array.isArray(raw.actions) ? raw.actions.filter((id) => ACTIONS[id]) : [];
+  return {
+    id: object.id,
+    type: raw.type,
+    name: object.name || raw.type,
+    x: object.x,
+    y: object.y,
+    w: object.w,
+    h: object.h,
+    spot,
+    distance: Number(raw.distance) > 0 ? Number(raw.distance) : 0.8,
+    hint: Number(raw.hint) > 0 ? Number(raw.hint) : 1.8,
+    actions,
+    state: cloneState(raw.state),
+    permission: raw.permission === "bound" ? "bound" : "any",
+    visual: raw.visual || "",
+    light: raw.light || "",
+    facing: raw.facing || "s",
+    capacity: Number(raw.capacity) > 0 ? Number(raw.capacity) : 0
+  };
+}
+export function listInteractables(objects) {
+  return (objects || []).map(asInteractable).filter(Boolean);
+}
+export function distanceTo(actor, item) {
+  const ax = actor.x + (actor.w || 1) / 2;
+  const ay = actor.y + (actor.h || 1) / 2;
+  return Math.hypot(ax - (item.spot.x + 0.5), ay - (item.spot.y + 0.5));
+}
+function actionLabel(item, actionId) {
+  if (actionId === "lamp") return item.state && item.state.on ? "关灯" : "开灯";
+  return (ACTIONS[actionId] && ACTIONS[actionId].label) || actionId;
+}
+export function memorialLines(relation) {
+  if (typeof relation === "string") relation = { state: relation };
+  const state = relation && relation.state || "guest";
+  if (state === "guest") return ["还没有登录。", "匹配之后，这里才会显示你们的纪念日。"];
+  if (state !== "bound" || !relation.home) return ["还没有匹配。", "这里不会编一段纪念日。"];
+  const home = relation.home;
+  const lines = [(home.name || "你们的空间") + " · " + (home.daysLabel || "相伴天数") + " " + (home.days == null ? "还没有天数" : home.days)];
+  lines.push(relation.activity && relation.activity.text ? relation.activity.text : "还没有共同记录。");
+  return lines;
+}
+export function soilLines(state) {
+  const plots = state && Array.isArray(state.plots) ? state.plots : [];
+  if (!plots.length) return ["还没有地块记录。", "苗长在两个人自己的田里。"];
+  return plots.map((plot) => (plot.name || "地块") + "：" + (plot.crop ? plot.crop : "空着") + "，土是" + (plot.soil || "未记录")).concat(["苗长在两个人自己的田里。"]);
+}
+export function availability(item, actionId, ctx) {
+  const spec = ACTIONS[actionId];
+  const label = actionLabel(item, actionId);
+  const relationState = ctx.relation && typeof ctx.relation === "object" ? ctx.relation.state : ctx.relation || "guest";
+  const row = { id: actionId, enabled: false, pending: false, label, reason: "没有这个动作。" };
+  if (!spec || !item.actions.includes(actionId)) return row;
+  if (item.permission === "bound" && relationState !== "bound") return Object.assign(row, { pending: spec.kind === "pending", reason: "匹配之后才能使用。" });
+  if (ctx.distance > item.distance) return Object.assign(row, { pending: spec.kind === "pending", reason: "离得太远了。" });
+  if (spec.kind === "occupy" && item.state.occupiedBy && item.state.occupiedBy !== ctx.actorId) return Object.assign(row, { reason: "这里有人了。" });
+  if (spec.kind === "occupy" && item.state.occupiedBy === ctx.actorId) return Object.assign(row, { reason: "已经坐在这里。" });
+  if ((spec.kind === "scene" || spec.kind === "occupy") && ctx.holdingId && ctx.holdingId !== item.id) return Object.assign(row, { reason: "先起来再走。" });
+  if (spec.kind === "release" && item.state.occupiedBy !== ctx.actorId) return Object.assign(row, { reason: "没有坐在这里。" });
+  if (spec.kind === "pending") return Object.assign(row, { enabled: true, pending: true, reason: "待开发" });
+  return Object.assign(row, { enabled: true, reason: "" });
+}
+export function performAction(item, actionId, ctx) {
+  const gate = availability(item, actionId, ctx);
+  const base = { action: actionId, objectId: item.id, pending: gate.pending, lines: [], pose: "idle", nextState: cloneState(item.state), holdingId: ctx.holdingId || "", scene: "", spawn: null };
+  if (!gate.enabled) {
+    const code = gate.reason === "这里有人了。" ? "OCCUPIED" : gate.reason.includes("先") || gate.reason.includes("已经") || gate.reason.includes("没有坐") ? "CONFLICT" : gate.reason === "离得太远了。" ? "FAR" : gate.reason === "匹配之后才能使用。" ? "DENY" : "DENY";
+    return Object.assign(base, { ok: false, code, message: gate.reason });
+  }
+  if (gate.pending) {
+    return Object.assign(base, { ok: false, code: "PENDING", pending: true, message: item.name + "的「" + gate.label + "」还没有接入，不会当成已经完成。" });
+  }
+  const spec = ACTIONS[actionId];
+  const next = cloneState(item.state);
+  if (spec.kind === "occupy") {
+    next.occupiedBy = ctx.actorId;
+    return Object.assign(base, { ok: true, code: "OK", message: "坐下了。", pose: "sit", nextState: next, holdingId: item.id });
+  }
+  if (spec.kind === "release") {
+    next.occupiedBy = null;
+    return Object.assign(base, { ok: true, code: "OK", message: "起来了。", pose: "idle", nextState: next, holdingId: "" });
+  }
+  if (spec.kind === "lamp") {
+    next.on = !next.on;
+    return Object.assign(base, { ok: true, code: "OK", message: next.on ? "灯现在是亮的。这次画面里有效，还没有写入共享空间。" : "灯现在是灭的。这次画面里有效，还没有写入共享空间。", pose: "use", nextState: next, lines: ["开关只留在这次画面里。"] });
+  }
+  if (spec.kind === "scene") {
+    if (!next.scene) return Object.assign(base, { ok: false, code: "DENY", message: "这扇门还没有连到另一张地图。" });
+    return Object.assign(base, {
+      ok: true,
+      code: "OK",
+      message: actionId === "leave" ? "回到庭院。" : "进到屋里。",
+      pose: "use",
+      nextState: next,
+      scene: next.scene,
+      spawn: next.spawn || null
+    });
+  }
+  if (spec.kind === "memorial") {
+    return Object.assign(base, { ok: true, code: "OK", message: "这是现在能读到的纪念信息。", pose: "use", lines: memorialLines(ctx.relation) });
+  }
+  if (spec.kind === "soil") {
+    return Object.assign(base, { ok: true, code: "OK", message: "这是现在的土壤记录。", pose: "use", lines: soilLines(item.state) });
+  }
+  if (spec.kind === "farm") {
+    const message = actionId === "craft" ? "工作台可以慢慢做东西。" : "田里的苗是两个人一起种的。";
+    return Object.assign(base, { ok: true, code: "OK", message, pose: "idle", mode: "farm" });
+  }
+  if (spec.kind === "mode") {
+    return Object.assign(base, { ok: true, code: "OK", message: "可以开始布置了。", pose: "idle", mode: true });
+  }
+  if (spec.kind === "pet") {
+    const relationState = ctx.relation && typeof ctx.relation === "object" ? ctx.relation.state : ctx.relation || "guest";
+    if (relationState !== "bound") return Object.assign(base, { ok: false, code: "DENY", message: "匹配之后才能一起养猫。" });
+    return Object.assign(base, { ok: true, code: "OK", message: "这只猫是两个人一起养的。", pose: "idle", mode: "pet" });
+  }
+  if (spec.kind === "life") {
+    const relationState = ctx.relation && typeof ctx.relation === "object" ? ctx.relation.state : ctx.relation || "guest";
+    if (relationState !== "bound") return Object.assign(base, { ok: false, code: "DENY", message: "匹配之后才能一起记录。" });
+    return Object.assign(base, { ok: true, code: "OK", message: "打开" + spec.label + "。还没有写入新的内容。", pose: "idle", mode: "life", place: spec.place });
+  }
+  return Object.assign(base, { ok: false, code: "DENY", message: "没有这个动作。" });
+}
+export function hintText(item) {
+  const first = item.actions.find((id) => ACTIONS[id] && ACTIONS[id].kind !== "release") || item.actions[0];
+  if (!first) return item.name;
+  const spec = ACTIONS[first];
+  if (spec.kind === "pending") return item.name + " · 待开发";
+  return item.name + " · " + actionLabel(item, first);
+}
+export function createVisit(objects) {
+  const memory = new Map();
+  const events = [];
+  let items = [];
+  let phase = "idle";
+  let targetId = "";
+  let holdingId = "";
+  function emit(type, extra) {
+    const event = Object.assign({ type, objectId: targetId, action: "" }, extra || {});
+    events.push(event);
+    if (events.length > 40) events.shift();
+    return event;
+  }
+  function itemOf(id) {
+    return items.find((item) => item.id === id) || null;
+  }
+  function remember(item) {
+    const saved = memory.get(item.id);
+    if (!saved) return;
+    item.state = cloneState(saved);
+    if (item.state.occupiedBy) item.state.occupiedBy = null;
+  }
+  function rebuild(list) {
+    items = listInteractables(list);
+    for (const item of items) remember(item);
+    phase = "idle";
+    targetId = "";
+    holdingId = "";
+  }
+  rebuild(objects);
+  return {
+    events,
+    rebuild,
+    item: itemOf,
+    snapshot() {
+      const current = itemOf(targetId);
+      return {
+        phase,
+        targetId,
+        holdingId,
+        hint: "",
+        target: current,
+        events: events.slice(),
+        items: items.map((item) => ({ id: item.id, type: item.type, state: cloneState(item.state) }))
+      };
+    },
+    approach(id) {
+      const item = itemOf(id);
+      if (!item) return { ok: false, code: "DENY", message: "这里没有可交互的对象。" };
+      if (holdingId && holdingId !== id) {
+        return emit("conflict", { ok: false, code: "CONFLICT", objectId: id, message: "先从现在的位置起来。" });
+      }
+      phase = "approach";
+      targetId = id;
+      return emit("approach", { ok: true, code: "APPROACH", objectId: id, message: "走向" + item.name + "。", spot: item.spot });
+    },
+    arrive(actor) {
+      const item = itemOf(targetId);
+      if (!item || phase !== "approach") return null;
+      const distance = distanceTo(actor, item);
+      if (distance > item.distance) {
+        phase = "idle";
+        targetId = "";
+        return emit("deny", { ok: false, code: "FAR", objectId: item.id, message: "还没走到跟前。" });
+      }
+      phase = "ready";
+      return emit("arrive", { ok: true, code: "ARRIVE", objectId: item.id, message: item.name, facing: item.facing });
+    },
+    act(actionId, actor, relation) {
+      const item = itemOf(targetId);
+      if (!item || phase !== "ready") return { ok: false, code: "CONFLICT", message: "还没有站到跟前。" };
+      const result = performAction(item, actionId, {
+        actorId: actor.id,
+        relation,
+        distance: distanceTo(actor, item),
+        holdingId
+      });
+      if (result.ok) {
+        item.state = result.nextState;
+        memory.set(item.id, cloneState(item.state));
+        holdingId = result.holdingId || "";
+        if (result.scene) {
+          phase = "idle";
+          targetId = "";
+        }
+      }
+      return emit(result.pending ? "pending" : result.ok ? "act" : result.code === "OCCUPIED" || result.code === "CONFLICT" ? "conflict" : "deny", result);
+    },
+    cancel() {
+      const item = itemOf(holdingId);
+      if (item && item.state.occupiedBy) {
+        item.state = Object.assign(cloneState(item.state), { occupiedBy: null });
+        memory.set(item.id, cloneState(item.state));
+      }
+      holdingId = "";
+      phase = "idle";
+      const previous = targetId;
+      targetId = "";
+      return emit("cancel", { ok: true, code: "CANCEL", objectId: previous, message: "停在这里。" });
+    },
+    hint(actor) {
+      if (phase !== "idle" || !actor) return null;
+      let best = null;
+      let bestDistance = Infinity;
+      for (const item of items) {
+        const distance = distanceTo(actor, item);
+        if (distance <= item.hint && distance < bestDistance) {
+          best = item;
+          bestDistance = distance;
+        }
+      }
+      if (!best) return null;
+      return { id: best.id, visual: best.visual, text: hintText(best), x: best.x + best.w / 2, y: best.y };
+    },
+    panel(actor, relation) {
+      const item = itemOf(targetId);
+      if (!item || phase !== "ready" || !actor) return null;
+      const distance = distanceTo(actor, item);
+      const ctx = { actorId: actor.id, relation: relation && relation.state || "guest", distance, holdingId };
+      return {
+        id: item.id,
+        title: item.name,
+        type: item.type,
+        lines: [],
+        actions: item.actions.map((id) => availability(item, id, ctx))
+      };
+    }
+  };
+}
+
+function round(ctx, x, y, w, h, r) {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
+function ink(ctx, art, width) {
+  ctx.strokeStyle = art.ink || "#6d5a49";
+  ctx.lineWidth = Math.max(1, width);
+  ctx.stroke();
+}
+
+registerPainter("grass", (ctx, x, y, w, h, art, object) => {
+  const n = hash(object.id);
+  const paper = sceneLook.season === "winter" ? "#e7eeea" : sceneLook.season === "autumn" ? "#f3e6cf" : "#e7f0df";
+  ctx.fillStyle = n % 2 ? (art.fill || "#d7e4c4") : paper;
+  ctx.fillRect(x, y, w + 1, h + 1);
+  ctx.globalAlpha = 0.35;
+  ctx.fillStyle = art.ink || sceneLook.leaf || LOOK.leaf;
+  ctx.fillRect(x + (n % 7), y + (n % 5), 2, 2);
+  ctx.globalAlpha = 1;
+  if (sceneLook.simple || sceneLook.sway === 0) return;
+  ctx.strokeStyle = "rgba(255,252,244,.7)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  const lean = sceneLook.sway * 4;
+  ctx.moveTo(x + w * 0.28, y + h * 0.72);
+  ctx.quadraticCurveTo(x + w * 0.28 + lean, y + h * 0.42, x + w * 0.34 + lean, y + h * 0.22);
+  ctx.moveTo(x + w * 0.64, y + h * 0.76);
+  ctx.quadraticCurveTo(x + w * 0.64 + lean, y + h * 0.48, x + w * 0.7 + lean, y + h * 0.3);
+  ctx.stroke();
+});
+registerPainter("stone", (ctx, x, y, w, h, art) => {
+  ctx.fillStyle = art.fill || "#e7d7bc";
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = art.ink || "#b89a6a";
+  ctx.lineWidth = 1;
+  const step = Math.max(8, Math.floor(Math.min(w, h) / 2));
+  for (let px = x + 4; px < x + w; px += step) {
+    ctx.beginPath();
+    ctx.moveTo(px, y + 2);
+    ctx.lineTo(px, y + h - 2);
+    ctx.stroke();
+  }
+});
+registerPainter("pond", (ctx, x, y, w, h, art) => {
+  ctx.fillStyle = art.fill || LOOK.water;
+  round(ctx, x + 2, y + 2, w - 4, h - 4, Math.min(w, h) * 0.4);
+  ctx.fill();
+  ink(ctx, art, 1.4);
+  const ripple = sceneLook.still || sceneLook.simple ? 0 : (performance.now() / 900) % 1;
+  ctx.globalAlpha = 0.45;
+  ctx.fillStyle = LOOK.cream;
+  ctx.beginPath();
+  ctx.ellipse(x + w * 0.38, y + h * (0.34 + ripple * 0.08), w * (0.12 + ripple * 0.08), h * 0.08, -0.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+});
+registerPainter("sprout", (ctx, x, y, w, h, art) => {
+  ctx.fillStyle = art.fill || "#c9a27a";
+  round(ctx, x + 3, y + 3, w - 6, h - 6, 8);
+  ctx.fill();
+  ctx.strokeStyle = art.ink || "#6f8b52";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x + w * 0.5, y + h * 0.78);
+  ctx.lineTo(x + w * 0.5, y + h * 0.42);
+  ctx.moveTo(x + w * 0.5, y + h * 0.55);
+  ctx.lineTo(x + w * 0.34, y + h * 0.4);
+  ctx.moveTo(x + w * 0.5, y + h * 0.5);
+  ctx.lineTo(x + w * 0.66, y + h * 0.36);
+  ctx.stroke();
+});
+registerPainter("soil", (ctx, x, y, w, h, art) => {
+  ctx.fillStyle = art.fill || "#c9a27a";
+  round(ctx, x + 3, y + 3, w - 6, h - 6, 8);
+  ctx.fill();
+  ink(ctx, art, 1.2);
+  ctx.strokeStyle = "#6f8b52";
+  for (let i = 0; i < 4; i += 1) {
+    const px = x + w * (0.22 + i * 0.16);
+    ctx.beginPath();
+    ctx.moveTo(px, y + h * 0.72);
+    ctx.quadraticCurveTo(px + 4, y + h * 0.45, px + 1, y + h * 0.32);
+    ctx.stroke();
+  }
+});
+registerPainter("flower", (ctx, x, y, w, h, art) => {
+  const colors = [LOOK.pink, LOOK.gold, "#d7c4b8"];
+  const lean = sceneLook.sway * w * 0.08;
+  for (let i = 0; i < 3; i += 1) {
+    ctx.fillStyle = colors[i];
+    ctx.beginPath();
+    ctx.arc(x + w * (0.3 + i * 0.2) + lean, y + h * 0.62, Math.min(w, h) * 0.12, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = art.ink || LOOK.leaf;
+  ctx.fillRect(x + w * 0.48 + lean * 0.4, y + h * 0.7, 2, h * 0.2);
+});
+registerPainter("house", (ctx, x, y, w, h, art) => {
+  ctx.fillStyle = art.fill || "#f4e3d0";
+  round(ctx, x + w * 0.12, y + h * 0.38, w * 0.76, h * 0.52, 6);
+  ctx.fill();
+  ink(ctx, art, 1.4);
+  ctx.fillStyle = art.roof || LOOK.pink;
+  ctx.beginPath();
+  ctx.moveTo(x + w * 0.08, y + h * 0.42);
+  ctx.lineTo(x + w * 0.5, y + h * 0.12);
+  ctx.lineTo(x + w * 0.92, y + h * 0.42);
+  ctx.closePath();
+  ctx.fill();
+  ink(ctx, art, 1.3);
+  ctx.fillStyle = LOOK.ink;
+  round(ctx, x + w * 0.42, y + h * 0.62, w * 0.16, h * 0.28, 3);
+  ctx.fill();
+  ctx.fillStyle = sceneLook.night ? LOOK.gold : LOOK.cream;
+  ctx.fillRect(x + w * 0.22, y + h * 0.52, w * 0.12, h * 0.12);
+  ctx.fillRect(x + w * 0.64, y + h * 0.52, w * 0.12, h * 0.12);
+  if (!sceneLook.simple && !sceneLook.still) {
+    const puff = (performance.now() / 1400) % 1;
+    ctx.fillStyle = "rgba(246,240,228," + String(0.45 * (1 - puff)) + ")";
+    ctx.beginPath();
+    ctx.arc(x + w * 0.72, y + h * 0.2 - puff * h * 0.22, 3 + puff * 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+});
+registerPainter("workshop", (ctx, x, y, w, h, art) => {
+  ctx.fillStyle = art.fill || "#e7d3b4";
+  round(ctx, x + w * 0.08, y + h * 0.34, w * 0.84, h * 0.56, 5);
+  ctx.fill();
+  ink(ctx, art, 1.4);
+  ctx.fillStyle = sceneLook.night ? LOOK.gold : "#c4b49a";
+  ctx.fillRect(x + w * 0.14, y + h * 0.22, w * 0.72, h * 0.16);
+  ctx.strokeStyle = art.ink || "#6d5a49";
+  ctx.strokeRect(x + w * 0.2, y + h * 0.48, w * 0.22, h * 0.16);
+});
+registerPainter("bench", (ctx, x, y, w, h, art) => {
+  ctx.strokeStyle = art.ink || "#8a6248";
+  ctx.lineWidth = Math.max(2, h * 0.08);
+  ctx.beginPath();
+  ctx.moveTo(x + w * 0.12, y + h * 0.62);
+  ctx.lineTo(x + w * 0.88, y + h * 0.62);
+  ctx.moveTo(x + w * 0.2, y + h * 0.62);
+  ctx.lineTo(x + w * 0.2, y + h * 0.84);
+  ctx.moveTo(x + w * 0.8, y + h * 0.62);
+  ctx.lineTo(x + w * 0.8, y + h * 0.84);
+  ctx.stroke();
+  ctx.fillStyle = art.fill || "#d7b089";
+  round(ctx, x + w * 0.1, y + h * 0.4, w * 0.8, h * 0.16, 4);
+  ctx.fill();
+});
+registerPainter("mailbox", (ctx, x, y, w, h, art) => {
+  ctx.strokeStyle = art.ink || "#6d5a49";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x + w * 0.5, y + h * 0.42);
+  ctx.lineTo(x + w * 0.5, y + h * 0.86);
+  ctx.stroke();
+  ctx.fillStyle = art.fill || "#d98b8b";
+  round(ctx, x + w * 0.22, y + h * 0.16, w * 0.56, h * 0.3, 4);
+  ctx.fill();
+  ink(ctx, art, 1.2);
+});
+registerPainter("tree", (ctx, x, y, w, h, art) => {
+  ctx.fillStyle = "#8d6248";
+  round(ctx, x + w * 0.42, y + h * 0.58, w * 0.16, h * 0.32, 3);
+  ctx.fill();
+  ctx.fillStyle = art.fill || sceneLook.leaf || LOOK.leaf;
+  ctx.beginPath();
+  const lean = sceneLook.sway * w * 0.05;
+  ctx.arc(x + w * 0.5 + lean, y + h * 0.4, Math.min(w, h) * 0.28, 0, Math.PI * 2);
+  ctx.fill();
+  if (!sceneLook.simple && sceneLook.season !== "summer") {
+    ctx.globalAlpha = 0.28;
+    ctx.fillStyle = sceneLook.leaf || LOOK.leaf;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+  ink(ctx, art, 1.3);
+});
+registerPainter("catyard", (ctx, x, y, w, h, art) => {
+  ctx.fillStyle = art.fill || "#f0d9c4";
+  round(ctx, x + 4, y + h * 0.35, w - 8, h * 0.5, 16);
+  ctx.fill();
+  ink(ctx, art, 1.2);
+  ctx.strokeStyle = "#d98b8b";
+  ctx.beginPath();
+  ctx.arc(x + w * 0.7, y + h * 0.58, Math.min(w, h) * 0.08, 0, Math.PI * 1.6);
+  ctx.stroke();
+});
+registerPainter("person", (ctx, x, y, w, h, art, object) => {
+  const pose = object.pose || { state: "idle", facing: "s", frame: 0 };
+  const frames = art.frames && art.frames[pose.state + "-" + pose.facing];
+  if (Array.isArray(frames) && frames.length && typeof Image !== "undefined") {
+    const href = frames[Math.floor(pose.frame) % frames.length];
+    if (/^https:\/\//.test(href || "")) {
+      let image = images.get(href);
+      if (!image) {
+        image = new Image();
+        image.decoding = "async";
+        image.src = href;
+        images.set(href, image);
+      }
+      if (image.complete && image.naturalWidth) {
+        ctx.drawImage(image, x, y, w, h);
+        return;
+      }
+    }
+  }
+  const shift = pose.facing === "e" ? w * 0.08 : pose.facing === "w" ? -w * 0.08 : 0;
+  const seated = pose.state === "sit";
+  const step = pose.state === "idle" || seated ? 0 : Math.sin(pose.frame) * (pose.state === "run" ? 0.16 : 0.1);
+  const bodyY = seated ? 0.58 : 0.46;
+  ctx.fillStyle = "#f7f1e8";
+  ctx.beginPath();
+  ctx.arc(x + w * 0.5 + shift, y + h * 0.3, Math.min(w, h) * 0.16, 0, Math.PI * 2);
+  ctx.fill();
+  ink(ctx, art, 1.2);
+  ctx.fillStyle = art.fill || "#e7c9d4";
+  round(ctx, x + w * (0.34 + (pose.facing === "e" ? 0.04 : pose.facing === "w" ? -0.04 : 0)), y + h * bodyY, w * 0.32, h * (seated ? 0.2 : 0.28), 8);
+  ctx.fill();
+  ctx.strokeStyle = art.ink || "#7d5b45";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  if (seated) {
+    ctx.moveTo(x + w * 0.34, y + h * 0.78);
+    ctx.lineTo(x + w * 0.68, y + h * 0.78);
+  } else {
+    ctx.moveTo(x + w * (0.42 - step), y + h * 0.74);
+    ctx.lineTo(x + w * (0.42 - step), y + h * 0.92);
+    ctx.moveTo(x + w * (0.58 + step), y + h * 0.74);
+    ctx.lineTo(x + w * (0.58 + step), y + h * 0.92);
+  }
+  ctx.stroke();
+  ctx.beginPath();
+  if (pose.state === "wave") {
+    const lift = 0.18 + Math.sin(pose.frame || 0) * 0.08;
+    ctx.moveTo(x + w * 0.66, y + h * 0.5);
+    ctx.lineTo(x + w * 0.78, y + h * (0.5 - lift));
+  } else if (pose.state === "hug") {
+    ctx.moveTo(x + w * 0.28, y + h * 0.56);
+    ctx.lineTo(x + w * 0.72, y + h * 0.56);
+  } else if (pose.state === "hand") {
+    const sway = Math.sin(pose.frame || 0) * 0.04;
+    ctx.moveTo(x + w * 0.34, y + h * 0.58);
+    ctx.lineTo(x + w * (0.18 + sway), y + h * 0.66);
+    ctx.moveTo(x + w * 0.66, y + h * 0.58);
+    ctx.lineTo(x + w * (0.82 - sway), y + h * 0.66);
+  } else if (pose.state === "photo") {
+    ctx.moveTo(x + w * 0.36, y + h * 0.52);
+    ctx.lineTo(x + w * 0.24, y + h * 0.4);
+    ctx.moveTo(x + w * 0.64, y + h * 0.52);
+    ctx.lineTo(x + w * 0.76, y + h * 0.4);
+  }
+  ctx.stroke();
+  ctx.fillStyle = "#2d3142";
+  ctx.font = Math.max(10, Math.floor(h * 0.2)) + "px sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(object.emoji || "·", x + w * 0.5 + shift, y + h * 0.34);
+});
+registerPainter("glow", (ctx, x, y, w, h, art) => {
+  if (art.on === false) return;
+  const gradient = ctx.createRadialGradient(x + w / 2, y + h / 2, 2, x + w / 2, y + h / 2, Math.max(w, h) / 2);
+  gradient.addColorStop(0, art.fill || "rgba(255,226,170,0.55)");
+  gradient.addColorStop(1, "rgba(255,226,170,0)");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(x, y, w, h);
+});
+registerPainter("sparkle", (ctx, x, y, w, h, art, object) => {
+  const shift = object.bob || 0;
+  ctx.globalAlpha = 0.75;
+  ctx.fillStyle = art.fill || "#fff6d8";
+  ctx.beginPath();
+  ctx.arc(x + w * 0.5, y + h * 0.5 + shift, Math.max(1.5, Math.min(w, h) * 0.08), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+});
+registerPainter("wood", (ctx, x, y, w, h, art) => {
+  ctx.fillStyle = art.fill || "#e7d3b8";
+  ctx.fillRect(x, y, w + 1, h + 1);
+  ctx.strokeStyle = art.ink || "#c4a484";
+  ctx.strokeRect(x + 2, y + h * 0.5, w - 4, 1);
+});
+registerPainter("lamp", (ctx, x, y, w, h, art) => {
+  ctx.strokeStyle = art.ink || "#6d5a49";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x + w * 0.5, y + h * 0.42);
+  ctx.lineTo(x + w * 0.5, y + h * 0.92);
+  ctx.stroke();
+  const lit = art.on === true;
+  const dim = !lit && sceneLook.night;
+  ctx.fillStyle = lit ? LOOK.gold : dim ? "#c4a574" : "#d9d0c4";
+  ctx.beginPath();
+  ctx.arc(x + w * 0.5, y + h * 0.28, Math.min(w, h) * (lit || dim ? 0.2 : 0.14), 0, Math.PI * 2);
+  ctx.fill();
+});
+registerPainter("wall", (ctx, x, y, w, h, art) => {
+  ctx.fillStyle = art.fill || "#f4efe6";
+  round(ctx, x + 2, y + h * 0.2, w - 4, h * 0.62, 4);
+  ctx.fill();
+  ink(ctx, art, 1.2);
+  ctx.strokeStyle = art.ink || "#c4b4a2";
+  ctx.strokeRect(x + w * 0.18, y + h * 0.34, w * 0.22, h * 0.32);
+  ctx.strokeRect(x + w * 0.56, y + h * 0.34, w * 0.22, h * 0.32);
+});
+registerPainter("cat", (ctx, x, y, w, h, art) => {
+  ctx.fillStyle = art.fill || "#f3eee6";
+  ctx.beginPath();
+  ctx.arc(x + w * 0.5, y + h * 0.58, Math.min(w, h) * 0.22, 0, Math.PI * 2);
+  ctx.fill();
+  ink(ctx, art, 1.2);
+  ctx.beginPath();
+  ctx.moveTo(x + w * 0.38, y + h * 0.42);
+  ctx.lineTo(x + w * 0.32, y + h * 0.24);
+  ctx.lineTo(x + w * 0.48, y + h * 0.4);
+  ctx.moveTo(x + w * 0.62, y + h * 0.42);
+  ctx.lineTo(x + w * 0.68, y + h * 0.24);
+  ctx.lineTo(x + w * 0.52, y + h * 0.4);
+  ctx.stroke();
+});
+registerPainter("fence", (ctx, x, y, w, h, art) => {
+  ctx.fillStyle = art.fill || "#c4a484";
+  ctx.fillRect(x + w * 0.18, y + h * 0.28, w * 0.12, h * 0.62);
+  ctx.fillRect(x + w * 0.7, y + h * 0.28, w * 0.12, h * 0.62);
+  ctx.fillRect(x + 2, y + h * 0.4, w - 4, Math.max(3, h * 0.12));
+});
+registerPainter("planter", (ctx, x, y, w, h, art) => {
+  ctx.fillStyle = art.ink || "#8d6248";
+  ctx.fillRect(x + 3, y + h * 0.45, w - 6, h * 0.4);
+  ctx.fillStyle = art.fill || "#d7e4c4";
+  ctx.beginPath();
+  ctx.arc(x + w * 0.35, y + h * 0.38, Math.max(3, w * 0.12), 0, Math.PI * 2);
+  ctx.arc(x + w * 0.62, y + h * 0.32, Math.max(3, w * 0.14), 0, Math.PI * 2);
+  ctx.fill();
+});
+registerPainter("table", (ctx, x, y, w, h, art) => {
+  ctx.fillStyle = art.fill || "#e7d3b8";
+  ctx.fillRect(x + w * 0.16, y + h * 0.28, w * 0.68, h * 0.22);
+  ctx.fillRect(x + w * 0.28, y + h * 0.5, w * 0.1, h * 0.32);
+  ctx.fillRect(x + w * 0.62, y + h * 0.5, w * 0.1, h * 0.32);
+});
+registerPainter("chair", (ctx, x, y, w, h, art) => {
+  ctx.fillStyle = art.fill || "#f4e3d0";
+  ctx.fillRect(x + w * 0.28, y + h * 0.22, w * 0.44, h * 0.16);
+  ctx.fillRect(x + w * 0.3, y + h * 0.46, w * 0.4, h * 0.14);
+  ctx.fillRect(x + w * 0.34, y + h * 0.6, w * 0.08, h * 0.24);
+  ctx.fillRect(x + w * 0.58, y + h * 0.6, w * 0.08, h * 0.24);
+});
+registerPainter("bed", (ctx, x, y, w, h, art) => {
+  ctx.fillStyle = art.fill || "#f7f1ea";
+  ctx.fillRect(x + 3, y + h * 0.28, w - 6, h * 0.58);
+  ctx.fillStyle = art.ink || "#c9897a";
+  ctx.fillRect(x + 6, y + h * 0.32, w * 0.28, h * 0.22);
+});
+registerPainter("sofa", (ctx, x, y, w, h, art) => {
+  ctx.fillStyle = art.fill || "#e7c9d4";
+  ctx.fillRect(x + 3, y + h * 0.34, w - 6, h * 0.42);
+  ctx.fillRect(x + 3, y + h * 0.22, w * 0.16, h * 0.42);
+  ctx.fillRect(x + w - w * 0.16 - 3, y + h * 0.22, w * 0.16, h * 0.42);
+});
+registerPainter("shelf", (ctx, x, y, w, h, art) => {
+  ctx.fillStyle = art.fill || "#c4a484";
+  ctx.fillRect(x + w * 0.22, y + h * 0.16, w * 0.56, h * 0.72);
+  ctx.fillStyle = art.ink || "#5c4636";
+  ctx.fillRect(x + w * 0.3, y + h * 0.3, w * 0.4, 2);
+  ctx.fillRect(x + w * 0.3, y + h * 0.5, w * 0.4, 2);
+  ctx.fillRect(x + w * 0.3, y + h * 0.7, w * 0.4, 2);
+});
+registerPainter("nest", (ctx, x, y, w, h, art) => {
+  ctx.fillStyle = art.fill || "#f6d98a";
+  ctx.beginPath();
+  ctx.ellipse(x + w / 2, y + h * 0.58, w * 0.32, h * 0.22, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = art.ink || "#8d6248";
+  ctx.fillRect(x + w * 0.46, y + h * 0.42, w * 0.08, h * 0.12);
+});
+registerPainter("shed", (ctx, x, y, w, h, art) => {
+  ctx.fillStyle = art.fill || LOOK.cream;
+  ctx.fillRect(x + w * 0.16, y + h * 0.42, w * 0.68, h * 0.46);
+  ctx.fillStyle = art.ink || "#7d5b45";
+  ctx.beginPath();
+  ctx.moveTo(x + w * 0.08, y + h * 0.44);
+  ctx.lineTo(x + w / 2, y + h * 0.16);
+  ctx.lineTo(x + w * 0.92, y + h * 0.44);
+  ctx.fill();
+});
+registerPainter("marker", (ctx, x, y, w, h, art) => {
+  ctx.fillStyle = art.fill || "#f7f1e8";
+  ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
+  ink(ctx, art, 1);
+});
+registerPainter("bell", (ctx, x, y, w, h, art) => {
+  ctx.fillStyle = "rgba(90,70,50,0.18)";
+  ctx.beginPath();
+  ctx.ellipse(x + w * 0.5, y + h * 0.9, w * 0.28, h * 0.07, 0, 0, Math.PI * 2);
+  ctx.fill();
+  const frame = Number.isInteger(art.frame) ? art.frame : 0;
+  const atlasBook = "/world/pet-atlas.png";
+  if (art.atlas && art.atlas !== atlasBook) return;
+  const sleep = art.pose === "sleep";
+  const bob = sceneLook.still || sceneLook.simple ? 0 : Math.sin((art.anim || 0) / 280) * h * 0.04;
+  const step = sceneLook.still || sceneLook.simple ? 0 : Math.sin(frame) * w * 0.04;
+  const blink = sleep || frame % 4 === 2;
+  const bodyY = sleep ? 0.72 : 0.62;
+  ctx.fillStyle = LOOK.cream;
+  ctx.beginPath();
+  ctx.ellipse(x + w * 0.5 + step, y + h * bodyY + bob, w * 0.28, h * (sleep ? 0.16 : 0.22), 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = LOOK.ink;
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  ctx.fillStyle = LOOK.pink;
+  ctx.beginPath();
+  ctx.moveTo(x + w * (0.36) + step, y + h * (bodyY - 0.16) + bob);
+  ctx.lineTo(x + w * (0.32) + step, y + h * (bodyY - 0.34) + bob);
+  ctx.lineTo(x + w * (0.46) + step, y + h * (bodyY - 0.18) + bob);
+  ctx.moveTo(x + w * (0.64) + step, y + h * (bodyY - 0.16) + bob);
+  ctx.lineTo(x + w * (0.68) + step, y + h * (bodyY - 0.34) + bob);
+  ctx.lineTo(x + w * (0.54) + step, y + h * (bodyY - 0.18) + bob);
+  ctx.fill();
+  ctx.fillStyle = LOOK.gold;
+  ctx.beginPath();
+  ctx.arc(x + w * 0.5 + step, y + h * (bodyY + 0.08) + bob, Math.max(2, w * 0.05), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = blink ? "#c9a48a" : LOOK.ink;
+  ctx.beginPath();
+  ctx.arc(x + w * 0.42 + step, y + h * (bodyY - 0.04) + bob, Math.max(1.5, w * 0.035), 0, Math.PI * 2);
+  ctx.arc(x + w * 0.58 + step, y + h * (bodyY - 0.04) + bob, Math.max(1.5, w * 0.035), 0, Math.PI * 2);
+  ctx.fill();
+  if (art.accessory === "flower") {
+    ctx.fillStyle = LOOK.pink;
+    ctx.beginPath();
+    ctx.arc(x + w * 0.68, y + h * 0.24, Math.max(3, w * 0.06), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (art.accessory === "ribbon") {
+    ctx.fillStyle = "#d98b84";
+    ctx.fillRect(x + w * 0.58, y + h * 0.32, w * 0.16, Math.max(3, h * 0.045));
+  }
+  if (art.toy === "ball" && (art.pose === "play" || art.pose === "walk")) {
+    const bounce = Math.abs(Math.sin((art.anim || 0) / 180)) * h * 0.08;
+    ctx.fillStyle = LOOK.gold;
+    ctx.beginPath();
+    ctx.arc(x + w * 0.8, y + h * 0.78 - bounce, Math.max(3, w * 0.07), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (art.toy === "feather" && art.pose === "play") {
+    ctx.strokeStyle = "#c9897a";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x + w * 0.72, y + h * 0.55);
+    ctx.quadraticCurveTo(x + w * 0.92, y + h * 0.4, x + w * 0.84, y + h * 0.28);
+    ctx.stroke();
+  }
+  if (art.caption) {
+    ctx.font = "12px \"Songti SC\", serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "rgba(255,250,243,0.9)";
+    const width = Math.max(36, Math.min(w, ctx.measureText(art.caption).width + 12));
+    ctx.fillRect(x + w / 2 - width / 2, y - 4, width, 16);
+    ctx.fillStyle = "#5c4636";
+    ctx.fillText(art.caption, x + w / 2, y + 8);
+  }
+});
+
+const images = new Map();
+function paintObject(ctx, object, x, y, w, h) {
+  const art = object.art || {};
+  if (art.source === "image" && /^https:\/\//.test(art.href || "")) {
+    let image = images.get(art.href);
+    if (!image && typeof Image !== "undefined") {
+      image = new Image();
+      image.decoding = "async";
+      image.src = art.href;
+      images.set(art.href, image);
+    }
+    if (image && image.complete && image.naturalWidth) {
+      ctx.drawImage(image, x, y, w, h);
+      return;
+    }
+  }
+  const painter = painters[art.shape] || painters.marker;
+  painter(ctx, x, y, w, h, art, object);
+}
+
+function drawName(ctx, object, x, y, w, h) {
+  if (!object.name || ["terrain", "collision", "interaction", "light", "effect", "character"].includes(object.layer)) return;
+  if (object.kind === "grass" || object.kind === "stone") return;
+  ctx.save();
+  ctx.font = "12px \"Songti SC\", serif";
+  ctx.textAlign = "center";
+  ctx.fillStyle = "rgba(255,250,243,0.88)";
+  ctx.fillRect(x + w / 2 - 28, y + h - 16, 56, 16);
+  ctx.fillStyle = "#5c4636";
+  ctx.fillText(object.name, x + w / 2, y + h - 4);
+  ctx.restore();
+}
+
+export function nextServerSeq(previous, incoming) {
+  const prior = previous || { seq: 0, events: [] };
+  if (!incoming || !Number.isFinite(incoming.serverSeq)) return { ok: false, reason: "bad", seq: prior.seq, events: prior.events };
+  if (incoming.serverSeq <= prior.seq) return { ok: false, reason: "stale", seq: prior.seq, events: prior.events };
+  if (incoming.eventId && prior.events.includes(incoming.eventId)) return { ok: false, reason: "dup", seq: prior.seq, events: prior.events };
+  const events = prior.events.concat(incoming.eventId ? [incoming.eventId] : []).slice(-40);
+  return { ok: true, reason: "", seq: incoming.serverSeq, events };
+}
+
+export function createMap(canvas, map, objects, hooks) {
+  const ctx = canvas.getContext("2d");
+  const tile = map.tile || 48;
+  const state = {
+    camera: { x: 0, y: 0, zoom: 1 },
+    objects: objects.filter((item) => !(item.id === "vis-cat" && item.kind === "cat")),
+    running: true,
+    frameTimes: [],
+    drawn: 0,
+    culled: 0,
+    selected: null
+  };
+  let layout = { id: map.id, name: map.name, cols: map.cols, rows: map.rows };
+  let grid = buildGrid(layout.cols, layout.rows, objects);
+  const visit = createVisit(objects);
+  let relation = { state: "guest", home: null, activity: null };
+  let panelNote = [];
+  let lastRemote = null;
+  let selfMoved = false;
+  let lastReportKey = "";
+  let lastReportAt = 0;
+  let netStatus = "idle";
+  let peerMemory = { seq: 0, events: [] };
+  let peers = [];
+  const build = { mode: false, catalog: [], surfaces: [], stages: [], doc: null, draft: null };
+  const farm = { data: null };
+  const pet = {
+    data: null,
+    localAt: 0,
+    refreshing: false,
+    echo: null,
+    echoAt: null,
+    walk: { x: 13, y: 8, facing: "s", key: "", path: [], leg: 0, wanderKey: "", wanderPath: null }
+  };
+  const coop = { data: null, going: "", seen: "", lastFollow: 0, ending: false, waveUntil: 0, menu: false };
+  function buildSnapshot() {
+    const doc = build.doc;
+    const stage = build.stages.find((item) => doc && item.id === doc.stage);
+    return {
+      mode: build.mode,
+      ready: !!doc,
+      revision: doc ? doc.revision : 0,
+      dust: doc ? doc.dust : 0,
+      stage: doc ? doc.stage : 0,
+      stageName: stage ? stage.name : "",
+      placeLimit: stage ? stage.placeLimit : 0,
+      floorId: doc ? doc.floorId : "",
+      wallId: doc ? doc.wallId : "",
+      stock: doc ? Object.assign({}, doc.stock) : {},
+      placed: doc ? doc.placed.map((item) => Object.assign({}, item)) : [],
+      catalog: build.catalog.map((item) => ({ id: item.id, name: item.name, kind: item.kind, cost: item.cost, unlockStage: item.unlockStage, maps: item.maps.slice(), w: item.w, h: item.h })),
+      surfaces: build.surfaces.map((item) => ({ id: item.id, kind: item.kind, name: item.name, cost: item.cost })),
+      stages: build.stages.map((item) => ({ id: item.id, name: item.name, summary: item.summary, cost: item.cost, status: item.status, placeLimit: item.placeLimit })),
+      draft: build.draft ? Object.assign({}, build.draft) : null,
+      mapId: layout.id
+    };
+  }
+  function emitBuild() {
+    if (hooks && hooks.onBuild) hooks.onBuild(buildSnapshot());
+  }
+  function blockerRects() {
+    return state.objects
+      .filter((item) => (item.blocks || item.layer === "collision") && !item.placedId && item.id !== "build-draft" && !String(item.id).startsWith("surface:"))
+      .map((item) => ({ x: item.x, y: item.y, w: item.w, h: item.h }));
+  }
+  function issueFor(item, x, y, rot, ignoreId) {
+    const byId = new Map(build.catalog.map((entry) => [entry.id, entry]));
+    return placementIssue({
+      item,
+      mapId: layout.id,
+      x, y, rot,
+      maps: { [layout.id]: { cols: layout.cols, rows: layout.rows } },
+      blockers: blockerRects(),
+      placed: (build.doc && build.doc.placed) || [],
+      ignoreId: ignoreId || "",
+      catalogById: byId
+    });
+  }
+  function syncPlacements(quiet) {
+    const kept = [];
+    const collisions = [];
+    for (const item of state.objects) {
+      if (item.placedId || item.id === "build-draft" || String(item.id).startsWith("surface:") || String(item.id).startsWith("farmplot:")) continue;
+      kept.push(item);
+      if (item.layer === "collision") collisions.push(item);
+    }
+    state.objects = kept;
+    const doc = build.doc;
+    if (doc && layout.id === "house-1") {
+      const floor = build.surfaces.find((item) => item.id === doc.floorId);
+      const wall = build.surfaces.find((item) => item.id === doc.wallId);
+      for (const object of state.objects) {
+        if (floor && object.layer === "terrain" && object.kind === "wood") {
+          object.art = Object.assign({}, object.art, { fill: floor.art.fill, ink: floor.art.ink });
+        }
+      }
+      if (wall) {
+        for (const object of collisions) {
+          state.objects.push({
+            id: "surface:" + object.id,
+            layer: "building",
+            kind: "wall",
+            name: wall.name,
+            x: object.x, y: object.y, w: object.w, h: object.h, z: 1,
+            blocks: false,
+            built: true,
+            art: Object.assign({ source: "placeholder", label: "临时", shape: "wall" }, wall.art || {})
+          });
+        }
+      }
+    }
+    for (const placed of (doc && doc.placed) || []) {
+      if (placed.mapId !== layout.id || (build.draft && build.draft.movingId === placed.id)) continue;
+      const item = build.catalog.find((entry) => entry.id === placed.itemId);
+      const size = item && rotatedSize(item, placed.rot);
+      if (!item || !size) continue;
+      state.objects.push({
+        id: "placed:" + placed.id,
+        placedId: placed.id,
+        layer: "furniture",
+        kind: item.kind,
+        name: item.name,
+        x: placed.x, y: placed.y, w: size.w, h: size.h, z: 6,
+        blocks: !!item.blocks,
+        built: true,
+        rot: placed.rot,
+        art: Object.assign({ source: "placeholder", label: "临时" }, item.art || {}, item.kind === "nest" && pet.data && pet.data.nest && pet.data.nest.tint ? { fill: pet.data.nest.tint } : {})
+      });
+    }
+    if (build.draft) {
+      const item = build.catalog.find((entry) => entry.id === build.draft.itemId);
+      const size = item && rotatedSize(item, build.draft.rot);
+      if (item && size) {
+        const issue = issueFor(item, build.draft.x, build.draft.y, build.draft.rot, build.draft.movingId);
+        build.draft.valid = !issue;
+        build.draft.message = issue || (build.draft.movingId ? "可以挪到这里。" : "可以放下。");
+        state.objects.push({
+          id: "build-draft",
+          layer: "furniture",
+          name: item.name,
+          x: build.draft.x, y: build.draft.y, w: size.w, h: size.h, z: 9,
+          blocks: false,
+          ghost: true,
+          invalid: !!issue,
+          built: true,
+          rot: build.draft.rot,
+          art: Object.assign({ source: "placeholder", label: "临时" }, item.art || {})
+        });
+      }
+    }
+    for (const plot of (farm.data && farm.data.plots) || []) {
+      if (plot.mapId !== layout.id) continue;
+      state.objects.push({
+        id: "farmplot:" + plot.id,
+        layer: "plant",
+        kind: "crop",
+        name: plot.stageLabel || plot.name,
+        x: plot.x,
+        y: plot.y,
+        w: 1,
+        h: 1,
+        z: 5,
+        blocks: false,
+        art: { source: "placeholder", label: "临时", shape: plot.shape || "soil" }
+      });
+    }
+    grid = buildGrid(layout.cols, layout.rows, state.objects.filter((item) => !item.hidden && !item.ghost));
+    mover = null;
+    draw();
+    if (!quiet) emitBuild();
+    else if (hooks && hooks.onDraft) hooks.onDraft(build.draft ? Object.assign({}, build.draft) : null);
+  }
+  function findSpot(item) {
+    const rot = item.rotations.includes(0) ? 0 : item.rotations[0];
+    const size = rotatedSize(item, rot);
+    if (!size) return null;
+    for (let y = 0; y <= layout.rows - size.h; y += 1) {
+      for (let x = 0; x <= layout.cols - size.w; x += 1) {
+        if (!issueFor(item, x, y, rot, "")) return { x, y, rot };
+      }
+    }
+    return null;
+  }
+  function liftPlaced(placedId) {
+    const placed = build.doc && build.doc.placed.find((item) => item.id === placedId);
+    if (!placed || placed.mapId !== layout.id) return { ok: false, message: "它不在这张场景。" };
+    build.mode = true;
+    build.draft = { itemId: placed.itemId, x: placed.x, y: placed.y, rot: placed.rot, movingId: placed.id, valid: true, message: "" };
+    syncPlacements();
+    return { ok: true };
+  }
+  let mover = null;
+  let userHold = false;
+  const savedLook = readLook(typeof localStorage === "undefined" ? null : localStorage);
+  lookPref.quality = savedLook.quality;
+  lookPref.motion = savedLook.motion;
+  function localActor() {
+    const id = hooks && hooks.actorId || "slot-a";
+    return state.objects.find((item) => item.id === id && item.layer === "character");
+  }
+  function ensureMover() {
+    const actor = localActor();
+    if (!actor) return null;
+    if (!mover || mover.actor !== actor) {
+      const art = actor.art || {};
+      mover = createMover(grid, actor, { speed: art.speed, runAt: art.runAt });
+      mover.actor = actor;
+    }
+    return mover;
+  }
+  function resize() {
+    const rect = canvas.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.max(1, Math.round(rect.width * dpr));
+    canvas.height = Math.max(1, Math.round(rect.height * dpr));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    draw();
+  }
+  function originOf(rect) {
+    const view = viewOf(state.camera, rect.width, rect.height, tile);
+    return {
+      view,
+      x: view.w >= layout.cols ? (layout.cols - view.w) / 2 : state.camera.x,
+      y: view.h >= layout.rows ? (layout.rows - view.h) / 2 : state.camera.y
+    };
+  }
+  function fit() {
+    const rect = canvas.getBoundingClientRect();
+    const zoom = Math.min(rect.width / ((layout.cols + 0.6) * tile), rect.height / ((layout.rows + 0.6) * tile));
+    state.camera.zoom = Math.max(0.45, Math.min(zoom || 1, 1.6));
+    state.camera.x = 0;
+    state.camera.y = 0;
+    clamp();
+  }
+  function clamp() {
+    const rect = canvas.getBoundingClientRect();
+    const view = viewOf(state.camera, rect.width, rect.height, tile);
+    if (view.w < layout.cols) state.camera.x = Math.min(layout.cols - view.w, Math.max(0, state.camera.x));
+    else state.camera.x = 0;
+    if (view.h < layout.rows) state.camera.y = Math.min(layout.rows - view.h, Math.max(0, state.camera.y));
+    else state.camera.y = 0;
+  }
+  function pointAlong(path, t) {
+    if (!path || !path.length) return { x: 0, y: 0, facing: "s" };
+    if (path.length === 1 || t <= 0) return { x: path[0].x, y: path[0].y, facing: "s" };
+    const lengths = [];
+    let total = 0;
+    for (let i = 1; i < path.length; i += 1) {
+      const len = Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+      lengths.push(len);
+      total += len;
+    }
+    let left = Math.min(1, t) * total;
+    for (let i = 1; i < path.length; i += 1) {
+      const len = lengths[i - 1] || 0.0001;
+      if (left <= len) {
+        const f = left / len;
+        const dx = path[i].x - path[i - 1].x;
+        const dy = path[i].y - path[i - 1].y;
+        const facing = Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? "e" : "w") : (dy >= 0 ? "s" : "n");
+        return { x: path[i - 1].x + dx * f, y: path[i - 1].y + dy * f, facing };
+      }
+      left -= len;
+    }
+    const last = path[path.length - 1];
+    return { x: last.x, y: last.y, facing: "s" };
+  }
+  function placePet() {
+    const data = pet.data;
+    if (!data || !data.ok || !data.moment || layout.id !== "yard-1") {
+      if (state.objects.some((item) => item.id === "pet-bell")) state.objects = state.objects.filter((item) => item.id !== "pet-bell");
+      return;
+    }
+    const moment = data.moment;
+    const clock = (data.now || Date.now()) + (performance.now() - (pet.localAt || performance.now()));
+    const phase = moment.slotMs > 0 ? (clock - moment.slotStart) / moment.slotMs : 0;
+    if (phase >= 1 && moment.mode !== "hold" && !pet.refreshing && hooks && hooks.onPetRefresh) {
+      pet.refreshing = true;
+      hooks.onPetRefresh();
+    }
+    const revision = (build.doc && build.doc.revision) || 0;
+    let spot = { x: moment.from.x, y: moment.from.y, facing: moment.facing || "s", moving: false };
+    let pose = moment.pose || "idle";
+    if (moment.mode === "wander") {
+      const key = moment.slotStart + ":" + moment.from.x + "," + moment.from.y + ">" + moment.to.x + "," + moment.to.y + ":" + revision;
+      if (pet.walk.wanderKey !== key) {
+        const found = findPath(grid, moment.from, moment.to);
+        pet.walk.wanderPath = found.ok ? found.path : [moment.from];
+        pet.walk.wanderKey = key;
+      }
+      const along = pointAlong(pet.walk.wanderPath, Math.max(0, Math.min(1, phase)));
+      const moving = phase < 1 && (moment.from.x !== moment.to.x || moment.from.y !== moment.to.y);
+      spot = { x: along.x, y: along.y, facing: moving ? along.facing : (moment.facing || along.facing), moving };
+      pose = moving ? "walk" : "idle";
+    } else if (moment.mode === "follow") {
+      const target = data.follow === "self" ? localActor() : state.objects.find((item) => item.id === "remote-partner" && !item.hidden);
+      const goal = target ? { x: Math.round(target.x), y: Math.round(target.y) } : { x: 2, y: 4 };
+      const key = goal.x + "," + goal.y + ":" + revision;
+      if (pet.walk.key !== key) {
+        const found = findPath(grid, { x: Math.round(pet.walk.x), y: Math.round(pet.walk.y) }, goal);
+        pet.walk.path = found.ok ? found.path : [{ x: pet.walk.x, y: pet.walk.y }];
+        pet.walk.key = key;
+        pet.walk.leg = 0;
+      }
+      const path = pet.walk.path.length ? pet.walk.path : [goal];
+      const dt = Math.min(0.05, (performance.now() - (pet.walk.at || performance.now())) / 1000);
+      pet.walk.at = performance.now();
+      pet.walk.leg = Math.min(path.length - 1, (pet.walk.leg || 0) + dt * 1.8);
+      const i0 = Math.floor(pet.walk.leg);
+      const i1 = Math.min(path.length - 1, i0 + 1);
+      const f = pet.walk.leg - i0;
+      const dx = path[i1].x - path[i0].x;
+      const dy = path[i1].y - path[i0].y;
+      const moving = i0 < path.length - 1 && Math.hypot(goal.x - path[i0].x, goal.y - path[i0].y) > 0.8;
+      const facing = Math.abs(dx) + Math.abs(dy) > 0.01 ? (Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? "e" : "w") : (dy >= 0 ? "s" : "n")) : pet.walk.facing;
+      spot = { x: path[i0].x + dx * f, y: path[i0].y + dy * f, facing, moving };
+      pose = moving ? "walk" : "idle";
+    } else if (moment.mode === "sleep") {
+      const placed = (build.doc && build.doc.placed) || [];
+      const nest = placed.find((item) => item.itemId === "nest-cat" && item.mapId === layout.id);
+      const home = nest ? { x: nest.x, y: nest.y } : (moment.home || moment.from);
+      spot = { x: home.x, y: home.y, facing: "s", moving: false };
+      pose = "sleep";
+    } else if (moment.mode === "hold") {
+      const anchor = data.holder === "self"
+        ? localActor()
+        : state.objects.find((item) => item.id === "remote-partner" && !item.hidden);
+      if (anchor) spot = { x: anchor.x + 0.05, y: anchor.y - 0.35, facing: "s", moving: false };
+      pose = "hold";
+    }
+    if (pet.echo && pet.echo.until > Date.now()) {
+      if (!pet.echoAt) pet.echoAt = { x: spot.x, y: spot.y, facing: spot.facing };
+      spot = { x: pet.echoAt.x, y: pet.echoAt.y, facing: pet.echoAt.facing || spot.facing, moving: false };
+      pose = pet.echo.pose || pose;
+    } else pet.echoAt = null;
+    pet.walk.x = spot.x;
+    pet.walk.y = spot.y;
+    pet.walk.facing = spot.facing;
+    const clips = (data.sprite && data.sprite.clips) || {};
+    const clip = clips[pose + "-" + spot.facing] || clips[pose + "-s"] || clips["idle-s"] || [0, 1];
+    const pace = reduced() ? 700 : (pose === "sleep" ? 520 : (pose === "walk" || pose === "play") ? 160 : 280);
+    const frame = clip[Math.floor(performance.now() / pace) % clip.length];
+    let obj = state.objects.find((item) => item.id === "pet-bell");
+    if (!obj) {
+      obj = { id: "pet-bell", layer: "character", kind: "bell", blocks: false, w: 1.25, h: 1.55, z: 12, art: {} };
+      state.objects.push(obj);
+    }
+    obj.name = data.name || "";
+    obj.w = 1.25;
+    obj.h = 1.55;
+    obj.x = spot.x + 0.5 - obj.w / 2;
+    obj.y = spot.y + 0.92 - obj.h;
+    obj.art = {
+      shape: "bell",
+      atlas: data.sprite && data.sprite.url,
+      cell: data.sprite && data.sprite.cell,
+      cols: data.sprite && data.sprite.cols,
+      frame,
+      pose,
+      accessory: data.accessory || "",
+      toy: data.toy || "",
+      caption: data.name || "",
+      anim: performance.now()
+    };
+  }
+  function draw() {
+    applyLook(Date.now());
+    placePet();
+    const started = performance.now();
+    const rect = canvas.getBoundingClientRect();
+    ctx.clearRect(0, 0, rect.width, rect.height);
+    paintSky(ctx, rect.width, rect.height);
+    const placed = originOf(rect);
+    const view = { x: placed.x, y: placed.y, w: placed.view.w, h: placed.view.h };
+    const visible = cullObjects(state.objects, view);
+    state.culled = state.objects.length - visible.length;
+    const ordered = sortObjects(visible).filter((item) => item.layer !== "collision" && item.layer !== "interaction");
+    state.drawn = ordered.length;
+    const focus = visit.snapshot();
+    const glowId = focus.target && (focus.phase === "approach" || focus.phase === "ready") ? (focus.target.visual || focus.target.id) : "";
+    for (const object of ordered) {
+      if (object.hidden) continue;
+      if (object.layer === "light" && object.art && object.art.on === false) continue;
+      const bob = object.layer === "effect" && !reduced() ? Math.sin(performance.now() / 500 + hash(object.id)) * 3 : 0;
+      const px = (object.x - view.x) * tile * state.camera.zoom;
+      const py = (object.y - view.y) * tile * state.camera.zoom + bob;
+      const pw = object.w * tile * state.camera.zoom;
+      const ph = object.h * tile * state.camera.zoom;
+      ctx.save();
+      if (object.id === glowId) {
+        ctx.globalAlpha = 0.55;
+        ctx.fillStyle = "rgba(246, 217, 138, 0.95)";
+        ctx.beginPath();
+        ctx.ellipse(px + pw / 2, py + ph * 0.78, Math.max(12, pw * 0.42), Math.max(6, ph * 0.16), 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+      if (object.ghost) ctx.globalAlpha = 0.45;
+      if (object.offline) ctx.globalAlpha = 0.5;
+      if (object.layer === "light") ctx.globalCompositeOperation = "lighter";
+      paintObject(ctx, Object.assign({}, object, { bob }), px, py, pw, ph);
+      if (object.invalid) {
+        ctx.globalAlpha = 0.28;
+        ctx.fillStyle = "#9a3b32";
+        ctx.fillRect(px, py, pw, ph);
+      }
+      if (object.built && Number.isInteger(object.rot)) {
+        ctx.globalAlpha = object.ghost ? 0.8 : 1;
+        ctx.fillStyle = "#5c4636";
+        const mx = object.rot === 90 ? px + pw - 6 : object.rot === 270 ? px + 2 : px + pw / 2 - 2;
+        const my = object.rot === 180 ? py + ph - 6 : object.rot === 0 ? py + 2 : py + ph / 2 - 2;
+        ctx.fillRect(mx, my, 4, 4);
+      }
+      if (object.id === "remote-partner" && object.offline) {
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = "#5c4636";
+        ctx.font = "12px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("离线", px + pw / 2, py - 4);
+      }
+      if (state.selected && state.selected.id === object.id) {
+        ctx.strokeStyle = "#8d6248";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
+      }
+      drawName(ctx, object, px, py, pw, ph);
+      ctx.restore();
+    }
+    const link = coop.data && coop.data.session;
+    const partnerSprite = state.objects.find((item) => item.id === "remote-partner" && !item.hidden && item.online);
+    const linked = localActor();
+    if (link && link.actionId === "hold" && link.phase === "active" && !link.stale && partnerSprite && linked) {
+      ctx.strokeStyle = "rgba(201,137,122,0.85)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo((linked.x + linked.w / 2 - view.x) * tile * state.camera.zoom, (linked.y + linked.h * 0.55 - view.y) * tile * state.camera.zoom);
+      ctx.lineTo((partnerSprite.x + partnerSprite.w / 2 - view.x) * tile * state.camera.zoom, (partnerSprite.y + partnerSprite.h * 0.55 - view.y) * tile * state.camera.zoom);
+      ctx.stroke();
+    }
+    if (mover && mover.motion.goal && mover.motion.state !== "idle") {
+      const px = (mover.motion.goal.x + 0.5 - view.x) * tile * state.camera.zoom;
+      const py = (mover.motion.goal.y + 0.5 - view.y) * tile * state.camera.zoom;
+      ctx.strokeStyle = "#c9897a";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(px, py, Math.max(6, tile * state.camera.zoom * 0.18), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    paintNight(ctx, rect.width, rect.height);
+    if (sceneLook.night && !sceneLook.simple) {
+      for (const object of ordered) {
+        const shape = object.art && object.art.shape;
+        if (shape !== "house" && shape !== "lamp") continue;
+        if (object.hidden) continue;
+        const nx = (object.x - view.x) * tile * state.camera.zoom;
+        const ny = (object.y - view.y) * tile * state.camera.zoom;
+        const nw = object.w * tile * state.camera.zoom;
+        const nh = object.h * tile * state.camera.zoom;
+        ctx.fillStyle = LOOK.gold;
+        if (shape === "house") {
+          ctx.fillRect(nx + nw * 0.22, ny + nh * 0.52, nw * 0.12, nh * 0.12);
+          ctx.fillRect(nx + nw * 0.64, ny + nh * 0.52, nw * 0.12, nh * 0.12);
+        } else {
+          const bright = object.art.on === true;
+          ctx.globalAlpha = bright ? 1 : 0.8;
+          ctx.beginPath();
+          ctx.arc(nx + nw * 0.5, ny + nh * 0.28, Math.min(nw, nh) * (bright ? 0.22 : 0.16), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+      }
+    }
+    paintAir(ctx, rect.width, rect.height, performance.now());
+    paintGarland(ctx, rect.width);
+    const hint = visit.hint(localActor());
+    if (hint) {
+      const hx = (hint.x - view.x) * tile * state.camera.zoom;
+      const hy = (hint.y - view.y) * tile * state.camera.zoom - 6;
+      ctx.font = "12px sans-serif";
+      ctx.textAlign = "center";
+      const width = Math.max(44, ctx.measureText(hint.text).width + 16);
+      ctx.fillStyle = "rgba(255,250,243,0.78)";
+      round(ctx, hx - width / 2, hy - 18, width, 22, 11);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,.85)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = "#5c4636";
+      ctx.fillText(hint.text, hx, hy - 2);
+    }
+    if (typeof document !== "undefined" && document.body && document.body.classList.contains("still") !== sceneLook.still) {
+      document.body.classList.toggle("still", sceneLook.still);
+    }
+    state.frameTimes.push(performance.now() - started);
+    if (state.frameTimes.length > 60) state.frameTimes.shift();
+  }
+  let lastFrame = performance.now();
+  let looping = false;
+  function kick() {
+    if (looping || !state.running || (typeof document !== "undefined" && document.hidden)) return;
+    looping = true;
+    lastFrame = performance.now();
+    requestAnimationFrame(frame);
+  }
+  function follow(dt) {
+    const actor = localActor();
+    if (userHold || !actor || !mover || mover.motion.state === "idle") return;
+    const rect = canvas.getBoundingClientRect();
+    const view = viewOf(state.camera, rect.width, rect.height, tile);
+    const blend = reduced() ? 1 : Math.min(1, dt * 3);
+    if (view.w < layout.cols) state.camera.x += (actor.x + actor.w / 2 - view.w / 2 - state.camera.x) * blend;
+    if (view.h < layout.rows) state.camera.y += (actor.y + actor.h / 2 - view.h / 2 - state.camera.y) * blend;
+    clamp();
+  }
+  function releasePose(names) {
+    const actor = localActor();
+    const active = ensureMover();
+    if (!actor || !active || !actor.pose || names.indexOf(actor.pose.state) < 0) return;
+    active.setPose(null);
+  }
+  function stepTogether() {
+    const actor = localActor();
+    const active = ensureMover();
+    if (coop.waveUntil && performance.now() > coop.waveUntil) {
+      coop.waveUntil = 0;
+      releasePose(["wave"]);
+    }
+    const session = coop.data && coop.data.session;
+    if (!session || !actor || !active) {
+      if (!coop.waveUntil) releasePose(["hug", "hand", "photo"]);
+      return;
+    }
+    const remoteNow = state.objects.find((item) => item.id === "remote-partner");
+    const left = !!(remoteNow && !remoteNow.hidden && remoteNow.offline);
+    const expired = session.endsAt > 0 && Date.now() > session.endsAt;
+    if (session.stale || expired || left) {
+      releasePose(["hug", "hand", "photo", "wave"]);
+      if (!coop.ending && hooks && hooks.onCoopStale) {
+        coop.ending = true;
+        hooks.onCoopStale();
+      }
+      return;
+    }
+    if (session.phase !== "active") return;
+    if (session.mapId && session.mapId !== layout.id) return;
+    if (session.kind === "follow") {
+      if (session.role !== "from") return;
+      const remote = state.objects.find((item) => item.id === "remote-partner" && !item.hidden && item.online);
+      if (!remote) return;
+      if (performance.now() - coop.lastFollow < 400) return;
+      const gx = Math.round(remote.x);
+      const gy = Math.round(remote.y);
+      const ax = Math.round(actor.x);
+      let tx = gx + (ax <= gx ? -1 : 1);
+      let ty = gy;
+      if (tx < 0 || tx >= layout.cols) tx = gx;
+      if (tx === gx && ty === gy) ty = Math.min(layout.rows - 1, gy + 1);
+      if (tx === gx && ty === gy) return;
+      const key = session.id + ":" + tx + "," + ty;
+      if (coop.going === key && active.motion.state !== "idle") return;
+      if (Math.abs(ax - tx) + Math.abs(Math.round(actor.y) - ty) === 0 && active.motion.state === "idle") {
+        coop.going = key;
+        return;
+      }
+      coop.lastFollow = performance.now();
+      coop.going = key;
+      active.command(tx + 0.2, ty + 0.2);
+      return;
+    }
+    const cell = session.you;
+    if (!cell || !Number.isInteger(cell.x) || !Number.isInteger(cell.y)) return;
+    const key = session.id + ":" + cell.x + "," + cell.y;
+    const near = Math.hypot(actor.x + actor.w / 2 - (cell.x + 0.5), actor.y + actor.h / 2 - (cell.y + 0.5)) < 0.45;
+    if (near && active.motion.state === "idle") {
+      const pose = session.pose || "idle";
+      const facing = cell.facing || "s";
+      if (!actor.pose || actor.pose.state !== pose || actor.pose.facing !== facing) active.setPose({ state: pose, facing });
+      return;
+    }
+    if (coop.going === key) return;
+    coop.going = key;
+    active.command(cell.x + 0.2, cell.y + 0.2);
+  }
+  function frame() {
+    if (!state.running || document.hidden) {
+      looping = false;
+      return;
+    }
+    const now = performance.now();
+    const dt = Math.min(0.05, (now - lastFrame) / 1000);
+    lastFrame = now;
+    if (ensureMover()) {
+      mover.tick(dt);
+      const posed = localActor() && localActor().pose;
+      if (posed && ["wave", "hug", "hand", "photo"].indexOf(posed.state) >= 0 && mover.motion.state === "idle") {
+        mover.motion.frame += dt * 6;
+        mover.setPose({ state: posed.state, facing: posed.facing || "s" });
+      }
+    }
+    stepTogether();
+    stepRemote(dt);
+    noteLocal();
+    const walking = mover && mover.motion.state !== "idle";
+    if (!walking && visit.snapshot().phase === "approach") {
+      const actor = localActor();
+      const arrived = actor && visit.arrive(actor);
+      if (arrived && arrived.ok && mover) mover.setPose({ state: "idle", facing: arrived.facing || "s" });
+      if (arrived) {
+        say(arrived.ok ? "到" + arrived.message + "跟前了。" : arrived.message);
+        publish(arrived.ok ? [] : [arrived.message]);
+      }
+    }
+    follow(dt);
+    draw();
+    const petAlive = !!(pet.data && pet.data.ok && layout.id === "yard-1");
+    const together = !!(coop.data && coop.data.session) || coop.waveUntil > performance.now();
+    const lively = !sceneLook.still && !sceneLook.simple && sceneLook.weather !== "clear";
+    if (!reduced() || (mover && mover.motion.state !== "idle") || petAlive || together || lively) requestAnimationFrame(frame);
+    else looping = false;
+  }
+  function worldPoint(event) {
+    const rect = canvas.getBoundingClientRect();
+    const point = event.touches ? event.touches[0] : event;
+    const placed = originOf(rect);
+    return {
+      x: placed.x + (point.clientX - rect.left) / (tile * state.camera.zoom),
+      y: placed.y + (point.clientY - rect.top) / (tile * state.camera.zoom)
+    };
+  }
+  let drag = null;
+  let gesture = "";
+  function say(text, object) {
+    if (hooks && hooks.onNotice) hooks.onNotice(text, object || null);
+  }
+  canvas.addEventListener("pointerdown", (event) => {
+    if (pointers.size >= 1) {
+      gesture = "pinch";
+      drag = null;
+      return;
+    }
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, cx: state.camera.x, cy: state.camera.y, moved: false, type: event.pointerType || "mouse", kind: "camera", grabX: 0, grabY: 0 };
+    if (build.mode && build.draft) {
+      const point = worldPoint(event);
+      const ghost = state.objects.find((item) => item.id === "build-draft");
+      if (ghost && point.x >= ghost.x && point.y >= ghost.y && point.x < ghost.x + ghost.w && point.y < ghost.y + ghost.h) {
+        drag.kind = "piece";
+        drag.grabX = point.x - ghost.x;
+        drag.grabY = point.y - ghost.y;
+      }
+    }
+    try { canvas.setPointerCapture(event.pointerId); } catch { /* 合成指针事件没有捕获目标，点按仍然有效。 */ }
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    if (pointers.size >= 2) {
+      gesture = "pinch";
+      drag = null;
+      return;
+    }
+    if (!drag || drag.id !== event.pointerId) return;
+    const dx = event.clientX - drag.x;
+    const dy = event.clientY - drag.y;
+    const limit = drag.type === "touch" ? 12 : 5;
+    if (Math.abs(dx) + Math.abs(dy) <= limit) return;
+    if (drag.kind === "piece" && build.draft) {
+      drag.moved = true;
+      const point = worldPoint(event);
+      const item = build.catalog.find((entry) => entry.id === build.draft.itemId);
+      const size = item && rotatedSize(item, build.draft.rot);
+      if (size) {
+        build.draft.x = Math.max(0, Math.min(layout.cols - size.w, Math.round(point.x - drag.grabX)));
+        build.draft.y = Math.max(0, Math.min(layout.rows - size.h, Math.round(point.y - drag.grabY)));
+        syncPlacements(true);
+      }
+      return;
+    }
+    drag.moved = true;
+    userHold = true;
+    state.camera.x = drag.cx - dx / (tile * state.camera.zoom);
+    state.camera.y = drag.cy - dy / (tile * state.camera.zoom);
+    clamp();
+    draw();
+  });
+  canvas.addEventListener("pointerup", (event) => {
+    const pinched = gesture === "pinch";
+    if (!drag || drag.id !== event.pointerId) return;
+    const tap = !drag.moved && !pinched;
+    const piece = drag.kind === "piece";
+    drag = null;
+    if (build.mode) {
+      if (tap && !piece) {
+        const point = worldPoint(event);
+        const hit = state.objects.find((item) => item.placedId && point.x >= item.x && point.y >= item.y && point.x < item.x + item.w && point.y < item.y + item.h);
+        if (hit) liftPlaced(hit.placedId);
+      }
+      return;
+    }
+    if (!tap) return;
+    const point = worldPoint(event);
+    const petHit = state.objects.find((item) => item.id === "pet-bell" && point.x >= item.x && point.y >= item.y && point.x < item.x + item.w && point.y < item.y + item.h);
+    if (petHit) {
+      if (hooks && hooks.onPet) hooks.onPet();
+      return;
+    }
+    const partnerHit = state.objects.find((item) => item.id === "remote-partner" && !item.hidden && point.x >= item.x && point.y >= item.y && point.x < item.x + item.w && point.y < item.y + item.h);
+    if (partnerHit) {
+      if (hooks && hooks.onPartner) hooks.onPartner(partnerHit, { clientX: event.clientX, clientY: event.clientY });
+      return;
+    }
+    const hit = hitTest(state.objects, point.x, point.y);
+    const interactable = asInteractable(hit);
+    if (interactable && visit.item(interactable.id)) {
+      approachId(interactable.id);
+      return;
+    }
+    const snap = visit.snapshot();
+    if (snap.phase !== "idle" || snap.holdingId) {
+      visit.cancel();
+      const activePose = ensureMover();
+      if (activePose) activePose.setPose(null);
+      publish([]);
+    }
+    const together = coop.data && coop.data.session;
+    if (together && together.phase === "active" && (together.actionId === "hold" || together.kind === "follow") && hooks && hooks.onCoopRelease) hooks.onCoopRelease();
+    const active = ensureMover();
+    if (!active) return;
+    const command = active.command(point.x, point.y);
+    if (!command.ok) {
+      state.selected = hit;
+      const name = hit && hit.layer !== "character" ? hit.name + " · " : "";
+      say(name + (command.reason === "bounds" ? "已经到地图边缘了。" : "这里走不过去。"));
+    } else {
+      userHold = false;
+      state.selected = null;
+      selfMoved = true;
+      say(command.arrived ? "已经在这里。" : active.motion.state === "run" ? "跑过去。" : "正在走过去。");
+      kick();
+    }
+    draw();
+  });
+  canvas.addEventListener("wheel", (event) => {
+    event.preventDefault();
+    zoomAt(event.clientX, event.clientY, event.deltaY < 0 ? 1.08 : 0.92);
+  }, { passive: false });
+  const pointers = new Map();
+  canvas.addEventListener("pointerdown", (event) => pointers.set(event.pointerId, { x: event.clientX, y: event.clientY }));
+  canvas.addEventListener("pointerup", (event) => {
+    pointers.delete(event.pointerId);
+    if (pointers.size === 0) gesture = "";
+  });
+  canvas.addEventListener("pointercancel", (event) => pointers.delete(event.pointerId));
+  canvas.addEventListener("pointermove", (event) => {
+    if (!pointers.has(event.pointerId) || pointers.size < 2) return;
+    const previous = [...pointers.values()];
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const next = [...pointers.values()];
+    const before = Math.hypot(previous[0].x - previous[1].x, previous[0].y - previous[1].y);
+    const after = Math.hypot(next[0].x - next[1].x, next[0].y - next[1].y);
+    gesture = "pinch";
+    drag = null;
+    userHold = true;
+    if (before > 0 && Math.abs(after - before) > 2) zoomAt((next[0].x + next[1].x) / 2, (next[0].y + next[1].y) / 2, after / before);
+  });
+  function zoomAt(clientX, clientY, factor) {
+    const rect = canvas.getBoundingClientRect();
+    const before = worldPoint({ clientX, clientY });
+    state.camera.zoom = Math.min(2.2, Math.max(0.45, state.camera.zoom * factor));
+    const after = {
+      x: (clientX - rect.left) / (tile * state.camera.zoom),
+      y: (clientY - rect.top) / (tile * state.camera.zoom)
+    };
+    state.camera.x = before.x - after.x;
+    state.camera.y = before.y - after.y;
+    clamp();
+    draw();
+  }
+  function focus(object) {
+    if (!object) return;
+    const rect = canvas.getBoundingClientRect();
+    const view = viewOf(state.camera, rect.width, rect.height, tile);
+    state.camera.x = object.x + object.w / 2 - view.w / 2;
+    state.camera.y = object.y + object.h / 2 - view.h / 2;
+    state.selected = object;
+    userHold = true;
+    clamp();
+    draw();
+    if (hooks && hooks.onSelect) hooks.onSelect(object);
+  }
+  new ResizeObserver(resize).observe(canvas);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) kick();
+  });
+  function syncItem(item) {
+    if (!item) return;
+    if (item.visual) {
+      const visual = state.objects.find((object) => object.id === item.visual);
+      if (visual) visual.art = Object.assign({}, visual.art, { on: !!item.state.on });
+    }
+    if (item.light) {
+      const light = state.objects.find((object) => object.id === item.light);
+      if (light) light.art = Object.assign({}, light.art, { on: !!item.state.on });
+    }
+  }
+  function hidePartnerSlot() {
+    if (relation.state !== "bound") return;
+    const slot = state.objects.find((item) => item.id === "slot-b");
+    if (slot) slot.hidden = true;
+  }
+  function applyRemote(remote) {
+    lastRemote = remote;
+    let existing = state.objects.find((item) => item.id === "remote-partner");
+    const sameMap = remote && remote.mapId === layout.id && Number.isFinite(remote.x) && Number.isFinite(remote.y);
+    if (!sameMap) {
+      if (existing) existing.hidden = true;
+      return;
+    }
+    if (!existing) {
+      existing = {
+        id: "remote-partner",
+        layer: "character",
+        kind: "person",
+        name: remote.name || "对方",
+        emoji: remote.emoji || "·",
+        x: remote.x,
+        y: remote.y,
+        w: 1,
+        h: 1,
+        z: 8,
+        blocks: false,
+        art: { source: "placeholder", label: "临时", shape: "person", fill: "#d7e4f2", ink: "#7d5b45" }
+      };
+      state.objects.push(existing);
+    }
+    const jump = Math.hypot((existing.x || 0) - remote.x, (existing.y || 0) - remote.y);
+    existing.hidden = false;
+    existing.online = !!remote.online;
+    existing.offline = !remote.online;
+    existing.mapId = remote.mapId;
+    existing.name = remote.name || existing.name;
+    existing.emoji = remote.emoji || existing.emoji;
+    existing.netX = remote.x;
+    existing.netY = remote.y;
+    existing.netPose = remote.online ? remote.pose || "idle" : (remote.pose === "sit" ? "sit" : "idle");
+    existing.netFacing = remote.facing || "s";
+    if (!existing.pose || !remote.online || jump > 3 || existing.snap) {
+      existing.x = remote.x;
+      existing.y = remote.y;
+      existing.snap = false;
+    }
+    existing.pose = { state: existing.netPose, facing: existing.netFacing, frame: existing.pose && existing.pose.frame || 0 };
+  }
+  function stepRemote(dt) {
+    const remote = state.objects.find((item) => item.id === "remote-partner" && !item.hidden && item.online);
+    if (!remote) return;
+    const blend = reduced() ? 1 : Math.min(1, dt * 8);
+    remote.x += ((remote.netX || remote.x) - remote.x) * blend;
+    remote.y += ((remote.netY || remote.y) - remote.y) * blend;
+    const pose = remote.netPose || "idle";
+    const lively = pose === "walk" || pose === "run" || pose === "wave" || pose === "hug" || pose === "hand" || pose === "photo";
+    const frame = (remote.pose && remote.pose.frame || 0) + (lively ? dt * 6 : 0);
+    remote.pose = { state: pose, facing: remote.netFacing || "s", frame };
+  }
+  function noteLocal() {
+    const actor = localActor();
+    if (!actor) return;
+    const pose = actor.pose || { state: "idle", facing: "s" };
+    const sample = {
+      mapId: layout.id,
+      x: Math.round(actor.x * 100) / 100,
+      y: Math.round(actor.y * 100) / 100,
+      facing: pose.facing || "s",
+      pose: pose.state || "idle"
+    };
+    const key = [sample.mapId, sample.pose, sample.facing, sample.x, sample.y].join("|");
+    const now = performance.now();
+    if (key === lastReportKey) return;
+    const important = !lastReportKey || key.split("|")[0] !== lastReportKey.split("|")[0] || key.split("|")[1] !== lastReportKey.split("|")[1] || key.split("|")[2] !== lastReportKey.split("|")[2];
+    if (!important && now - lastReportAt < 120) return;
+    lastReportAt = now;
+    lastReportKey = key;
+    if (hooks && hooks.onLocalSample) hooks.onLocalSample(sample);
+  }
+  function publish(lines) {
+    panelNote = lines || [];
+    const actor = localActor();
+    const model = visit.panel(actor, relation);
+    if (hooks && hooks.onInteract) {
+      hooks.onInteract(model ? { id: model.id, title: model.title, type: model.type, lines: panelNote, actions: model.actions } : null);
+    }
+  }
+  function approachId(id) {
+    const actor = localActor();
+    const active = ensureMover();
+    if (!actor || !active) return { ok: false, code: "DENY", message: "现在没有可移动的人。" };
+    const begun = visit.approach(id);
+    if (!begun.ok) {
+      say(begun.message);
+      publish([begun.message]);
+      return begun;
+    }
+    userHold = false;
+    selfMoved = true;
+    const command = active.command(begun.spot.x + 0.2, begun.spot.y + 0.2);
+    if (!command.ok) {
+      visit.cancel();
+      say(command.reason === "bounds" ? "已经到地图边缘了。" : "这边走不过去。");
+      publish([command.reason === "bounds" ? "已经到地图边缘了。" : "这边走不过去。"]);
+      draw();
+      return command;
+    }
+    say(begun.message);
+    if (command.arrived) {
+      const arrived = visit.arrive(actor);
+      if (arrived && arrived.ok) active.setPose({ state: "idle", facing: arrived.facing || "s" });
+      if (arrived) {
+        say(arrived.ok ? "到" + arrived.message + "跟前了。" : arrived.message);
+        publish(arrived.ok ? [] : [arrived.message]);
+      }
+    } else {
+      publish([]);
+      kick();
+    }
+    draw();
+    return begun;
+  }
+  function loadScene(nextMap, nextObjects, spawn) {
+    const previous = localActor();
+    layout = { id: nextMap.id, name: nextMap.name, cols: nextMap.cols, rows: nextMap.rows };
+    state.objects = nextObjects.filter((item) => !(item.id === "vis-cat" && item.kind === "cat")).map((item) => Object.assign({}, item, { art: Object.assign({}, item.art || {}) }));
+    let actor = localActor();
+    if (!actor) {
+      actor = {
+        id: hooks && hooks.actorId || "slot-a",
+        layer: "character",
+        kind: "person",
+        name: previous && previous.name || "空位",
+        emoji: previous && previous.emoji || "·",
+        x: 0,
+        y: 0,
+        w: 1,
+        h: 1,
+        z: 8,
+        blocks: false,
+        art: Object.assign({ source: "placeholder", label: "临时", shape: "person", speed: 2.4, runAt: 4, frames: {} }, previous && previous.art || {})
+      };
+      state.objects.push(actor);
+    } else if (previous) {
+      if (previous.emoji) actor.emoji = previous.emoji;
+      if (previous.name) actor.name = previous.name;
+    }
+    if (spawn) {
+      actor.x = Number(spawn.x) || 0;
+      actor.y = Number(spawn.y) || 0;
+    }
+    grid = buildGrid(layout.cols, layout.rows, state.objects);
+    mover = null;
+    visit.rebuild(state.objects);
+    for (const item of listInteractables(state.objects)) syncItem(visit.item(item.id));
+    panelNote = [];
+    userHold = false;
+    hidePartnerSlot();
+    applyRemote(lastRemote);
+    lastReportKey = "";
+    syncPlacements();
+    fit();
+    publish([]);
+    if (hooks && hooks.onMap) hooks.onMap(layout, state.objects);
+    draw();
+  }
+  fit();
+  resize();
+  if (!reduced()) kick();
+  return {
+    ready: true,
+    focus,
+    zoomBy(factor) { zoomAt(canvas.getBoundingClientRect().left + canvas.clientWidth / 2, canvas.getBoundingClientRect().top + canvas.clientHeight / 2, factor); },
+    reset() { fit(); draw(); },
+    setActors(actors) {
+      for (const item of state.objects) {
+        const extra = actors && actors[item.id];
+        if (extra) Object.assign(item, extra);
+      }
+      draw();
+    },
+    moveTo(x, y) {
+      const active = ensureMover();
+      if (!active) return { ok: false, reason: "missing" };
+      userHold = false;
+      selfMoved = true;
+      const result = active.command(x, y);
+      if (result.ok && !result.arrived) kick();
+      draw();
+      return result;
+    },
+    cancel() {
+      if (mover) mover.cancel();
+      const snap = visit.snapshot();
+      if (snap.phase !== "idle" || snap.holdingId) {
+        visit.cancel();
+        if (mover) mover.setPose(null);
+      }
+      publish([]);
+      draw();
+    },
+    approach(id) {
+      if (!visit.item(id)) {
+        const object = state.objects.find((item) => item.id === id);
+        if (object) focus(object);
+        return { ok: false, code: "DENY", message: "" };
+      }
+      return approachId(id);
+    },
+    act(actionId) {
+      const actor = localActor();
+      const active = ensureMover();
+      if (!actor || !active) return { ok: false, code: "DENY", message: "现在没有可移动的人。" };
+      const result = visit.act(actionId, actor, relation);
+      if (result.ok) {
+        const item = visit.item(result.objectId);
+        syncItem(item);
+        active.setPose({ state: result.pose || "idle", facing: item && item.facing || "s" });
+      }
+      const lines = result.lines && result.lines.length ? result.lines : [result.message];
+      if (result.ok && result.mode === true && hooks && hooks.onEnterBuild) hooks.onEnterBuild();
+      if (result.ok && result.mode === "farm" && hooks && hooks.onEnterFarm) hooks.onEnterFarm();
+      if (result.ok && result.mode === "pet" && hooks && hooks.onEnterPet) hooks.onEnterPet();
+      if (result.ok && result.mode === "life" && hooks && hooks.onEnterLife) hooks.onEnterLife(result.place);
+      if (result.ok && result.scene && hooks && hooks.onScene) {
+        hooks.onScene({ mapId: result.scene, spawn: result.spawn, message: result.message });
+      } else {
+        say(result.message);
+        publish(lines);
+      }
+      draw();
+      return result;
+    },
+    loadScene,
+    setBuild(payload) {
+      build.catalog = payload && payload.catalog || [];
+      build.surfaces = payload && payload.surfaces || [];
+      build.stages = payload && payload.stages || [];
+      build.doc = payload ? {
+        revision: payload.revision,
+        stage: payload.stage,
+        dust: payload.dust,
+        floorId: payload.floorId,
+        wallId: payload.wallId,
+        stock: Object.assign({}, payload.stock || {}),
+        placed: (payload.placed || []).map((item) => Object.assign({}, item))
+      } : null;
+      if (build.draft && build.draft.movingId && build.doc && !build.doc.placed.some((item) => item.id === build.draft.movingId)) build.draft = null;
+      if (farm.data && payload) {
+        farm.data.revision = payload.revision;
+        farm.data.dust = payload.dust;
+        farm.data.stock = Object.assign({}, payload.stock || {});
+        if (farm.data.currency) farm.data.currency = Object.assign({}, farm.data.currency, { count: payload.dust });
+      }
+      syncPlacements();
+      if (farm.data && hooks && hooks.onFarmState) hooks.onFarmState(farm.data);
+    },
+    setFarm(payload) {
+      if (!payload) return;
+      farm.data = payload;
+      if (build.doc) {
+        build.doc.revision = payload.revision;
+        build.doc.dust = payload.dust;
+        if (payload.stock) build.doc.stock = Object.assign({}, payload.stock);
+      }
+      syncPlacements();
+      if (hooks && hooks.onFarmState) hooks.onFarmState(payload);
+    },
+    farmState() {
+      return farm.data;
+    },
+    setPet(payload) {
+      pet.data = payload && payload.ok ? payload : null;
+      pet.localAt = performance.now();
+      pet.refreshing = false;
+      if (pet.data) kick();
+      draw();
+    },
+    playEcho(echo) {
+      if (!echo || !echo.pose) return;
+      pet.echo = echo;
+      pet.echoAt = null;
+      kick();
+      draw();
+    },
+    petRefreshDone() {
+      pet.refreshing = false;
+    },
+    setCoop(payload) {
+      const previous = coop.seen;
+      coop.data = payload && payload.ok ? payload : coop.data;
+      if (payload && payload.ok) {
+        const id = payload.session && payload.session.id || "";
+        if (id !== previous) {
+          coop.going = "";
+          coop.ending = false;
+          coop.seen = id;
+        }
+        if (!payload.session) {
+          coop.going = "";
+          coop.seen = "";
+          coop.ending = false;
+        }
+      }
+      if (payload && payload.pose === "wave") {
+        const active = ensureMover();
+        if (active) active.setPose({ state: "wave", facing: (localActor() && localActor().pose && localActor().pose.facing) || "s" });
+        coop.waveUntil = performance.now() + 2400;
+      }
+      kick();
+      draw();
+    },
+    setCoopMenu(open) { coop.menu = !!open; },
+    coopState() {
+      const actor = localActor();
+      const remote = state.objects.find((item) => item.id === "remote-partner" && !item.hidden);
+      const session = coop.data && coop.data.session;
+      return {
+        phase: session && session.phase || "",
+        role: session && session.role || "",
+        actionId: session && session.actionId || "",
+        kind: session && session.kind || "",
+        partnerOnline: !!(coop.data && coop.data.partnerOnline),
+        you: session && session.you || null,
+        partner: session && session.partner || null,
+        remotePose: remote && remote.pose ? remote.pose.state : "",
+        menu: coop.menu,
+        stale: !!(session && session.stale),
+        prompt: session && session.prompt || "",
+        revision: coop.data && coop.data.revision || 0,
+        pose: actor && actor.pose ? actor.pose.state : "",
+        x: actor ? actor.x : 0,
+        y: actor ? actor.y : 0
+      };
+    },
+    petState() {
+      const obj = state.objects.find((item) => item.id === "pet-bell");
+      const sprite = pet.data && pet.data.sprite;
+      return {
+        ready: !!(pet.data && pet.data.ok),
+        name: pet.data && pet.data.name || "",
+        bond: pet.data && pet.data.bond || 0,
+        revision: pet.data && pet.data.revision || 0,
+        x: obj ? obj.x : 0,
+        y: obj ? obj.y : 0,
+        w: obj ? obj.w : 0,
+        h: obj ? obj.h : 0,
+        frame: obj && obj.art ? obj.art.frame : -1,
+        pose: obj && obj.art ? obj.art.pose : "",
+        atlas: !!(sprite && sprite.url === "/world/pet-atlas.png")
+      };
+    },
+    enterBuild(on) {
+      if (on && relation.state !== "bound") return { ok: false, message: "匹配之后才能一起布置。" };
+      if (on && !build.doc) return { ok: false, message: "建造目录还没有准备好。" };
+      build.mode = !!on;
+      if (!build.mode) build.draft = null;
+      if (mover) mover.cancel();
+      visit.cancel();
+      publish([]);
+      syncPlacements();
+      return { ok: build.mode || !on, message: build.mode ? "拖动半透明的预览，对准格子后确认。" : "回到走动。" };
+    },
+    chooseItem(itemId) {
+      if (!build.mode) return { ok: false, message: "先进入建造。" };
+      const item = build.catalog.find((entry) => entry.id === itemId);
+      if (!item) return { ok: false, message: "没有这件东西。" };
+      if (item.unlockStage > (build.doc ? build.doc.stage : 0)) return { ok: false, message: "还没有解锁。" };
+      const spot = findSpot(item);
+      const rot = item.rotations.includes(0) ? 0 : item.rotations[0];
+      build.draft = { itemId, x: spot ? spot.x : 0, y: spot ? spot.y : 0, rot, movingId: "", valid: false, message: "" };
+      syncPlacements();
+      return { ok: true, valid: !!build.draft.valid, message: build.draft.message || "" };
+    },
+    moveDraft(x, y) {
+      if (!build.draft) return { ok: false, message: "还没有选中东西。" };
+      const item = build.catalog.find((entry) => entry.id === build.draft.itemId);
+      const size = item && rotatedSize(item, build.draft.rot);
+      if (!size) return { ok: false, message: "这个方向不能转。" };
+      build.draft.x = Math.max(0, Math.min(layout.cols - size.w, Math.round(x)));
+      build.draft.y = Math.max(0, Math.min(layout.rows - size.h, Math.round(y)));
+      syncPlacements();
+      return { ok: true, valid: !!build.draft.valid, x: build.draft.x, y: build.draft.y, message: build.draft.message };
+    },
+    rotateDraft() {
+      if (!build.draft) return { ok: false, message: "还没有选中东西。" };
+      const item = build.catalog.find((entry) => entry.id === build.draft.itemId);
+      if (!item) return { ok: false, message: "没有这件东西。" };
+      const index = item.rotations.indexOf(build.draft.rot);
+      build.draft.rot = item.rotations[(index + 1) % item.rotations.length];
+      syncPlacements();
+      return { ok: true, rot: build.draft.rot, valid: !!build.draft.valid, message: build.draft.message };
+    },
+    confirmOp() {
+      if (!build.doc || !build.draft) return null;
+      if (!build.draft.valid) return null;
+      const base = { revision: build.doc.revision, mapId: layout.id, x: build.draft.x, y: build.draft.y, rot: build.draft.rot };
+      if (build.draft.movingId) return Object.assign({ op: "move", placedId: build.draft.movingId }, base);
+      return Object.assign({ op: "place", itemId: build.draft.itemId }, base);
+    },
+    recycleOp() {
+      if (!build.doc || !build.draft || !build.draft.movingId) return null;
+      return { op: "recycle", revision: build.doc.revision, placedId: build.draft.movingId };
+    },
+    clearDraft() {
+      build.draft = null;
+      syncPlacements();
+    },
+    buildState: buildSnapshot,
+    tileToClient(x, y) {
+      const rect = canvas.getBoundingClientRect();
+      const placed = originOf(rect);
+      return {
+        x: rect.left + (x - placed.x) * tile * state.camera.zoom,
+        y: rect.top + (y - placed.y) * tile * state.camera.zoom
+      };
+    },
+    setRelation(next) {
+      relation = next || { state: "guest", home: null, activity: null };
+      hidePartnerSlot();
+      draw();
+    },
+    setLook(next) {
+      const saved = readLook(typeof localStorage === "undefined" ? null : localStorage);
+      if (next && next.quality) lookPref.quality = next.quality === "low" ? "low" : "full";
+      if (next && next.motion) lookPref.motion = next.motion === "reduce" || next.motion === "full" ? next.motion : "auto";
+      if (next && Object.prototype.hasOwnProperty.call(next, "garland")) lookPref.garland = !!next.garland;
+      try {
+        if (typeof localStorage !== "undefined") {
+          localStorage.setItem("orbit-world-look-v1", JSON.stringify({
+            quality: next && next.quality ? lookPref.quality : saved.quality,
+            motion: next && next.motion ? lookPref.motion : saved.motion
+          }));
+        }
+      } catch { /* 这台设备拒绝保存画面偏好时，本次画面仍然生效。 */ }
+      draw();
+      if (typeof document === "undefined" || !document.hidden) kick();
+      return this.lookState();
+    },
+    lookState() {
+      applyLook(Date.now());
+      return {
+        quality: lookPref.quality,
+        motion: lookPref.motion,
+        light: sceneLook.light,
+        night: sceneLook.night,
+        season: sceneLook.season,
+        weather: sceneLook.weather,
+        festival: sceneLook.festival,
+        garland: sceneLook.garland,
+        still: sceneLook.still,
+        simple: sceneLook.simple,
+        drawn: state.drawn || 0,
+        culled: state.culled || 0
+      };
+    },
+    placeSelf(sample) {
+      if (selfMoved || !sample) return false;
+      const actor = localActor();
+      if (!actor) return false;
+      actor.x = sample.x;
+      actor.y = sample.y;
+      const active = ensureMover();
+      const pose = sample.pose === "sit" ? "sit" : "idle";
+      if (active) active.setPose({ state: pose, facing: sample.facing || "s" });
+      lastReportKey = "";
+      draw();
+      return true;
+    },
+    showRemote(remote) {
+      const gate = nextServerSeq(peerMemory, remote);
+      if (remote && Number.isFinite(remote.serverSeq) && !gate.ok) return false;
+      if (gate.ok) peerMemory = { seq: gate.seq, events: gate.events };
+      applyRemote(remote);
+      peers = remote && remote.peers ? remote.peers : peers;
+      draw();
+      return true;
+    },
+    setNetStatus(status) { netStatus = status || "idle"; },
+    netState() {
+      const remote = state.objects.find((item) => item.id === "remote-partner" && !item.hidden);
+      return {
+        status: netStatus,
+        selfMoved,
+        peers,
+        remote: remote ? { x: remote.x, y: remote.y, online: !!remote.online, pose: remote.pose && remote.pose.state, mapId: remote.mapId, name: remote.name } : null
+      };
+    },
+    interactState() {
+      const actor = localActor();
+      const snap = visit.snapshot();
+      return Object.assign(snap, { mapId: layout.id, mapName: layout.name, x: actor && actor.x, y: actor && actor.y, pose: actor && actor.pose || null });
+    },
+    actorState() {
+      const actor = localActor();
+      const active = ensureMover();
+      if (!actor || !active) return null;
+      return { x: actor.x, y: actor.y, pose: active.motion, goal: active.motion.goal, camera: { x: state.camera.x, y: state.camera.y, zoom: state.camera.zoom } };
+    },
+    intent() {
+      const actor = localActor();
+      const active = ensureMover();
+      if (!actor || !active) return null;
+      return {
+        kind: "move",
+        actorId: actor.id,
+        x: actor.x,
+        y: actor.y,
+        facing: active.motion.facing,
+        state: active.motion.state,
+        speed: active.motion.speed,
+        goal: active.motion.goal
+      };
+    },
+    stats() {
+      const sum = state.frameTimes.reduce((total, item) => total + item, 0);
+      return { frames: state.frameTimes.length, avgMs: state.frameTimes.length ? sum / state.frameTimes.length : 0, drawn: state.drawn, culled: state.culled, objects: state.objects.length };
+    },
+    stop() { state.running = false; }
+  };
+}
+
+function renderInteract(model) {
+  const box = document.getElementById("interact");
+  if (!box) return;
+  if (!model) {
+    box.hidden = true;
+    box.replaceChildren();
+    return;
+  }
+  box.hidden = false;
+  box.replaceChildren();
+  const title = document.createElement("strong");
+  title.textContent = model.title;
+  box.appendChild(title);
+  for (const line of model.lines || []) {
+    const note = document.createElement("p");
+    note.textContent = line;
+    box.appendChild(note);
+  }
+  const row = document.createElement("div");
+  row.className = "actions";
+  for (const action of model.actions || []) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = action.pending ? action.label + " · 待开发" : action.label;
+    button.disabled = !action.enabled;
+    if (action.reason) button.title = action.reason;
+    button.addEventListener("click", () => window.__orbitMap && window.__orbitMap.act(action.id || action.label));
+    row.appendChild(button);
+  }
+  box.appendChild(row);
+}
+function fillChips(list, view) {
+  const chips = document.getElementById("chips");
+  if (!chips) return;
+  chips.replaceChildren();
+  for (const place of list.filter((item) => item.layer === "interaction")) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = place.name;
+    button.addEventListener("click", () => view.approach(place.id));
+    chips.appendChild(button);
+  }
+}
+async function boot() {
+  const canvas = document.getElementById("map");
+  if (!canvas) return;
+  const panel = document.getElementById("inspector");
+  const mapRes = await fetch("/api/world/map", { credentials: "same-origin" });
+  const mapBody = await mapRes.json();
+  if (!mapBody.map) {
+    if (panel) panel.textContent = "地图还没有写入当前数据库。";
+    return;
+  }
+  const live = { ws: null, seq: 0, delay: 600, you: "", allow: false, timer: 0 };
+  function showPresence(text) {
+    const node = document.getElementById("presence");
+    if (node) node.textContent = text;
+  }
+  function describeOther(player) {
+    if (!player) return "对方不在线";
+    if (!player.online) return "对方不在线";
+    if (player.mapId && player.mapId !== view.interactState().mapId) return "对方在另一处";
+    return "对方在线";
+  }
+  function applyOther(player, serverSeq) {
+    if (!player || player.userId === live.you) return;
+    view.showRemote({
+      serverSeq,
+      eventId: player.eventId || "",
+      name: player.name,
+      emoji: player.emoji,
+      online: !!player.online,
+      mapId: player.mapId,
+      x: player.x,
+      y: player.y,
+      facing: player.facing,
+      pose: player.pose,
+      peers: window.__orbitNet.peers
+    });
+    showPresence(describeOther(player));
+  }
+  async function takeSnapshot(message) {
+    live.you = message.you || "";
+    const players = message.players || [];
+    const others = players.filter((player) => player.userId !== live.you);
+    const self = players.find((player) => player.userId === live.you);
+    window.__orbitNet.selfId = live.you;
+    window.__orbitNet.peers = others.map((player) => player.userId);
+    if (self && !view.netState().selfMoved) {
+      if (self.mapId && self.mapId !== view.interactState().mapId) {
+        const res = await fetch("/api/world/map?id=" + encodeURIComponent(self.mapId), { credentials: "same-origin" });
+        const body = await res.json().catch(() => ({}));
+        if (res.ok && body.map) view.loadScene(body.map, body.objects, { x: self.x, y: self.y });
+      }
+      view.placeSelf(self);
+    }
+    if (others[0]) applyOther(others[0], message.serverSeq);
+    else {
+      view.showRemote(null);
+      showPresence("对方不在线");
+    }
+    window.__orbitNet.ready = true;
+    window.__orbitNet.status = "open";
+    view.setNetStatus("open");
+  }
+  function connectLive() {
+    if (!live.allow) return;
+    const socket = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/world/live");
+    live.ws = socket;
+    showPresence("正在连接");
+    socket.addEventListener("open", () => { live.delay = 600; });
+    socket.addEventListener("message", (event) => {
+      let message;
+      try { message = JSON.parse(event.data); } catch { return; }
+      if (message.type === "snapshot") takeSnapshot(message);
+      if (message.type === "build" && typeof refreshBuild === "function") refreshBuild(message.revision);
+      if (message.type === "pet") {
+        const current = view.petState();
+        if (!Number.isInteger(message.revision) || message.revision !== current.revision) loadPet();
+        else if (message.echo) view.playEcho(message.echo);
+      }
+      if (message.type === "coop") loadCoop();
+      if (message.type === "life") {
+        loadLife().then((data) => { if (lifeOpen && data && data.ok) renderLife(data); });
+        if (message.mailbox) {
+          const button = document.getElementById("lifeToggle");
+          if (button) button.textContent = "记录 · 新信";
+          if (panel) panel.textContent = "信箱有新的信。";
+        }
+      }
+      if (message.type === "state" || message.type === "presence") {
+        if (!window.__orbitNet.peers.includes(message.userId) && message.userId !== live.you) {
+          window.__orbitNet.peers = window.__orbitNet.peers.concat(message.userId);
+        }
+        applyOther(message, message.serverSeq);
+      }
+    });
+    socket.addEventListener("close", () => {
+      window.__orbitNet.ready = false;
+      if (!live.allow) return;
+      window.__orbitNet.status = "closed";
+      view.setNetStatus("closed");
+      showPresence("联机中断，正在重连");
+      clearTimeout(live.timer);
+      live.timer = setTimeout(connectLive, live.delay);
+      live.delay = Math.min(8000, live.delay * 2);
+    });
+  }
+  window.__orbitNet = { status: "idle", peers: [], selfId: "", ready: false, stop() { live.allow = false; if (live.ws) live.ws.close(); } };
+  let farmOpen = false;
+  let petOpen = false;
+  let lifeOpen = false;
+  let lifePlace = "letters";
+  let lifeData = null;
+  let lifeSaving = false;
+  let coopOpen = false;
+  let coopSaving = false;
+  let coopGifts = false;
+  let coopPreview = "";
+  let coopView = null;
+  let farmTimer = 0;
+  let farmSaving = false;
+  const view = createMap(canvas, mapBody.map, mapBody.objects, {
+    onLocalSample(sample) {
+      if (!live.allow || !window.__orbitNet.ready || !live.ws || live.ws.readyState !== 1) return;
+      live.seq += 1;
+      live.ws.send(JSON.stringify({
+        type: "state",
+        eventId: "c" + live.seq + "-" + Math.random().toString(36).slice(2, 8),
+        clientSeq: live.seq,
+        mapId: sample.mapId,
+        x: sample.x,
+        y: sample.y,
+        facing: sample.facing,
+        pose: sample.pose
+      }));
+    },
+    onSelect(object) {
+      if (!panel) return;
+      panel.textContent = object ? object.name + " · " + object.id : "点地面走路。";
+    },
+    onNotice(text) {
+      if (panel && text) panel.textContent = text;
+    },
+    onInteract(model) {
+      renderInteract(model);
+    },
+    onEnterBuild() {
+      farmOpen = false;
+      renderFarm(null, false);
+      petOpen = false;
+      renderPet(null, false);
+      lifeOpen = false;
+      renderLife(null);
+      if (!view.buildState().mode) document.getElementById("buildToggle")?.click();
+    },
+    onEnterLife(place) {
+      openLife(place);
+    },
+    onEnterFarm() {
+      openFarm();
+    },
+    onEnterPet() {
+      openPet();
+    },
+    onPet() {
+      openPet();
+    },
+    onPartner(_object, point) {
+      coopOpen = true;
+      coopGifts = false;
+      placeMenu(point && point.clientX, point && point.clientY);
+      view.setCoopMenu(true);
+      loadCoop();
+    },
+    onCoopStale() {
+      const current = view.coopState();
+      if (!current.phase) return;
+      postCoop({ op: "end", revision: current.revision });
+    },
+    onCoopRelease() {
+      const current = view.coopState();
+      if (current.phase !== "active") return;
+      postCoop({ op: "end", revision: current.revision });
+    },
+    onPetRefresh() {
+      loadPet();
+    },
+    onFarmState(data) {
+      scheduleFarm(data);
+      if (farmOpen) renderFarm(data, true);
+    },
+    onBuild(snap) { renderBuild(snap); },
+    onDraft(draft) {
+      const button = document.getElementById("buildConfirm");
+      if (button) button.disabled = !draft || !draft.valid;
+      if (panel && draft && draft.message) panel.textContent = draft.message;
+    },
+    onMap(layout, objects) {
+      canvas.setAttribute("aria-label", layout.name || "场景");
+      fillChips(objects, view);
+    },
+    async onScene(detail) {
+      const res = await fetch("/api/world/map?id=" + encodeURIComponent(detail.mapId), { credentials: "same-origin" });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || !body.map) {
+        if (panel) panel.textContent = "这张场景还没有写进当前数据库。人还在原地。";
+        renderInteract(null);
+        return;
+      }
+      view.loadScene(body.map, body.objects, detail.spawn);
+      if (panel) panel.textContent = detail.message;
+    }
+  });
+  window.__orbitMap = view;
+  fillChips(mapBody.objects, view);
+  document.getElementById("stopMove")?.addEventListener("click", () => {
+    view.cancel();
+    renderInteract(null);
+    if (panel) panel.textContent = "停在这里。";
+  });
+  document.getElementById("zoomIn")?.addEventListener("click", () => view.zoomBy(1.12));
+  document.getElementById("zoomOut")?.addEventListener("click", () => view.zoomBy(0.88));
+  document.getElementById("resetView")?.addEventListener("click", () => view.reset());
+  let buildSaving = false;
+  async function loadBuild() {
+    const res = await fetch("/api/world/build", { credentials: "same-origin" });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.ok) view.setBuild(data);
+    return data;
+  }
+  async function refreshBuild(revision) {
+    const current = view.buildState();
+    if (Number.isInteger(revision) && revision === current.revision) return;
+    await loadBuild();
+    await loadFarm();
+    if (panel && current.draft) panel.textContent = "对方刚改过布局。确认时会按最新的位置再检查一次。";
+  }
+  async function loadFarm() {
+    const res = await fetch("/api/world/farm", { credentials: "same-origin" });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.ok) view.setFarm(data);
+    return data;
+  }
+  function scheduleFarm(data) {
+    clearTimeout(farmTimer);
+    const waits = ((data && data.plots) || []).map((plot) => plot.remainingMs).filter((ms) => ms > 0);
+    if (!waits.length) return;
+    farmTimer = setTimeout(() => {
+      if (!document.hidden) loadFarm();
+    }, Math.min(Math.min.apply(null, waits) + 800, 2147483647));
+  }
+  async function postFarm(action) {
+    const current = view.farmState();
+    if (!current || farmSaving || !action) return;
+    const op = { op: action.op, revision: current.revision };
+    if (action.plotId) op.plotId = action.plotId;
+    if (action.cropId) op.cropId = action.cropId;
+    if (action.resourceId) op.resourceId = action.resourceId;
+    if (action.recipeId) op.recipeId = action.recipeId;
+    farmSaving = true;
+    try {
+      const res = await fetch("/api/world/farm", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(op)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 409) {
+        await loadFarm();
+        if (panel) panel.textContent = data.error || "田里刚刚有变化，这次没有收下。";
+        return;
+      }
+      if (!res.ok || !data.ok) {
+        if (panel) panel.textContent = data.error || "这次没有完成。";
+        return;
+      }
+      view.setFarm(data);
+      if (panel) panel.textContent = data.message || "已经记下了。";
+    } finally {
+      farmSaving = false;
+    }
+  }
+  function renderFarm(data, open) {
+    const box = document.getElementById("farmbox");
+    if (!box) return;
+    if (!open || !data || !data.ok) {
+      box.hidden = true;
+      box.replaceChildren();
+      return;
+    }
+    box.hidden = false;
+    box.replaceChildren();
+    const note = document.createElement("p");
+    note.textContent = data.note || "";
+    box.appendChild(note);
+    const bag = document.createElement("p");
+    const bits = [];
+    if (data.currency) bits.push(data.currency.name + " " + data.currency.count);
+    for (const item of data.resources || []) bits.push(item.name + " " + item.count);
+    bag.textContent = bits.join(" · ");
+    box.appendChild(bag);
+    for (const plot of data.plots || []) {
+      const line = document.createElement("p");
+      line.textContent = plot.line || plot.name;
+      box.appendChild(line);
+    }
+    const row = document.createElement("div");
+    row.className = "row";
+    const add = (label, action, enabled) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.disabled = enabled === false;
+      button.addEventListener("click", () => postFarm(action));
+      row.appendChild(button);
+    };
+    for (const plot of data.plots || []) {
+      for (const action of plot.actions || []) add(action.label, action, action.enabled);
+    }
+    if (data.gather) add(data.gather.label, { op: "gather" }, data.gather.enabled);
+    for (const item of data.resources || []) {
+      if (item.buyLabel) add(item.buyLabel, { op: "buy", resourceId: item.id }, item.buyEnabled);
+    }
+    for (const recipe of data.recipes || []) add(recipe.name, { op: "craft", recipeId: recipe.id }, recipe.enabled);
+    box.appendChild(row);
+    if ((data.recipes || []).length) {
+      const made = document.createElement("p");
+      made.textContent = data.recipes.map((item) => item.summary).join("；");
+      box.appendChild(made);
+    }
+    for (const card of data.memories || []) {
+      const line = document.createElement("p");
+      line.textContent = (card.title || "成长记录") + " · 成长记录 · 临时";
+      box.appendChild(line);
+    }
+    for (const line of (data.log || []).slice(0, 4)) {
+      const node = document.createElement("p");
+      node.textContent = line.text || "";
+      box.appendChild(node);
+    }
+  }
+  async function loadPet() {
+    const res = await fetch("/api/world/pet", { credentials: "same-origin" });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.ok) view.setPet(data);
+    else view.setPet(null);
+    view.petRefreshDone();
+    if (petOpen) renderPet(data, !!(res.ok && data.ok));
+    return data;
+  }
+  async function postPet(action) {
+    const current = view.petState();
+    if (!current.ready || petSaving || !action) return;
+    const op = { op: action.op, revision: current.revision };
+    if (action.name) op.name = action.name;
+    if (action.styleId) op.styleId = action.styleId;
+    petSaving = true;
+    try {
+      const res = await fetch("/api/world/pet", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(op)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 409) {
+        await loadPet();
+        if (panel) panel.textContent = data.error || "猫咪刚刚有变化，这次没有记下。";
+        return;
+      }
+      if (!res.ok || !data.ok) {
+        if (panel) panel.textContent = data.error || "这次没有完成。";
+        return;
+      }
+      view.setPet(data);
+      if (data.echo) view.playEcho(data.echo);
+      if (petOpen) renderPet(data, true);
+      if (panel) panel.textContent = data.message || "已经记下了。";
+    } finally {
+      petSaving = false;
+    }
+  }
+  function renderPet(data, open) {
+    const box = document.getElementById("petbox");
+    if (!box) return;
+    if (!open || !data || !data.ok) {
+      box.hidden = !petOpen;
+      box.replaceChildren();
+      if (petOpen) {
+        const note = document.createElement("p");
+        note.textContent = (data && data.error) || "匹配之后才能一起养猫。";
+        box.appendChild(note);
+      }
+      return;
+    }
+    box.hidden = false;
+    box.replaceChildren();
+    const profile = document.createElement("p");
+    profile.textContent = (data.name || "") + " · 相伴 " + (data.days || 0) + " 天 · " + (data.stage || "") + " · " + (data.mood || "");
+    box.appendChild(profile);
+    const note = document.createElement("p");
+    note.textContent = data.note || "";
+    box.appendChild(note);
+    if (data.stageLine) {
+      const line = document.createElement("p");
+      line.textContent = data.stageLine;
+      box.appendChild(line);
+    }
+    if ((data.memories || []).some((item) => item.kind === "photo")) {
+      const card = document.createElement("p");
+      const names = (data.partners || []).filter(Boolean).join("、");
+      card.textContent = "临时合影 · " + (names || "两个人") + " · " + (data.name || "");
+      box.appendChild(card);
+    }
+    for (const memory of (data.memories || []).slice(-4)) {
+      const line = document.createElement("p");
+      line.textContent = memory.title || "";
+      box.appendChild(line);
+    }
+    const row = document.createElement("div");
+    row.className = "row";
+    for (const action of data.actions || []) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = action.label;
+      button.addEventListener("click", () => postPet(action));
+      row.appendChild(button);
+    }
+    box.appendChild(row);
+    const styles = document.createElement("div");
+    styles.className = "row";
+    for (const style of data.styles || []) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = style.name + (style.equipped ? " · 当前" : "");
+      button.disabled = !style.enabled;
+      button.addEventListener("click", () => postPet({ op: "style", styleId: style.id }));
+      styles.appendChild(button);
+    }
+    box.appendChild(styles);
+    const naming = document.createElement("div");
+    naming.className = "row";
+    const input = document.createElement("input");
+    input.id = "petName";
+    input.maxLength = 16;
+    input.value = data.name || "";
+    input.setAttribute("aria-label", "猫咪名字");
+    const save = document.createElement("button");
+    save.type = "button";
+    save.textContent = "保存名字";
+    save.addEventListener("click", () => postPet({ op: "rename", name: input.value }));
+    naming.appendChild(input);
+    naming.appendChild(save);
+    box.appendChild(naming);
+  }
+  async function openPet() {
+    petOpen = true;
+    farmOpen = false;
+    lifeOpen = false;
+    renderLife(null);
+    renderFarm(null, false);
+    if (view.buildState().mode) view.enterBuild(false);
+    const data = await loadPet();
+    showSheet("play");
+    if (panel) panel.textContent = data && data.ok ? (data.name || "猫咪") + "在庭院里。" : ((data && data.error) || "匹配之后才能一起养猫。");
+  }
+  let petSaving = false;
+  async function openFarm() {
+    farmOpen = true;
+    petOpen = false;
+    lifeOpen = false;
+    renderLife(null);
+    renderPet(null, false);
+    if (view.buildState().mode) view.enterBuild(false);
+    const data = await loadFarm();
+    if (!data || !data.ok) {
+      farmOpen = false;
+      renderFarm(null, false);
+      if (panel) panel.textContent = (data && data.error) || "匹配之后才能一起种田。";
+      return;
+    }
+    renderFarm(data, true);
+    showSheet("play");
+  }
+  async function postBuild(op) {
+    if (!op || buildSaving) {
+      const draft = view.buildState().draft;
+      if (!op && panel) panel.textContent = draft && draft.message || "这里放不下。";
+      return;
+    }
+    buildSaving = true;
+    try {
+      const res = await fetch("/api/world/build", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(op)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 409) {
+        view.clearDraft();
+        await loadBuild();
+        if (panel) panel.textContent = data.error || "对方刚改过这里，这次没有保存。";
+        return;
+      }
+      if (!res.ok || !data.ok) {
+        if (panel) panel.textContent = data.error || "这次没有放下。";
+        return;
+      }
+      view.clearDraft();
+      view.setBuild(data);
+      if (panel) panel.textContent = data.message || "已经保存。";
+    } finally {
+      buildSaving = false;
+    }
+  }
+  function buildButton(label, onClick) {
+    const node = document.createElement("button");
+    node.type = "button";
+    node.textContent = label;
+    node.addEventListener("click", onClick);
+    return node;
+  }
+  function renderBuild(snap) {
+    const bar = document.getElementById("buildbar");
+    const toggle = document.getElementById("buildToggle");
+    const chips = document.getElementById("chips");
+    if (toggle) toggle.textContent = snap.mode ? "完成" : "建造";
+    if (chips) chips.hidden = !!snap.mode;
+    if (!bar) return;
+    bar.hidden = !snap.mode;
+    bar.replaceChildren();
+    if (!snap.mode) return;
+    const dust = document.createElement("span");
+    dust.textContent = "星尘 " + snap.dust;
+    bar.appendChild(dust);
+    for (const item of snap.catalog) {
+      if (item.maps.indexOf(snap.mapId) < 0) continue;
+      const node = buildButton(item.name + " " + item.cost, () => {
+        const chosen = view.chooseItem(item.id);
+        if (panel && chosen.message) panel.textContent = chosen.message;
+      });
+      node.disabled = item.unlockStage > snap.stage;
+      bar.appendChild(node);
+    }
+    if (snap.mapId === "house-1") {
+      for (const surface of snap.surfaces) {
+        const current = surface.kind === "wall" ? snap.wallId : snap.floorId;
+        const node = buildButton(current === surface.id ? surface.name + " · 使用中" : surface.name + " " + surface.cost, () => {
+          postBuild({ op: "surface", revision: view.buildState().revision, surfaceId: surface.id });
+        });
+        node.disabled = current === surface.id;
+        bar.appendChild(node);
+      }
+    }
+    const upcoming = snap.stages.find((item) => item.id === snap.stage + 1);
+    if (upcoming) {
+      bar.appendChild(buildButton(upcoming.status === "open" ? "扩建为" + upcoming.name : upcoming.name + "未开放", () => {
+        postBuild({ op: "expand", revision: view.buildState().revision });
+      }));
+    }
+    bar.appendChild(buildButton("旋转", () => {
+      const turned = view.rotateDraft();
+      if (panel && turned.message) panel.textContent = turned.message;
+    }));
+    const confirm = buildButton("确认", () => postBuild(view.confirmOp()));
+    confirm.id = "buildConfirm";
+    confirm.disabled = !snap.draft || !snap.draft.valid;
+    bar.appendChild(confirm);
+    bar.appendChild(buildButton("取消", () => {
+      view.clearDraft();
+      if (panel) panel.textContent = "已取消。";
+    }));
+    const recycle = buildButton("收回", () => postBuild(view.recycleOp()));
+    recycle.disabled = !snap.draft || !snap.draft.movingId;
+    bar.appendChild(recycle);
+  }
+  function placeMenu(clientX, clientY) {
+    const stage = document.querySelector(".stage");
+    const box = document.getElementById("coopbox");
+    if (!stage || !box) return;
+    const rect = stage.getBoundingClientRect();
+    const width = Math.min(280, Math.max(160, rect.width - 24));
+    const left = Math.max(12, Math.min(rect.width - width - 12, (clientX || rect.left + rect.width / 2) - rect.left - width / 2));
+    const top = Math.max(12, Math.min(rect.height - 120, (clientY || rect.top + rect.height * 0.32) - rect.top));
+    box.style.left = left + "px";
+    box.style.top = top + "px";
+    box.style.width = width + "px";
+  }
+  function captureScene() {
+    const source = document.getElementById("map");
+    if (!source || !source.width) return "";
+    const scale = Math.min(1, 480 / source.width);
+    const out = document.createElement("canvas");
+    out.width = Math.max(1, Math.round(source.width * scale));
+    out.height = Math.max(1, Math.round(source.height * scale));
+    const pen = out.getContext("2d");
+    if (!pen) return "";
+    pen.drawImage(source, 0, 0, out.width, out.height);
+    let quality = 0.72;
+    let url = out.toDataURL("image/jpeg", quality);
+    while (url.length > 110000 && quality > 0.42) {
+      quality -= 0.08;
+      url = out.toDataURL("image/jpeg", quality);
+    }
+    return url.length > 120000 ? "" : url;
+  }
+  function coopButton(label, onClick) {
+    const node = document.createElement("button");
+    node.type = "button";
+    node.textContent = label;
+    node.addEventListener("click", onClick);
+    return node;
+  }
+  function renderCoop(data) {
+    const box = document.getElementById("coopbox");
+    if (!box) return;
+    if (!coopOpen || !data || !data.ok) {
+      box.hidden = true;
+      box.replaceChildren();
+      view.setCoopMenu(false);
+      return;
+    }
+    view.setCoopMenu(true);
+    box.hidden = false;
+    box.replaceChildren();
+    const title = document.createElement("p");
+    const session = data.session;
+    title.textContent = session ? (session.prompt || session.name || "一起") : "一起做点什么";
+    box.appendChild(title);
+    if (session && session.phase === "invite" && session.role === "to") {
+      box.appendChild(coopButton("接受", () => postCoop({ op: "accept", revision: view.coopState().revision })));
+      box.appendChild(coopButton("拒绝", () => postCoop({ op: "reject", revision: view.coopState().revision })));
+    } else if (session && session.phase === "invite") {
+      box.appendChild(coopButton("取消邀请", () => postCoop({ op: "end", revision: view.coopState().revision })));
+    } else if (session && session.phase === "active") {
+      if (session.kind === "photo") {
+        box.appendChild(coopButton("捕获画面", () => {
+          coopPreview = captureScene();
+          if (!coopPreview && panel) panel.textContent = "这一帧没有捕获到画面。";
+          renderCoop(coopView);
+        }));
+        if (coopPreview) {
+          const img = document.createElement("img");
+          img.alt = "合影预览";
+          img.src = coopPreview;
+          box.appendChild(img);
+          box.appendChild(coopButton("保存到共享相册", () => {
+            const image = coopPreview;
+            coopPreview = "";
+            postCoop({ op: "save", revision: view.coopState().revision, image });
+          }));
+          box.appendChild(coopButton("先不保存", () => {
+            coopPreview = "";
+            postCoop({ op: "end", revision: view.coopState().revision });
+          }));
+        }
+      }
+      const endLabel = session.actionId === "hold" ? "松开手" : session.kind === "follow" ? "结束跟随" : "结束";
+      box.appendChild(coopButton(endLabel, () => {
+        coopPreview = "";
+        postCoop({ op: "end", revision: view.coopState().revision });
+      }));
+    }
+    if (!session) {
+      const list = coopGifts ? (data.gifts || []).map((item) => ({ id: item.id, name: item.name, enabled: item.enabled, reason: item.reason, gift: true })) : (data.actions || []);
+      for (const item of list) {
+        const node = coopButton(item.name, () => {
+          if (!item.enabled) return;
+          if (!item.gift && item.id === "gift") {
+            coopGifts = true;
+            renderCoop(coopView);
+            return;
+          }
+          if (!item.gift && item.id === "wave") {
+            postCoop({ op: "wave", revision: view.coopState().revision });
+            return;
+          }
+          const body = item.gift
+            ? { op: "invite", revision: view.coopState().revision, actionId: "gift", giftId: item.id }
+            : { op: "invite", revision: view.coopState().revision, actionId: item.id };
+          postCoop(body);
+        });
+        node.disabled = !item.enabled;
+        if (item.reason || item.summary) node.title = item.reason || item.summary;
+        box.appendChild(node);
+        if (!item.enabled && item.reason) {
+          const note = document.createElement("p");
+          note.textContent = item.reason;
+          box.appendChild(note);
+        }
+      }
+      if (coopGifts) box.appendChild(coopButton("返回", () => { coopGifts = false; renderCoop(coopView); }));
+    }
+    for (const photo of data.album || []) {
+      const line = document.createElement("p");
+      line.textContent = "共享相册 · " + (photo.caption || "一起的画面");
+      box.appendChild(line);
+      const img = document.createElement("img");
+      img.alt = photo.caption || "合影";
+      img.src = "/api/world/coop/photo?id=" + encodeURIComponent(photo.id);
+      box.appendChild(img);
+    }
+    box.appendChild(coopButton("关闭", () => {
+      coopOpen = false;
+      coopGifts = false;
+      renderCoop(coopView);
+    }));
+  }
+  async function loadCoop() {
+    const res = await fetch("/api/world/coop", { credentials: "same-origin" });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.ok) {
+      coopView = data;
+      view.setCoop(data);
+      if (data.session && data.session.phase === "invite" && data.session.role === "to") {
+        coopOpen = true;
+        placeMenu();
+      }
+      if (coopOpen) renderCoop(data);
+    }
+    return data;
+  }
+  async function postCoop(op) {
+    if (coopSaving || !op) return null;
+    coopSaving = true;
+    try {
+      const res = await fetch("/api/world/coop", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(op)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 409) {
+        await loadCoop();
+        if (panel) panel.textContent = data.error || "互动刚刚有变化。";
+        return data;
+      }
+      if (res.ok && data.ok) {
+        coopView = data;
+        view.setCoop(data);
+        if (coopOpen) renderCoop(data);
+      }
+      if (panel && (data.message || data.error)) panel.textContent = data.message || data.error;
+      return data;
+    } finally {
+      coopSaving = false;
+    }
+  }
+  function showSheet(mode) {
+    const sheet = document.getElementById("sheet");
+    const stage = document.querySelector(".stage");
+    const explore = document.getElementById("exploreBox");
+    const play = document.getElementById("playBox");
+    if (sheet) sheet.classList.remove("shut");
+    if (stage) stage.classList.add("sheet-open");
+    if (explore) explore.hidden = mode !== "explore";
+    if (play) play.hidden = mode !== "play";
+    if (mode === "explore") paintLook();
+  }
+  function hideSheet() {
+    const sheet = document.getElementById("sheet");
+    const stage = document.querySelector(".stage");
+    const explore = document.getElementById("exploreBox");
+    const play = document.getElementById("playBox");
+    if (explore) explore.hidden = true;
+    if (play) play.hidden = true;
+    if (sheet) sheet.classList.add("shut");
+    if (stage) stage.classList.remove("sheet-open");
+  }
+  function paintLook() {
+    const look = view.lookState();
+    const quality = document.getElementById("qualityToggle");
+    const motion = document.getElementById("motionToggle");
+    const line = document.getElementById("lookLine");
+    const seasonName = { spring: "春", summer: "夏", autumn: "秋", winter: "冬" };
+    const weatherName = { clear: "晴", rain: "雨", snow: "雪" };
+    if (quality) quality.textContent = look.quality === "low" ? "低画质" : "标准画质";
+    if (motion) motion.textContent = look.motion === "reduce" ? "减少动态" : look.motion === "full" ? "保留动态" : "动态随系统";
+    if (line) line.textContent = (seasonName[look.season] || look.season) + " · " + (weatherName[look.weather] || look.weather) + (look.night ? " · 夜里" : " · 白天") + (look.festival ? " · " + look.festival : "") + "。节日装饰不改变走路和记录。";
+  }
+  document.getElementById("exploreToggle")?.addEventListener("click", () => {
+    const explore = document.getElementById("exploreBox");
+    const sheet = document.getElementById("sheet");
+    const open = explore && !explore.hidden && sheet && !sheet.classList.contains("shut");
+    if (open) hideSheet();
+    else showSheet("explore");
+  });
+  document.getElementById("playToggle")?.addEventListener("click", () => {
+    const play = document.getElementById("playBox");
+    const sheet = document.getElementById("sheet");
+    const open = play && !play.hidden && sheet && !sheet.classList.contains("shut");
+    if (open) {
+      farmOpen = false;
+      petOpen = false;
+      renderFarm(null, false);
+      renderPet(null, false);
+      hideSheet();
+      return;
+    }
+    showSheet("play");
+  });
+  document.getElementById("qualityToggle")?.addEventListener("click", () => {
+    const look = view.lookState();
+    view.setLook({ quality: look.quality === "low" ? "full" : "low" });
+    paintLook();
+  });
+  document.getElementById("motionToggle")?.addEventListener("click", () => {
+    const look = view.lookState();
+    const next = look.motion === "auto" ? "reduce" : look.motion === "reduce" ? "full" : "auto";
+    view.setLook({ motion: next });
+    paintLook();
+  });
+  document.getElementById("petToggle")?.addEventListener("click", () => {
+    if (petOpen) {
+      petOpen = false;
+      renderPet(null, false);
+      if (panel) panel.textContent = "回到走动。";
+      return;
+    }
+    openPet();
+  });
+  document.getElementById("farmToggle")?.addEventListener("click", () => {
+    if (farmOpen) {
+      farmOpen = false;
+      renderFarm(null, false);
+      if (panel) panel.textContent = "回到走动。";
+      return;
+    }
+    openFarm();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && view.farmState()) loadFarm();
+    if (!document.hidden && view.petState().ready) loadPet();
+    if (!document.hidden && coopView) loadCoop();
+    if (!document.hidden && lifeData) loadLife().then((data) => { if (lifeOpen && data && data.ok) renderLife(data); });
+  });
+  function publishLife(data) {
+    const items = data && data.items || [];
+    window.__orbitLife = {
+      open: !!lifeOpen,
+      place: lifePlace,
+      unread: data && data.unread || 0,
+      titles: items.map((item) => item.title || ""),
+      bodies: items.map((item) => item.body || "")
+    };
+    const button = document.getElementById("lifeToggle");
+    if (button) button.textContent = data && data.unread ? "记录 · 新信" : "记录";
+  }
+  async function loadLife() {
+    const res = await fetch("/api/world/life", { credentials: "same-origin" });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.ok) {
+      lifeData = data;
+      publishLife(data);
+      view.setLook({ garland: !!(data.decor && data.decor.active) });
+    }
+    return data;
+  }
+  async function postLife(op) {
+    if (lifeSaving) return null;
+    lifeSaving = true;
+    try {
+      const res = await fetch("/api/world/life", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(op)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 409) {
+        const fresh = await loadLife();
+        if (lifeOpen && fresh && fresh.ok) renderLife(fresh);
+      } else if (res.ok && data.ok) {
+        lifeData = data;
+        publishLife(data);
+        if (lifeOpen) renderLife(data);
+      }
+      if (panel && (data.message || data.error)) panel.textContent = data.message || data.error;
+      return data;
+    } finally {
+      lifeSaving = false;
+    }
+  }
+  function lifeButton(label, onClick) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.addEventListener("click", onClick);
+    return button;
+  }
+  function renderLife(data) {
+    const box = document.getElementById("lifebox");
+    if (!box) return;
+    publishLife(data && data.ok ? data : lifeData);
+    if (!lifeOpen || !data || !data.ok) {
+      box.hidden = true;
+      box.replaceChildren();
+      return;
+    }
+    lifeData = data;
+    box.hidden = false;
+    box.replaceChildren();
+    const note = document.createElement("p");
+    note.textContent = data.notice || "";
+    box.appendChild(note);
+    const tabs = document.createElement("div");
+    tabs.className = "row";
+    for (const place of data.places || []) {
+      const button = lifeButton(place.name, () => {
+        lifePlace = place.id;
+        renderLife(lifeData);
+        if (place.id === "letters" && lifeData.unread) postLife({ op: "read", revision: lifeData.revision });
+      });
+      button.dataset.place = place.id;
+      if (place.id === lifePlace) button.disabled = true;
+      tabs.appendChild(button);
+    }
+    box.appendChild(tabs);
+    const current = (data.places || []).find((place) => place.id === lifePlace) || (data.places || [])[0];
+    if (!current) return;
+    lifePlace = current.id;
+    const summary = document.createElement("p");
+    summary.textContent = current.summary || "";
+    box.appendChild(summary);
+    if (current.id === "field" && data.clock) {
+      const clock = document.createElement("p");
+      clock.textContent = (data.clock.daysLabel || "相伴天数") + " " + (data.clock.days == null ? "还没有天数" : data.clock.days) + " · 相识 " + (data.clock.metOn || "未写") + " · 纪念日 " + (data.clock.anniversary || "未写");
+      box.appendChild(clock);
+      const dates = document.createElement("div");
+      dates.className = "row";
+      const met = document.createElement("input");
+      met.id = "lifeMet";
+      met.type = "date";
+      met.value = data.clock.metOn || "";
+      met.setAttribute("aria-label", "相识日");
+      const ann = document.createElement("input");
+      ann.id = "lifeAnn";
+      ann.type = "date";
+      ann.value = data.clock.anniversary || "";
+      ann.setAttribute("aria-label", "纪念日");
+      dates.append(
+        met,
+        ann,
+        lifeButton("记下相识日", () => { if (met.value) postLife({ op: "date", field: "metOn", value: met.value, revision: data.revision }); }),
+        lifeButton("记下纪念日", () => { if (ann.value) postLife({ op: "date", field: "anniversary", value: ann.value, revision: data.revision }); })
+      );
+      box.appendChild(dates);
+      const decor = document.createElement("p");
+      decor.textContent = data.decor && data.decor.reason || "";
+      box.appendChild(decor);
+      box.appendChild(lifeButton(data.decor && data.decor.armed ? "关上纪念日装饰" : "打开纪念日装饰", () => {
+        postLife({ op: "decor", on: !(data.decor && data.decor.armed), revision: data.revision });
+      }));
+      box.appendChild(lifeButton("今日打卡", () => postLife({ op: "checkin", revision: data.revision })));
+      if (data.todayPrompt) {
+        const ask = document.createElement("p");
+        ask.textContent = data.todayPrompt.text || "";
+        box.appendChild(ask);
+        const answer = document.createElement("textarea");
+        answer.id = "lifeAnswer";
+        answer.maxLength = 2000;
+        answer.setAttribute("aria-label", "今天的回答");
+        box.appendChild(answer);
+        box.appendChild(lifeButton("回答", () => postLife({ op: "answer", promptId: data.todayPrompt.id, body: answer.value, revision: data.revision })));
+      }
+    }
+    if (current.id === "memories") {
+      for (const photo of data.album || []) {
+        const line = document.createElement("p");
+        line.textContent = photo.caption || "相册";
+        const img = document.createElement("img");
+        img.alt = photo.caption || "相册";
+        img.src = "/api/world/coop/photo?id=" + encodeURIComponent(photo.id);
+        box.append(line, img);
+      }
+      const past = document.createElement("p");
+      past.textContent = (data.history || []).slice(0, 4).map((item) => item.detail).filter(Boolean).join(" · ");
+      if (past.textContent) box.appendChild(past);
+    }
+    const kinds = (data.kinds || []).filter((item) => item.placeId === current.id && item.status === "open" && item.id !== "checkin" && item.id !== "answer");
+    if (kinds.length) {
+      const form = document.createElement("div");
+      form.className = "row";
+      const kind = document.createElement("select");
+      kind.id = "lifeKind";
+      kind.setAttribute("aria-label", "记录类型");
+      for (const item of kinds) {
+        const option = document.createElement("option");
+        option.value = item.id;
+        option.textContent = item.name;
+        kind.appendChild(option);
+      }
+      const title = document.createElement("input");
+      title.id = "lifeTitle";
+      title.maxLength = 80;
+      title.placeholder = "标题";
+      title.setAttribute("aria-label", "标题");
+      const body = document.createElement("textarea");
+      body.id = "lifeBody";
+      body.maxLength = 2000;
+      body.setAttribute("aria-label", "内容");
+      const when = document.createElement("input");
+      when.id = "lifeWhen";
+      when.type = "datetime-local";
+      when.setAttribute("aria-label", "时间");
+      const prompt = document.createElement("select");
+      prompt.id = "lifePrompt";
+      prompt.setAttribute("aria-label", "小事");
+      for (const item of (data.prompts || []).filter((entry) => entry.kindId === "thing")) {
+        const option = document.createElement("option");
+        option.value = item.id;
+        option.textContent = item.text;
+        prompt.appendChild(option);
+      }
+      const save = lifeButton("写下", () => submitLife(false));
+      save.id = "lifeSave";
+      const draft = lifeButton("存成草稿", () => submitLife(false));
+      draft.id = "lifeDraft";
+      const send = lifeButton("寄出", () => submitLife(true));
+      send.id = "lifeSend";
+      function chosen() {
+        return kinds.find((item) => item.id === kind.value) || kinds[0];
+      }
+      function syncKind() {
+        const item = chosen();
+        const timed = item && (item.scope === "couple" || item.id === "date" || item.id === "capsule");
+        when.hidden = !timed;
+        prompt.hidden = !item || item.id !== "thing";
+        const shared = !item || item.scope !== "couple";
+        save.hidden = !shared;
+        draft.hidden = shared;
+        send.hidden = shared;
+      }
+      function submitLife(publish) {
+        const item = chosen();
+        if (!item) return;
+        const at = when.value ? new Date(when.value).getTime() : 0;
+        postLife({
+          op: "add",
+          kindId: item.id,
+          title: title.value,
+          body: body.value,
+          promptId: item.id === "thing" ? prompt.value : "",
+          deliverAt: at || 0,
+          publish: publish === true,
+          revision: data.revision
+        });
+      }
+      kind.addEventListener("change", syncKind);
+      form.append(kind, title, body, when, prompt, save, draft, send);
+      box.appendChild(form);
+      syncKind();
+    }
+    for (const item of (data.items || []).filter((entry) => entry.placeId === current.id)) {
+      const line = document.createElement("p");
+      const name = ((data.kinds || []).find((entry) => entry.id === item.kindId) || {}).name || "";
+      line.textContent = [name, item.title, item.body, item.status === "draft" ? "草稿" : "", item.status === "done" ? "已完成" : ""].filter(Boolean).join(" · ");
+      box.appendChild(line);
+      if (item.status === "draft" && item.mine) {
+        const row = document.createElement("div");
+        row.className = "row";
+        row.append(lifeButton("寄出这封", () => postLife({ op: "send", id: item.id, revision: data.revision })), lifeButton("收回", () => postLife({ op: "remove", id: item.id, revision: data.revision })));
+        box.appendChild(row);
+      }
+      if (item.status === "open" && ["wish", "goal", "plan", "thing"].includes(item.kindId)) {
+        const words = document.createElement("input");
+        words.maxLength = 2000;
+        words.placeholder = "完成时的一句感言";
+        words.setAttribute("aria-label", "感言");
+        const file = document.createElement("input");
+        file.type = "file";
+        file.accept = "image/jpeg,image/png";
+        file.setAttribute("aria-label", "可选照片");
+        const row = document.createElement("div");
+        row.className = "row";
+        row.append(words, file, lifeButton("完成并记下", async () => {
+          const op = { op: "done", id: item.id, body: words.value, revision: data.revision };
+          const picked = file.files && file.files[0];
+          if (picked) {
+            if (picked.size > 90000) {
+              if (panel) panel.textContent = "这张图片太大，感言可以先留下。";
+              return;
+            }
+            op.image = await new Promise((resolve) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(String(reader.result || ""));
+              reader.readAsDataURL(picked);
+            });
+          }
+          postLife(op);
+        }));
+        box.appendChild(row);
+      }
+    }
+  }
+  async function openLife(place) {
+    if (place) lifePlace = place;
+    lifeOpen = true;
+    farmOpen = false;
+    petOpen = false;
+    renderFarm(null, false);
+    renderPet(null, false);
+    if (view.buildState().mode) view.enterBuild(false);
+    const data = await loadLife();
+    if (!data || !data.ok) {
+      lifeOpen = false;
+      renderLife(null);
+      hideSheet();
+      if (panel) panel.textContent = (data && data.error) || "匹配之后才能一起记录。";
+      return;
+    }
+    showSheet("life");
+    renderLife(data);
+    if (panel) panel.textContent = "打开同一本记录。";
+    if (lifePlace === "letters" && data.unread) postLife({ op: "read", revision: data.revision });
+  }
+  document.getElementById("lifeToggle")?.addEventListener("click", () => {
+    if (lifeOpen) {
+      lifeOpen = false;
+      renderLife(null);
+      hideSheet();
+      if (panel) panel.textContent = "回到走动。";
+      return;
+    }
+    openLife(lifePlace || "letters");
+  });
+  document.getElementById("buildToggle")?.addEventListener("click", async () => {
+    if (!view.buildState().mode) {
+      farmOpen = false;
+      renderFarm(null, false);
+      petOpen = false;
+      renderPet(null, false);
+      lifeOpen = false;
+      renderLife(null);
+    }
+    if (!view.buildState().ready) {
+      const loaded = await loadBuild();
+      if (!loaded || !loaded.ok) {
+        if (panel) panel.textContent = loaded && loaded.error || "匹配之后才能一起布置。";
+        return;
+      }
+    }
+    const entered = view.enterBuild(!view.buildState().mode);
+    if (view.buildState().mode) showSheet("build");
+    else hideSheet();
+    if (panel && entered.message) panel.textContent = entered.message;
+  });
+  paintLook();
+  const who = await fetch("/api/world", { credentials: "same-origin" }).then((res) => res.json()).catch(() => null);
+  view.setRelation(who || { state: "guest", home: null, activity: null });
+  if (who && who.state === "bound" && who.home) {
+    view.setActors({ "slot-a": { emoji: who.home.me.emoji || "·", name: who.home.me.nickName } });
+    await loadBuild();
+    await loadFarm();
+    await loadPet();
+    await loadCoop();
+    live.allow = true;
+    connectLive();
+  } else {
+    showPresence(who && who.user ? "匹配之后才能和对方同步" : "登录并匹配后才能看到对方");
+  }
+}
+if (typeof document !== "undefined") boot().catch(() => {
+  const panel = document.getElementById("inspector");
+  if (panel) panel.textContent = "地图暂时没有连上。";
+});

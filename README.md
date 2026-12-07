@@ -1,0 +1,182 @@
+# 星轨空间交接说明
+
+写于 2026-12-07 08:32（北京时间）。下一位要继续开发或部署时，先读这一份，再读同目录的四份文档。不要拿 2026-12-02 或更早的说明包当作现状。
+
+网站现在是「星轨空间」。两个人用邀请码结成一对，在同一张 Canvas 二维庭院里走路、建造、种田、养猫、互动和写记录。没有三维引擎。`src/map-engine.mjs` 里不能出现子串 `three`。
+
+## 代码在哪里
+
+唯一可改、可部署的源码目录：
+
+`C:\Users\曹天赐\.marvis\workspace\conv_42461520a1ef45d885f699d6b4c27ba2\output\orbit-auth`
+
+`d:\ai\grok` 是对话工作区，不是这个网站的源码。旁边的 `waimai-web` 是旧站。`d:\ai\grok\release-public` 已过期。不要对它们执行 `wrangler pages deploy`，也不要替换 `waimai-web/functions/api/[[path]].js`。
+
+本目录没有 `package.json`。页面、接口和规则都在 `src/`。测试是单独的 `node test/*.mjs`。
+
+## 线上现状
+
+| 项 | 值 |
+| --- | --- |
+| 域名 | https://tiantianhuzhu.top |
+| Worker 名 | `orbit-auth` |
+| 当前版本 | `a8be90e8-c874-4b05-b921-6dbf6f964c62` |
+| 发布时间 | 2026-12-07 08:05（北京时间） |
+| 上一版（可回滚页面） | `c06033f7-02ba-4b7e-8c69-e46b41adde6e`（2026-12-06 19:41，北京时间） |
+| Workers 开发地址 | https://orbit-auth.3266492408.workers.dev |
+| D1 | `waimai-db`，id `d34c2b4e-f8d8-44d4-82f8-a5b7d2104fe7`，绑定名 `DB` |
+| 账号数 | 发布时 19，没有删除 |
+| 有效情侣空间 | 发布时 0。未匹配可以看地图；建造、种田、猫咪、记录和双人同步要先完成邀请 |
+| 世界目录 | 已在生产库。地点 10，共同种树种类 `pair` |
+| Durable Object | `CoupleRoom`，迁移标签 `v1`，已随这次发布创建 |
+
+试玩入口：
+
+- https://tiantianhuzhu.top/
+- https://tiantianhuzhu.top/world
+- https://tiantianhuzhu.top/login
+- https://tiantianhuzhu.top/admin
+
+`/voyage` 仍由 Pages 提供，Worker 没有接这条路由。资金、订单、旧社区表都还在同一个 D1 里，后续改动不要读写它们，除非用户明确要求。
+
+这台电脑上的生产库备份：`C:\Temp\orbit-probe\backup-20261207.sql`。这份文件含账号数据，不要放进仓库、压缩包或聊天。换一台机器就没有这份备份，下次改生产库之前要重新导出。
+
+## 路由怎么分工
+
+`wrangler.toml` 只把列出的路径交给 Worker。没有尾部 `*` 的路由不匹配带查询串的地址。不要添加 `tiantianhuzhu.top/*`。不要把 `/api/admin*` 交给这个 Worker。新的管理接口只用 `/api/orbit-admin*`。
+
+Worker 负责：`/`、`/m`、`/login*`、`/register*`、`/profile*`、`/couple*`、`/world*`、`/admin*`，以及 `/api/auth/login`、`/api/auth/register`、`/api/auth/password*`、`/api/profile`、`/api/couple*`、`/api/world*`、`/api/orbit-admin*`。`www` 有对应的一套。
+
+其余地址仍走 Pages 项目 `waimai-web`。`/admin/legacy` 会去拉 Pages 上的旧运营页。
+
+生产环境的 `GET /api/auth/me` 不在 Worker 路由里，由 Pages 处理。本地 `wrangler dev` 会吃掉所有路径，所以 `src/index.js` 只在 `LOCAL_AUTH` 打开时自己实现 `/api/auth/me` 和退出。
+
+## 本地怎么跑
+
+在源码目录执行，不要把 `LOCAL_AUTH` 写进 `wrangler.toml`：
+
+```
+npx --yes wrangler@4 dev --port 8787 --ip 127.0.0.1 --persist-to C:\Temp\orbit-state --var LOCAL_AUTH:1
+```
+
+D1 的本地持久化路径不能含有中文用户名，否则会失败。沿用 `C:\Temp\orbit-state`。
+
+`localAuthEnabled` 要求变量是 `1`，并且请求来自回环地址。`wrangler dev` 会把 `request.url` 的主机名改成第一条路由的域名。只检查 `request.url` 会把本地注册写进生产库。现有判断还看 `cf-connecting-ip` 和 `Host`。不要改松这个条件。
+
+本地注册上限是同一 IP 每小时 40 次。测试返回 429 时，只清本地库里的 `auth_attempts`，不要加 `--remote`。
+
+浏览器测试使用本机 Edge：
+
+`file:///d:/ai/grok/winter-qa/node_modules/playwright/index.js`
+
+导入方式是默认导出再取 `chromium`，`channel` 为 `msedge`。`page.evaluate` 不能闭合 Node 里的常量。先 `browser.close()`，再结束进程。浮动层点击有时要 `force: true`。`networkidle` 不稳定，用 `domcontentloaded`。
+
+测试账号邮箱用 `orbit-` 前缀和 `@example.com`。密码形如 `Orbit-` + 时间戳 + `-Key9`。不要把密码、会话 cookie 或 OAuth 令牌写进日志。
+
+本地清测试数据的脚本若删除全部 `couple_spaces`，只能在确认这些行都属于 `orbit-%@example.com` 之后使用。生产库禁止执行这类清理。
+
+PowerShell 不接受 `&&`，用分号。不要用 `Set-Content` 重写含中文的源码。Node 的 `-e` 里不要写 `</script>`。
+
+## 部署
+
+只在用户明确要求时部署。命令是在源码目录执行：
+
+```
+npx --yes wrangler@4 deploy
+```
+
+这会更新 `tiantianhuzhu.top` 上已绑定的路由，不是预览环境。不要执行 `wrangler pages deploy`。
+
+改生产库之前：
+
+```
+npx --yes wrangler@4 d1 export waimai-db --remote --output 备份路径.sql
+```
+
+世界 SQL 已经在生产库执行过。再次执行时使用 `IF NOT EXISTS` 和 `INSERT OR IGNORE`，一般只补缺口。依赖顺序是：
+
+1. `db/20261206_world.sql`
+2. `db/20261206_world_map.sql`
+3. `db/20261206_world_move.sql`
+4. `db/20261206_world_build.sql`
+5. `db/20261206_world_farm.sql`
+6. `db/20261206_world_pet.sql`
+7. `db/20261206_world_coop.sql`
+8. `db/20261206_world_interact.sql`
+9. `db/20261207_world_life.sql`
+
+不要按纯字母序。`world_interact.sql` 会更新地图物体；若它在 `world_life.sql` 之后单独再跑，纪念树动作会退回旧目录，必须紧接着再跑 life。`db/local-base.sql` 只给空的本地库，不要对生产执行。`couple` 和 `orbit_admin_logs` 生产库里已经存在。
+
+所有 `db/*.sql` 都没有 `DROP`。不要新增删除 `users`、`sessions`、`couple_spaces`、`couple_members`、`couple_invites`、`couple_settings`、`couple_events` 的脚本。代码回滚是重新发布上一版 Worker。世界表是新增的，旧页面不读它们，回退代码后可以留在库里。
+
+`wrangler.toml` 里的 Text 规则只包含 `**/*.html` 和 `**/map-engine.mjs`。Data 规则只包含 `**/pet-atlas.png`。不要把 `life-rules.mjs` 或其他规则模块放进 Text 规则。地图引擎按文本下发，不能在里面使用会在浏览器里解析的额外 import。
+
+这台电脑的 Wrangler 已经登录。登录配置在用户目录里，不要复制进仓库或交接包。
+
+发布后抽查：`/` 含「星轨」和 `id="lifeGate"`，`/world` 返回 200，`/api/world` 对游客是 `state: guest`，`/api/couple/me` 和 `/api/orbit-admin/users` 为 401，错误密码登录返回 401 而不是 500。
+
+## 源码地图
+
+| 文件 | 职责 |
+| --- | --- |
+| `src/index.js` | 路由、页面文本、登录注册限流、旧后台反代 |
+| `src/session.js` | Cookie `wm_sid`、PBKDF2、本地鉴权开关 |
+| `src/local-auth.js` | 仅本地的注册、登录、`/api/auth/me`、退出 |
+| `src/page.html` | 登录和注册页 |
+| `src/home.html`、`src/home-mobile.html` | 桌面和手机首页 |
+| `src/couple.js`、`src/couple.html` | 邀请码、绑定、设置、解除 |
+| `src/profile.js`、`src/profile.html` | 个人资料。保存是 POST，读取走 `/api/auth/me` |
+| `src/admin.js`、`src/admin.html` | 新后台。列表不读信件、相册、记录正文 |
+| `src/world.js`、`src/world.html` | 世界摘要和庭院页面 |
+| `src/map-engine.mjs` | 绘制、寻路、碰撞、建造预览、画面天气 |
+| `src/room.js` | `CoupleRoom`。只接受已登录成员，拒绝余额和情侣编号 |
+| `src/build.js`、`src/build-rules.mjs` | 建造 |
+| `src/farm.js`、`src/farm-rules.mjs` | 农田。和建造共用 `couple_builds.revision` |
+| `src/pet.js`、`src/pet-rules.mjs`、`src/pet-atlas.png` | 猫咪。画面不再下载图集，地址仍要能返回 PNG |
+| `src/coop.js`、`src/coop-rules.mjs` | 双人互动。钓鱼和烹饪返回未开放 |
+| `src/life.js`、`src/life-rules.mjs` | 情书、日记、打卡、愿望、相册、纪念日 |
+
+规则模块判断操作是否合法。`*.js` 负责登录、情侣隔离和写库。客户端传来的 `coupleId`、数量、余额、价格和时间一律拒绝，码是 `UNTRUSTED`。
+
+会话 Cookie 名是 `wm_sid`，HttpOnly，SameSite=Lax，约 30 天。生产环境带 Secure。密码是 PBKDF2-HMAC-SHA256，写入 100000 次。会话令牌只存 SHA-256。`revoked_at = 0` 表示仍有效。`users.status` 必须是 `active`。
+
+## 测试
+
+本地服务起来之后，在源码目录执行。注册很多用户时先清本地限流，否则后半段会 429。`farm-flow` 在服务占用 SQLite 时可能出现一次 `fetch failed`，紧接着重跑即可。
+
+| 文件 | 覆盖 |
+| --- | --- |
+| `test/map-engine.mjs` | 寻路、碰撞、裁剪 |
+| `test/interact.mjs` | 坐下、占用、距离、室内 |
+| `test/ambience.mjs` | 昼夜、季节、天气不改变走路 |
+| `test/couple-flow.mjs` | 邀请、绑定、隔离、并发接受 |
+| `test/world-flow.mjs` | 地图目录、首页入口、旧地址 302 |
+| `test/build-rules.mjs`、`build-flow.mjs`、`build-ui.mjs` | 建造 |
+| `test/farm-rules.mjs`、`farm-flow.mjs`、`farm-ui.mjs` | 农田 |
+| `test/pet-rules.mjs`、`pet-flow.mjs`、`pet-ui.mjs` | 猫咪 |
+| `test/coop-rules.mjs`、`coop-flow.mjs`、`coop-ui.mjs` | 双人动作 |
+| `test/life-rules.mjs`、`life-flow.mjs`、`life-ui.mjs` | 记录和相册 |
+| `test/live-two.mjs` | 两个真实浏览器会话的位置同步 |
+| `test/visual-ui.mjs` | 390 宽手机布局、四个底部按钮 |
+| `test/accept-probe.mjs` | 注册登录、越权、伪造星尘、断网后地图还在 |
+
+页面上必须继续能找到这些原文或 id，测试直接比对它们：`同一张地图上的地点`、`尚未开放`、不能出现 `寻路`、`id="lifebox"`、`id="lifeToggle"`、`id="coopbox"`、`id="farmToggle"`、`id="petToggle"`、`id="buildToggle"`，以及 `#coopbox` 上的 `backdrop-filter:blur(18px)`。田地按钮在互动面板里，测试会先点 `#playToggle` 再点 `#farmToggle`。画布高度要写明 `height`，`env()` 要带 `0px` 回退，否则手机上画布会塌成一半高。
+
+## 产品边界
+
+已经有：注册登录、邀请匹配、个人页、后台、一张庭院、室内 `house-1`、点击寻路、碰撞、双人位置和姿势、断线后显示离线、刷新恢复、家具放置旋转移动回收、星尘和仓库、播种浇水收获、猫咪抚摸跟随抱起、情书草稿与寄出、相册、日记、打卡、纪念日、愿望、共同种树。
+
+还没有：脸部照片、可玩的钓鱼和烹饪、定时送信的后台任务、自动完成的 100 件小事（现在是 12 条）、花园住宅之后的扩建玩法。初始星尘 60，花园住宅要 200。生菜、月花、青梅的时长在作物表里。地图模板上的路灯和长椅刷新后回到初始；新放下的家具会保存。雨雪和节日彩带不改变走路。写一条节日记录不会改地图。画质偏好只存在浏览器的 `orbit-world-look-v1`。
+
+画面是程序绘制的绘本笔触。蓝铃的帧序号按原来的 100 帧片段表计算，打开庭院不再请求那张约 1.6MB 的 PNG，但 `/world/pet-atlas.png` 仍要返回真正的 PNG。
+
+## 改动时不要做的事
+
+- 不要用本地模拟的第二个人代替真实双人连接。
+- 不要让离线的一方做出主动动作。共同种树、牵手、拥抱等必须对方在线并接受。
+- 不要把客户端提交的情侣编号、余额、数量或时间写进库。
+- 不要在管理接口里查询情书、相册或记录正文。
+- 不要把心情和首页草稿自动上传。
+- 不要改资金、订单、旧社区表。
+- 不要把 `LOCAL_AUTH` 写进生产配置。
+- 部署后若要回退页面，发布版本 `c06033f7-02ba-4b7e-8c69-e46b41adde6e`。不要为此删除世界表。

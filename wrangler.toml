@@ -1,0 +1,150 @@
+# 不要在本文件加入 LOCAL_AUTH。本机验收只用：wrangler dev --var LOCAL_AUTH:1
+name = "orbit-auth"
+main = "src/index.js"
+compatibility_date = "2026-10-01"
+account_id = "0806197bd105462fe7f530eac54b93d8"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "waimai-db"
+database_id = "d34c2b4e-f8d8-44d4-82f8-a5b7d2104fe7"
+
+[durable_objects]
+bindings = [
+  { name = "ROOMS", class_name = "CoupleRoom" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["CoupleRoom"]
+
+[[routes]]
+pattern = "tiantianhuzhu.top/"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "www.tiantianhuzhu.top/"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "tiantianhuzhu.top/m"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "www.tiantianhuzhu.top/m"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "tiantianhuzhu.top/api/profile"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "www.tiantianhuzhu.top/api/profile"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "tiantianhuzhu.top/admin*"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "www.tiantianhuzhu.top/admin*"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "tiantianhuzhu.top/api/orbit-admin*"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "www.tiantianhuzhu.top/api/orbit-admin*"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "tiantianhuzhu.top/world*"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "www.tiantianhuzhu.top/world*"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "tiantianhuzhu.top/api/world*"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "www.tiantianhuzhu.top/api/world*"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "tiantianhuzhu.top/profile*"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "www.tiantianhuzhu.top/profile*"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "tiantianhuzhu.top/couple*"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "www.tiantianhuzhu.top/couple*"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "tiantianhuzhu.top/api/couple*"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "www.tiantianhuzhu.top/api/couple*"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "tiantianhuzhu.top/login*"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "tiantianhuzhu.top/register*"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "www.tiantianhuzhu.top/login*"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "www.tiantianhuzhu.top/register*"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "tiantianhuzhu.top/api/auth/login"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "tiantianhuzhu.top/api/auth/register"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "www.tiantianhuzhu.top/api/auth/login"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "www.tiantianhuzhu.top/api/auth/register"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "tiantianhuzhu.top/api/auth/password*"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "www.tiantianhuzhu.top/api/auth/password*"
+zone_name = "tiantianhuzhu.top"
+
+[[rules]]
+type = "Text"
+globs = ["**/*.html", "**/map-engine.mjs"]
+fallthrough = false
+
+[[rules]]
+type = "Data"
+globs = ["**/pet-atlas.png"]
+fallthrough = false

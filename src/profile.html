@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#171521">
+<title>ORBIT · 我的星轨</title>
+<style>
+:root{color-scheme:dark;--bg:#171521;--ink:#f9f3f5;--muted:#c0b5c9;--accent:#f2c8d6;--cold:#b5c7e9;--glow:#c985b054;--mist:#68609548;--orb1:#f2bbc5;--orb2:#b4c9eb;--glass:#3c344c;--border:#faf2ff30;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+*{box-sizing:border-box}html{scroll-behavior:auto}body{margin:0;color:var(--ink);background:var(--bg);min-height:100vh;min-height:100dvh;overflow-x:hidden}body[data-theme="dawn"]{--bg:#211a24;--accent:#ffdab8;--cold:#e0becf;--glow:#eaa08058;--mist:#b3699b40;--orb1:#fac49d;--orb2:#e2b4dc;--glass:#473444}body[data-theme="sea"]{--bg:#101e2a;--accent:#bbecdc;--cold:#bddaff;--glow:#65c3c04d;--mist:#5c80b84b;--orb1:#b8efda;--orb2:#b6d7f6;--glass:#30444e}
+button,input,textarea,select{font:inherit}button,a,input,textarea{-webkit-tap-highlight-color:transparent}button,a{touch-action:manipulation}button{cursor:pointer;border:0;color:inherit;background:none}a{text-decoration:none;color:inherit}button:disabled{opacity:.45;cursor:not-allowed}button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:3px}button:not(:disabled):active,a:active{transform:scale(.975)}button,a{transition:transform .2s ease,background .2s,opacity .2s}svg{display:block}svg.icon{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}::selection{background:var(--accent);color:#20192a}
+.ambient{position:fixed;z-index:-1;inset:0;overflow:hidden;pointer-events:none;background:radial-gradient(ellipse at 98% 5%,var(--mist),transparent 58%),radial-gradient(ellipse at 12% 32%,var(--glow),transparent 54%),var(--bg);transition:background 1s}.ambient:before,.ambient:after{content:"";position:absolute;width:85vw;height:65vh;filter:blur(80px);border-radius:50%;animation:aurora 13s ease-in-out infinite alternate;opacity:.5}.ambient:before{background:var(--glow);top:-33%;right:-20%}.ambient:after{background:var(--mist);top:46%;left:-55%;animation-delay:-6s}@keyframes aurora{to{transform:translate(18%,15%) scale(1.13);opacity:.7}}
+.noise{position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.048;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.95' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+.shell{max-width:1100px;margin:0 auto;padding:calc(10px + env(safe-area-inset-top,0px)) clamp(16px,4.6vw,35px) calc(110px + env(safe-area-inset-bottom,0px))}
+.top{height:52px;display:flex;justify-content:space-between;align-items:center;gap:10px}.brand{display:flex;gap:8px;align-items:center}.brand .icon{width:28px;height:28px;transform:rotate(-25deg)}.brand strong{display:block;font-size:12px;letter-spacing:.25em;font-weight:600}.brand small{display:block;font-size:8px;letter-spacing:.14em;color:var(--muted);margin-top:4px}.top-actions{display:flex;align-items:center;gap:6px}.circle-btn{width:44px;height:44px;display:grid;place-items:center;border:1px solid var(--border);border-radius:50%;background:#ffffff0c;box-shadow:inset 0 1px 1px #ffffff3b;backdrop-filter:blur(12px)}.circle-btn .icon{width:20px;height:20px}.pill{font-size:10px;letter-spacing:.03em;display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:6px 8px;border:1px solid #f4dfef29;background:#ffffff0b;color:var(--muted);border-radius:50px;white-space:nowrap}.preview-switch{display:flex;align-items:center;gap:6px;padding:7px 9px;border:1px solid var(--border);border-radius:18px;min-height:44px;background:#ffffff0b;font-size:11px;color:var(--muted)}.preview-switch .icon{width:13px;height:13px}.intro{margin:20px 0 15px;display:flex;align-items:end;justify-content:space-between;gap:12px}.label{font-size:9px;color:var(--accent);letter-spacing:.23em;text-transform:uppercase;font-weight:500}.intro h1{font-family:Georgia,"Songti SC","Noto Serif SC","SimSun",serif;font-size:clamp(32px,10vw,52px);font-weight:400;margin:8px 0 0;letter-spacing:.04em;line-height:1.15}.intro p{margin:0 0 2px;line-height:1.6;text-align:right;color:var(--muted);font-size:11px}
+.glass{position:relative;isolation:isolate;border:1px solid var(--border);border-radius:25px;background:linear-gradient(135deg,#fff2,#fff1 35%,#16182b22 72%,#dfd8ee0e);box-shadow:inset 0 1px 1px #ffffff50,inset 0 -1px 1px #d3dbff18,0 18px 44px #05061232;backdrop-filter:blur(18px) saturate(135%);-webkit-backdrop-filter:blur(18px) saturate(135%);overflow:hidden}.glass:before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse at var(--mx,15%) var(--my,0%),#fff2,transparent 60%);pointer-events:none}.glass:after{content:"";position:absolute;left:13%;top:0;width:42%;height:1px;background:linear-gradient(90deg,transparent,#fff9,transparent);pointer-events:none}
+.identity{min-height:249px;padding:18px 16px;display:flex;flex-direction:column;justify-content:space-between;gap:13px;overflow:hidden;background:radial-gradient(ellipse at 85% 20%,var(--mist),transparent 60%),radial-gradient(ellipse at 70% 65%,var(--glow),transparent 57%),linear-gradient(145deg,#f0d4e526,#ffffff0c 47%,#27213939);border-radius:30px}.identity-top{display:flex;align-items:center;justify-content:space-between;position:relative;z-index:2}.id-mark{letter-spacing:.19em;font-size:10px;color:#f0dce8}.id-type{font-size:9px;letter-spacing:.13em;color:#d8c5d9}.identity-main{position:relative;z-index:2;width:62%;padding:10px 0 0}.identity-main h2{font-size:clamp(24px,7vw,36px);font-weight:500;letter-spacing:.01em;line-height:1.25;margin:0 0 7px;overflow-wrap:anywhere}.identity-main p{font-size:12px;line-height:1.7;color:#ede2ec;margin:0 0 14px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.edit{display:inline-flex;gap:5px;align-items:center;border-radius:15px;background:#f9e8f128;border:1px solid #fff2;min-height:44px;padding:8px 12px;font-size:12px;color:#fff5fa}.edit .icon{width:15px;height:15px}.identity-footer{z-index:2;position:relative;display:flex;justify-content:space-between;align-items:end;gap:5px;padding-top:12px;border-top:1px solid #ffffff23;color:#e1d3e1;font-size:10px;letter-spacing:.07em}.identity-footer .pill{font-size:10px;color:#f5e9ef}
+.art{position:absolute;top:19px;right:-12px;bottom:23px;width:54%;pointer-events:none;display:grid;place-items:center;isolation:isolate}.art svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}.art .orbit-lines{animation:orbit 13s ease-in-out infinite alternate;transform-origin:center}@keyframes orbit{to{transform:rotate(8deg) scale(1.09)}}.art .orb-wrap{width:118px;height:118px;position:relative;z-index:2;transform:translateY(-2px);pointer-events:auto;cursor:pointer;border-radius:50%;padding:0;outline-offset:4px}.orb-wrap:active{transform:scale(.97)}.orb{width:100%;height:100%;border-radius:50%;position:relative;background:radial-gradient(ellipse at 23% 20%,#fffef8 0%,#ffe5d9 9%,var(--orb1) 23%,#a88cac 44%,#594e72 68%,#b7afcd 88%,#fef2ff 100%);box-shadow:inset 0 0 1px 2px #fff7,inset 12px 8px 19px #ffffff3d,inset -10px -15px 27px #19162b77,0 0 35px var(--glow),0 15px 45px #09071866;display:grid;place-items:center;animation:float 6s ease-in-out infinite;overflow:hidden}.orb:before{content:"";position:absolute;inset:6%;border-radius:50%;background:conic-gradient(from -20deg,transparent,#fff6 40deg,transparent 120deg,#fbdded55 170deg,transparent 220deg,#bbd4f75c 310deg,transparent);filter:blur(5px);mix-blend-mode:screen;animation:lens 11s ease-in-out infinite alternate}.orb:after{content:"";position:absolute;inset:7%;border-radius:50%;border-top:1px solid #fff9;border-left:1px solid #fff7;transform:rotate(-35deg);box-shadow:inset 0 -4px 8px #fff2}.orb-symbol{font-family:Georgia,serif;font-size:57px;color:#fff7e5;text-shadow:0 0 19px #fff9;position:relative;z-index:1;line-height:1;transform:translateY(-2px)}@keyframes float{50%{transform:translateY(-6px) rotate(2deg)}}@keyframes lens{to{transform:rotate(110deg) scale(1.2)}}.art-label{position:absolute;bottom:10%;font-size:8px;color:#e4d3e5;letter-spacing:.18em;text-align:center}.ripple{position:absolute;width:18px;height:18px;border-radius:50%;border:1px solid #fce1f1b0;left:50%;top:50%;pointer-events:none;animation:ripple .9s ease-out forwards;z-index:5}@keyframes ripple{from{transform:translate(-50%,-50%) scale(1);opacity:1}to{transform:translate(-50%,-50%) scale(10);opacity:0}}
+.state-banner{margin:10px 0 0;padding:0 3px;display:flex;align-items:center;justify-content:space-between;gap:10px;color:var(--muted);font-size:10px;line-height:1.5}.state-banner a{color:var(--accent);font-size:10px;text-decoration:underline;text-underline-offset:3px;min-height:26px;display:flex;align-items:center;white-space:nowrap}
+.section{margin-top:22px}.section-head{display:flex;align-items:baseline;justify-content:space-between;gap:6px;margin:0 0 10px}.section-head h2{margin:0;font-size:19px;font-weight:500;letter-spacing:.025em}.section-head .label{font-size:8px}.relationship{padding:15px 16px;border-radius:25px;min-height:165px}.rel-top{display:flex;align-items:center;justify-content:space-between;gap:4px;position:relative;z-index:2}.status{display:flex;align-items:center;gap:5px;font-size:10px;color:var(--accent)}.status:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 10px var(--accent)}.rel-top .pill{color:#ded3e5}.rel-main{display:flex;align-items:center;gap:12px;margin-top:12px;position:relative;z-index:2}.twin{width:88px;min-width:88px;height:68px;position:relative;display:block;background:none;border-radius:15px;padding:0}.twin:before,.twin:after{content:"";position:absolute;inset:16px -3px;border:1px solid #f6d7e55c;border-radius:50%;transform:rotate(22deg);z-index:0}.twin:after{transform:rotate(-22deg);border-color:#bdcdec54}.little{width:49px;height:49px;border-radius:50%;position:absolute;left:0;top:4px;z-index:1;box-shadow:inset 0 0 1px 1px #fff7,0 0 15px var(--glow);background:radial-gradient(circle at 25% 20%,#fff,#f8dedb 11%,var(--orb1) 36%,#7f648e 78%,#e2cdf0);transition:transform .6s}.little.other{left:auto;right:0;top:22px;background:radial-gradient(circle at 25% 20%,#fff,#e4f2ff 11%,var(--orb2) 36%,#61739f 78%,#dbeaff)}.relationship[data-paired="false"] .little.other{opacity:.42;filter:saturate(.3)}.twin:active .little{transform:translate(5px,5px)}.twin:active .little.other{transform:translate(-5px,-5px)}.names{min-width:0;flex:1}.names strong{display:block;font-size:16px;font-weight:500;line-height:1.45;overflow-wrap:anywhere}.names small{display:block;color:var(--muted);font-size:11px;line-height:1.5;margin-top:4px}.rel-counter{padding-left:6px;text-align:right;min-width:48px}.rel-counter strong{display:block;font-size:29px;line-height:1;font-weight:400;color:var(--accent);font-variant-numeric:tabular-nums;letter-spacing:-.04em}.rel-counter small{font-size:10px;color:var(--muted)}.rel-action{display:flex;justify-content:space-between;align-items:center;padding:9px 0 0;border-top:1px solid #fff2;margin-top:13px;gap:8px}.rel-action span{font-size:11px;color:var(--muted);line-height:1.5}.rel-action button,.rel-action a{display:flex;align-items:center;gap:4px;padding:8px 0;min-height:44px;font-size:12px;white-space:nowrap;color:var(--accent)}.chev{width:15px!important;height:15px!important}
+.feature-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.feature{min-height:128px;text-align:left;padding:13px 12px;display:flex;flex-direction:column;justify-content:space-between;position:relative;border-radius:21px}.feature>span:first-child{display:flex;align-items:center;justify-content:space-between;gap:6px;z-index:1}.feature .icon{width:22px;height:22px;color:var(--accent)}.feature .chev{color:#dccce2}.feature strong{display:block;font-size:14px;font-weight:500;z-index:1}.feature small{display:block;font-size:10px;color:var(--muted);line-height:1.5;margin-top:4px;z-index:1}.feature-art{position:absolute;right:-17px;bottom:-22px;z-index:-1;width:95px;height:95px;border-radius:50%;border:1px solid #fff2;box-shadow:inset 0 0 24px var(--glow);background:radial-gradient(ellipse at 20% 20%,#fff2,transparent 69%);pointer-events:none}.feature:nth-child(2) .feature-art{border-radius:23px;transform:rotate(24deg);background:linear-gradient(135deg,var(--mist),transparent);box-shadow:inset 0 1px 2px #fff4}.feature:nth-child(3) .feature-art{border-radius:25% 50% 42% 50%;transform:rotate(-22deg)}.feature:nth-child(4) .feature-art{border-radius:45% 24% 44% 38%;background:radial-gradient(circle at 40% 30%,var(--glow),transparent)}
+.setting-list{padding:2px 13px;border-radius:25px}.setting{width:100%;display:flex;align-items:center;gap:12px;min-height:62px;text-align:left;border-bottom:1px solid #ffffff19;background:transparent;padding:9px 1px}.setting:last-child{border-bottom:0}.setting>.icon-wrap{height:35px;width:35px;border-radius:12px;flex:none;display:grid;place-items:center;background:#ffffff0b;border:1px solid #fff2;color:var(--accent)}.icon-wrap .icon{width:18px;height:18px}.setting strong{display:block;font-weight:500;font-size:13px}.setting small{display:block;font-size:10px;color:var(--muted);margin-top:4px;line-height:1.4}.setting>.chev{margin-left:auto;color:var(--muted);flex:none}.setting span.val{font-size:11px;color:var(--muted);margin-left:auto;max-width:34%;text-align:right;line-height:1.4}.setting .val+.chev{margin-left:0}.footnote{color:var(--muted);text-align:center;font-size:10px;line-height:1.75;margin:20px auto 0;max-width:350px}
+.nav-wrap{position:fixed;bottom:0;left:0;right:0;z-index:9;padding:5px max(14px,env(safe-area-inset-right,0px)) calc(10px + env(safe-area-inset-bottom,0px)) max(14px,env(safe-area-inset-left,0px));display:flex;justify-content:center;pointer-events:none;background:linear-gradient(0deg,var(--bg) 0%,transparent 100%)}.dock{width:min(100%,460px);display:flex;align-items:center;justify-content:space-around;padding:5px;gap:6px;border:1px solid #f8e5f144;border-radius:27px;box-shadow:0 16px 35px #06061875,inset 0 1px 1px #fff6;backdrop-filter:blur(24px) saturate(155%);-webkit-backdrop-filter:blur(24px) saturate(155%);background:linear-gradient(140deg,#5a4f6d92,#211f32d9 70%,#a7b2d820);pointer-events:auto}.dock a{display:flex;flex:1;min-height:52px;align-items:center;justify-content:center;flex-direction:column;gap:3px;font-size:10px;color:#cbbed4;border-radius:20px}.dock a .icon{width:21px;height:21px}.dock a.current{background:linear-gradient(140deg,#f2d0e833,#a5b8e02c);border:1px solid #fff3;box-shadow:inset 0 1px 1px #fff3;color:#fff0f7}
+.sheet{width:min(calc(100% - 20px),470px);max-height:calc(100dvh - 28px);margin:auto auto max(10px,env(safe-area-inset-bottom,0px));border:1px solid #e9dbf454;border-radius:29px;padding:19px;color:var(--ink);background:linear-gradient(145deg,var(--glass),var(--bg) 92%);box-shadow:0 30px 100px #080719bd,inset 0 1px 1px #fff5;overflow:auto;backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px)}.sheet[open]{animation:sheetIn .42s cubic-bezier(.16,.85,.25,1) both}.sheet::backdrop{background:#080710ad;backdrop-filter:blur(5px)}@keyframes sheetIn{from{opacity:0;transform:translateY(36px)}to{opacity:1;transform:translateY(0)}}.handle{width:34px;height:3px;border-radius:6px;background:#fff4;margin:0 auto 12px}.sheet-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px}.sheet-top h2{font-size:20px;margin:0;font-weight:500}.sheet-status{font-size:12px;color:var(--accent);line-height:1.5;margin-top:10px}.sheet-status:empty{display:none}.sheet-body p{font-size:13px;line-height:1.75;color:var(--muted);margin:0 0 13px}.field{display:block;margin:12px 0 15px;font-size:12px;color:var(--muted)}.field input,.field textarea{display:block;width:100%;font-size:16px;color:var(--ink);padding:12px 13px;margin-top:7px;min-height:47px;border-radius:15px;border:1px solid #fff3;background:#0c0b1b44;resize:vertical}.field textarea{min-height:77px;max-height:180px}.primary,.secondary{min-height:49px;display:flex;width:100%;justify-content:center;align-items:center;gap:7px;border-radius:17px;padding:10px 13px;font-size:14px;font-weight:600}.primary{background:linear-gradient(120deg,#fff5ee,var(--accent) 50%,var(--cold));color:#2b2337;box-shadow:0 8px 22px var(--glow),inset 0 1px 1px #fff}.secondary{background:#ffffff0a;border:1px solid #fff3;color:var(--ink);font-weight:500;font-size:13px}.primary+.secondary,.secondary+.secondary{margin-top:9px}.sheet .danger{color:#ffd4d4;border-color:#ffc0c06a}
+.choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0 16px}.choice{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:54px;border:1px solid #fff3;background:#ffffff08;border-radius:17px;padding:9px 5px;font-size:11px;color:var(--muted)}.choice[aria-pressed="true"]{border-color:var(--accent);background:#f9ddf21b;box-shadow:inset 0 1px 1px #fff3;color:var(--ink)}.choice .symbol{font-size:25px;color:var(--accent);font-family:Georgia,serif;line-height:1.1}.swatch{width:35px;height:35px;border-radius:50%;border:1px solid #fff7;box-shadow:inset 0 1px 1px #fff6}.swatch.twilight{background:linear-gradient(140deg,#e7bacd,#aab6e1,#29213d)}.swatch.dawn{background:linear-gradient(140deg,#ffdab1,#d49cac,#402c40)}.swatch.sea{background:linear-gradient(140deg,#b1ebd4,#93b7e6,#19354b)}.mode-list{display:grid;gap:8px}.mode-list button{min-height:54px;text-align:left;display:flex;gap:8px;align-items:center;justify-content:space-between;padding:11px 13px;border-radius:16px;border:1px solid #fff2;background:#fff1}.mode-list button[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}.mode-list button small{font-size:10px;color:var(--muted)}.prefline{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:54px;padding:7px 0;border-bottom:1px solid #fff2;font-size:13px;line-height:1.5}.prefline input[type=checkbox]{appearance:none;flex:none;width:43px;height:25px;border-radius:20px;background:#151421;border:1px solid #fff3;position:relative;cursor:pointer;transition:.2s}.prefline input[type=checkbox]:before{content:"";width:19px;height:19px;border-radius:50%;background:#bdb1c9;position:absolute;left:2px;top:2px;transition:.25s}.prefline input:checked{background:var(--accent);border-color:var(--accent)}.prefline input:checked:before{transform:translateX(18px);background:#fff}.hint{font-size:11px!important;margin:11px 0!important;color:var(--muted)!important}.confirm-text{display:flex;gap:8px;font-size:12px;align-items:flex-start;margin:13px 0 16px;line-height:1.6}.confirm-text input{width:19px;height:19px;accent-color:var(--accent);flex:none}
+.role-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:12px 0}.role-option{padding:11px 7px;min-height:116px;text-align:center;background:#fff1;border:1px solid #fff2;border-radius:19px;display:grid;justify-items:center;gap:7px}.role-option[aria-pressed="true"]{border-color:var(--accent);background:#ffffff15}.role-portrait{width:61px;height:61px;border-radius:19px;background:radial-gradient(ellipse at 40% 30%,#f7ded8,#d6a8c2 55%,#50426f 100%);position:relative;display:grid;place-items:center;color:#38283b;box-shadow:inset 0 1px 2px #fff7}.role-portrait.blue{background:radial-gradient(ellipse at 40% 30%,#e5edff,#92b2e7 55%,#43537e 100%)}.role-portrait svg{width:45px;height:45px}.role-option strong{font-size:12px;font-weight:500}.moon-card{border:1px solid #fff2;background:#fff1;border-radius:16px;padding:12px;margin:10px 0 14px}.moon-card b{font-weight:500}
+.toast{position:fixed;z-index:20;bottom:calc(92px + env(safe-area-inset-bottom,0px));left:50%;transform:translate(-50%,8px);min-width:100px;max-width:calc(100% - 32px);width:max-content;border-radius:15px;background:#3b334cec;box-shadow:0 10px 26px #08061566;border:1px solid #fff3;color:#fff4fa;text-align:center;padding:11px 14px;font-size:12px;opacity:0;pointer-events:none;transition:.25s;line-height:1.4}.toast.show{opacity:1;transform:translate(-50%,0)}
+[hidden]{display:none!important}.motion-off *, .motion-off *:before,.motion-off *:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}.motion-off .ripple{display:none}
+@media(min-width:760px){.shell{max-width:1050px;padding-top:20px}.layout{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:24px;align-items:start}.intro{margin:28px 0 20px}.identity{min-height:302px;padding:22px}.art .orb-wrap{width:151px;height:151px}.orb-symbol{font-size:70px}.identity-main p{font-size:14px}.identity-footer{padding-top:16px}.section{margin-top:24px}.layout>div:nth-child(2)>.section:first-child{margin-top:0}.feature{min-height:147px}.feature strong{font-size:15px}.feature small{font-size:12px}.relationship{min-height:176px}.sheet{margin:auto}.setting{min-height:70px}.footnote{margin-top:28px}}
+@media(max-width:360px){.shell{padding-left:13px;padding-right:13px}.top-actions{gap:4px}.preview-switch{font-size:10px;padding:6px}.brand strong{font-size:11px}.identity{padding:15px;min-height:235px}.art .orb-wrap{width:100px;height:100px}.orb-symbol{font-size:49px}.rel-counter strong{font-size:25px}.twin{width:74px;min-width:74px}.little{height:43px;width:43px}.relationship{padding:14px 12px}.rel-main{gap:8px}.intro p{font-size:10px}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}.ripple{display:none}}
+#identityState{max-width:54%;overflow:hidden;text-overflow:ellipsis}#footnote{overflow-wrap:anywhere}</style>
+</head>
+<body data-theme="twilight">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="i-orbit" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><ellipse cx="12" cy="12" rx="11" ry="4"/></symbol>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v11h-6v-7H9v7H3Z"/></symbol>
+<symbol id="i-heart" viewBox="0 0 24 24"><path d="M20.8 8.5c0 4.6-8.8 10.1-8.8 10.1S3.2 13.1 3.2 8.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 8.8 1.5Z"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21v-3a8 8 0 0 1 16 0v3"/></symbol>
+<symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol>
+<symbol id="i-edit" viewBox="0 0 24 24"><path d="m15 4 5 5M4 20l4-1 12-12a2 2 0 0 0-3-3L5 16Z"/></symbol>
+<symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-12 5h1m4 0h1m-6 3h1"/></symbol>
+<symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 2c.8 6 3.8 9 10 10-6.2 1-9.2 4-10 10-1-6-4-9-10-10 6-1 9-4 10-10Z"/></symbol>
+<symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3C6 3 3 7 3 12s4 9 9 9c3 0 4-2 3-4s0-3 3-3 3-2 3-4-3-7-9-7Z"/><circle cx="8" cy="8" r="1"/><circle cx="6.5" cy="12.5" r="1"/><circle cx="12.5" cy="6.8" r="1"/><circle cx="17" cy="9.5" r="1"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></symbol>
+<symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M9 20a3 3 0 0 0 6 0"/></symbol>
+<symbol id="i-data" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 4 16 4 16 0V5M4 12v6c0 4 16 4 16 0v-6"/></symbol>
+<symbol id="i-exit" viewBox="0 0 24 24"><path d="M11 4H4v16h7m-1-8h12m-5-5 5 5-5 5"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+<symbol id="i-motion" viewBox="0 0 24 24"><path d="M12 2v6m0 8v6M2 12h6m8 0h6M5 5l4 4m6 6 4 4m0-14-4 4M9 15l-4 4"/></symbol>
+</defs></svg>
+<div class="ambient"></div><div class="noise"></div>
+<div class="shell">
+<header class="top">
+<a class="brand" href="/" aria-label="返回 ORBIT 首页"><svg class="icon"><use href="#i-orbit"/></svg><div><strong>ORBIT</strong><small>星轨空间</small></div></a>
+<div class="top-actions"><button class="circle-btn" id="motion" aria-label="关闭动态效果" aria-pressed="false"><svg class="icon"><use href="#i-motion"/></svg></button></div>
+</header>
+<div class="intro"><div><div class="label">Personal Universe · 01</div><h1>我的星轨</h1></div><p>这颗星，<br>记着你。</p></div>
+<main class="layout">
+<div>
+<section class="identity glass" aria-label="个人身份卡">
+<div class="identity-top"><span class="id-mark">ORBIT / IDENTITY</span><span class="id-type" id="cardType">PERSONAL STAR</span></div>
+<div class="art" aria-hidden="false">
+<svg viewBox="0 0 220 220" aria-hidden="true">
+<defs><linearGradient id="ring" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f7d5e6" stop-opacity=".13"/><stop offset=".45" stop-color="#f7e0e9" stop-opacity=".8"/><stop offset="1" stop-color="#acbde9" stop-opacity=".33"/></linearGradient></defs>
+<g class="orbit-lines" stroke="url(#ring)" fill="none"><ellipse cx="110" cy="110" rx="106" ry="41" transform="rotate(-29 110 110)" stroke-width=".8"/><ellipse cx="110" cy="110" rx="99" ry="40" transform="rotate(29 110 110)" stroke-width=".7"/><circle cx="110" cy="110" r="84" stroke-dasharray="1 6" stroke-width=".75"/><circle cx="30" cy="142" r="3" fill="#f2dbe8" stroke="none"/><circle cx="193" cy="66" r="2" fill="#d8e4ff" stroke="none"/><path d="M185 132v8m-4-4h8" stroke="#f4d9f0"/></g>
+</svg>
+<button class="orb-wrap" id="avatarOrb" aria-label="触碰身份星球"><span class="orb"><span class="orb-symbol" id="avatarSymbol">✧</span></span></button><span class="art-label">YOUR LITTLE STAR</span></div>
+<div class="identity-main"><h2 id="name">等待你归来</h2><p id="bio">登录后，认领你的专属星球。</p><button class="edit" id="editProfile" type="button" hidden><svg class="icon"><use href="#i-edit"/></svg>编辑星卡</button><a class="edit" id="guestLogin" href="/login?next=/profile" hidden>登录 / 注册 <svg class="icon chev"><use href="#i-chevron"/></svg></a></div>
+<div class="identity-footer"><span id="idBottom">你的星轨正在等待</span><span class="pill" id="identityState">未登录</span></div>
+</section>
+<div class="state-banner"><span id="stateText">正在连上你的星</span><a id="bannerLink" href="/login?next=/profile">登录 / 注册</a></div>
+<section class="section">
+<div class="section-head"><h2>我们的轨迹</h2><span class="label">Connected orbits</span></div>
+<div class="relationship glass" id="relationship" data-paired="false">
+<div class="rel-top"><span class="status" id="relState">尚未相遇</span><span class="pill" id="relTag">等待另一颗星</span></div>
+<div class="rel-main"><button class="twin" id="twin" aria-label="查看双星关系"><span class="little"></span><span class="little other"></span></button>
+<div class="names"><strong id="coupleNames">一颗星，也有自己的光</strong><small id="relDesc">通过邀请码开启专属双人世界。</small></div><div class="rel-counter" id="counter" hidden><strong id="days">—</strong><small>相伴 / 天</small></div></div>
+<div class="rel-action"><span id="annivHint">还没有设置纪念日</span><button id="manageRelation" type="button" hidden>关系管理 <svg class="icon chev"><use href="#i-chevron"/></svg></button><a id="matchLink" href="/login?next=/profile"><span id="matchLabel">登录后开启</span> <svg class="icon chev"><use href="#i-chevron"/></svg></a></div>
+</div>
+</section>
+<section class="section">
+<div class="section-head"><h2>我的小宇宙</h2><span class="label">Make it yours</span></div>
+<div class="feature-grid">
+<button class="feature glass" data-open="anniversary"><span><svg class="icon"><use href="#i-calendar"/></svg><svg class="icon chev"><use href="#i-chevron"/></svg></span><span><strong>专属纪念日</strong><small id="annivFeature">记录属于我们的第一天</small></span><i class="feature-art"></i></button>
+<button class="feature glass" data-open="role"><span><svg class="icon"><use href="#i-user"/></svg><svg class="icon chev"><use href="#i-chevron"/></svg></span><span><strong>我的角色</strong><small id="roleFeature">选择分身，留待3D接入</small></span><i class="feature-art"></i></button>
+<button class="feature glass" data-open="appearance"><span><svg class="icon"><use href="#i-palette"/></svg><svg class="icon chev"><use href="#i-chevron"/></svg></span><span><strong>星轨外观</strong><small id="themeFeature">暮色星海 · 呼吸动效</small></span><i class="feature-art"></i></button>
+<button class="feature glass" data-open="signal"><span><svg class="icon"><use href="#i-heart"/></svg><svg class="icon chev"><use href="#i-chevron"/></svg></span><span><strong>今天的状态</strong><small id="statusFeature">让此刻有一个颜色</small></span><i class="feature-art"></i></button>
+</div>
+</section>
+</div>
+<div>
+<section class="section">
+<div class="section-head"><h2>空间管理</h2><span class="label">Settings</span></div>
+<div class="setting-list glass">
+<button class="setting" data-open="edit"><span class="icon-wrap"><svg class="icon"><use href="#i-user"/></svg></span><span><strong>个人资料</strong><small>昵称、签名与星卡</small></span><svg class="icon chev"><use href="#i-chevron"/></svg></button>
+<button class="setting" data-open="relation"><span class="icon-wrap"><svg class="icon"><use href="#i-heart"/></svg></span><span><strong>情侣关系</strong><small>匹配、纪念日与关系管理</small></span><span class="val" id="relationVal">未登录</span><svg class="icon chev"><use href="#i-chevron"/></svg></button>
+<button class="setting" data-open="privacy"><span class="icon-wrap"><svg class="icon"><use href="#i-lock"/></svg></span><span><strong>隐私与账号安全</strong><small>私密空间、身份与访问权限</small></span><svg class="icon chev"><use href="#i-chevron"/></svg></button>
+<button class="setting" data-open="notifications"><span class="icon-wrap"><svg class="icon"><use href="#i-bell"/></svg></span><span><strong>消息提醒偏好</strong><small>心动信号与纪念日提醒</small></span><svg class="icon chev"><use href="#i-chevron"/></svg></button>
+<button class="setting" data-open="appearance"><span class="icon-wrap"><svg class="icon"><use href="#i-spark"/></svg></span><span><strong>显示与动效</strong><small>氛围主题、减少动态效果</small></span><svg class="icon chev"><use href="#i-chevron"/></svg></button>
+<a class="setting" href="/voyage"><span class="icon-wrap"><svg class="icon"><use href="#i-spark"/></svg></span><span><strong>听海别苑</strong><small>已有的航行场景</small></span><svg class="icon chev"><use href="#i-chevron"/></svg></a><a class="setting" href="/winter-cards.html"><span class="icon-wrap"><svg class="icon"><use href="#i-calendar"/></svg></span><span><strong>冬日贺卡</strong><small>已经写好的贺卡</small></span><svg class="icon chev"><use href="#i-chevron"/></svg></a><button class="setting" data-open="data"><span class="icon-wrap"><svg class="icon"><use href="#i-data"/></svg></span><span><strong>我的数据</strong><small>导出可见资料，或清除这台设备上的偏好</small></span><svg class="icon chev"><use href="#i-chevron"/></svg></button>
+</div>
+</section>
+<section class="section">
+<div class="section-head"><h2>账号操作</h2><span class="label">Account</span></div>
+<div class="setting-list glass">
+<a class="setting" id="loginRow" href="/login?next=/profile"><span class="icon-wrap"><svg class="icon"><use href="#i-lock"/></svg></span><span><strong>登录 / 注册</strong><small>进入你的星轨</small></span><svg class="icon chev"><use href="#i-chevron"/></svg></a>
+<a class="setting" id="adminLink" href="/admin/" hidden><span class="icon-wrap"><svg class="icon"><use href="#i-spark"/></svg></span><span><strong>运营后台</strong><small>仅管理员可见</small></span><svg class="icon chev"><use href="#i-chevron"/></svg></a>
+<button class="setting" id="logout" type="button" hidden><span class="icon-wrap"><svg class="icon"><use href="#i-exit"/></svg></span><span><strong>退出登录</strong><small>离开这台设备上的登录状态</small></span><svg class="icon chev"><use href="#i-chevron"/></svg></button>
+</div>
+</section>
+<p class="footnote" id="footnote">登录后，这里只显示你自己的昵称和关系。</p>
+</div>
+</main>
+</div>
+<div class="nav-wrap"><nav class="dock" aria-label="主要导航"><a href="/"><svg class="icon"><use href="#i-home"/></svg>首页</a><a href="/couple"><svg class="icon"><use href="#i-heart"/></svg>双人空间</a><a class="current" href="#top" id="navMe" aria-current="page"><svg class="icon"><use href="#i-user"/></svg>我的</a></nav></div>
+<dialog class="sheet" id="sheet" aria-labelledby="sheetTitle"><div class="handle"></div><div class="sheet-top"><h2 id="sheetTitle">星轨设置</h2><button class="circle-btn" id="close" type="button" aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button></div><div class="sheet-body" id="sheetBody"></div><div class="sheet-status" id="sheetStatus" role="status" aria-live="polite"></div></dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), $all=s=>Array.from(document.querySelectorAll(s)), sheet=$('sheet'), body=$('sheetBody');
+const THEMES={twilight:'暮色星海',dawn:'玫瑰晨曦',sea:'深海月光'}, AVATARS=['☾','✦','✧','◇','❋','◎'], ROLES={boy:'男孩形象',girl:'女孩形象',none:'尚未选择'}, MOODS=['温柔','想你','晴朗','安静','微雨','疲惫'];
+let user=null, couple=null, prefs=null, toastTimer=0, dialogFocus=null;
+function esc(value){return String(value==null?'':value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))}
+function dateLocal(){const d=new Date;return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function daycount(s){if(!/^\d{4}-\d{2}-\d{2}$/.test(s)||s>dateLocal())return null;const d=new Date(s+'T00:00:00Z');return Number.isNaN(d.getTime())||d.toISOString().slice(0,10)!==s?null:Math.round((new Date(dateLocal()+'T00:00:00Z')-d)/86400000)}
+function scopeId(){return user&&user.id?user.id:'guest'}
+function freshPrefs(){return {bio:'',theme:'twilight',motion:!matchMedia('(prefers-reduced-motion: reduce)').matches,role:'none',mood:'',notifyHeart:true,notifyDate:true}}
+function loadPrefs(){
+ const next=freshPrefs();
+ try{
+  const raw=JSON.parse(localStorage.getItem('orbit-profile-device-v1:'+scopeId())||'null');
+  if(!raw||typeof raw!=='object')return next;
+  if(typeof raw.bio==='string')next.bio=raw.bio.slice(0,80);
+  if(Object.hasOwn(THEMES,raw.theme))next.theme=raw.theme;
+  if(Object.hasOwn(ROLES,raw.role))next.role=raw.role;
+  if(MOODS.includes(raw.mood))next.mood=raw.mood;
+  for(const key of ['motion','notifyHeart','notifyDate'])if(typeof raw[key]==='boolean')next[key]=raw[key];
+ }catch{}
+ return next;
+}
+function savePrefs(){try{localStorage.setItem('orbit-profile-device-v1:'+scopeId(),JSON.stringify(prefs));return true}catch{return false}}
+function notify(msg){if(sheet.open)$('sheetStatus').textContent=msg;$('toast').textContent=msg;$('toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('show'),2600)}
+function text(id,value){$(id).textContent=value}function show(id,on){$(id).hidden=!on}
+function state(){if(!user)return 'guest';return couple&&couple.state||'solo'}
+function shownDays(){
+ if(state()!=='bound'||!couple||!couple.space)return null;
+ const fromDate=couple.space.anniversary?daycount(couple.space.anniversary):null;
+ if(fromDate!==null)return fromDate;
+ const ms=Number(couple.space.togetherMs);
+ return Number.isFinite(ms)?Math.max(0,Math.floor(ms/86400000)):null;
+}
+function render(){
+ const guest=!user, st=state(), paired=st==='bound', space=paired&&couple?couple.space:null;
+ const motion=!!(prefs.motion&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&!document.hidden);
+ document.body.dataset.theme=Object.hasOwn(THEMES,prefs.theme)?prefs.theme:'twilight';
+ document.body.classList.toggle('motion-off',!motion);
+ $('motion').setAttribute('aria-pressed',String(!prefs.motion));
+ $('motion').setAttribute('aria-label',prefs.motion?'关闭动态效果':'开启动效');
+ const nick=guest?'等待你归来':(user.nickName||'未命名');
+ const partner=space&&space.partner&&space.partner.nickName||'另一颗星';
+ text('name',nick);
+ text('bio',guest?'登录后，认领你的专属星球。':(prefs.bio||'一颗独一无二的星。'));
+ text('avatarSymbol',guest?'✧':(user.emoji||'☾'));
+ text('cardType',guest?'GUEST':'PERSONAL STAR');
+ text('identityState',guest?'未登录':(user.email||'已登录'));
+ text('idBottom',guest?'你的星轨正在等待':'我的专属身份星球');
+ show('editProfile',!guest);show('guestLogin',guest);show('loginRow',guest);show('logout',!guest);show('adminLink',!!(user&&user.role==='admin'));
+ const banner={guest:'未登录 · 这里不会读取账号',solo:'已登录 · 昵称和关系来自你的账号',inviting:'邀请已经发出 · 确认前不会显示对方在线',unbound:'上一段关系已经结束 · 新的空间不会继承那些内容',bound:'双星已相遇 · 这是你们共同的空间'};
+ text('stateText',banner[st]||banner.solo);
+ $('bannerLink').href=guest?'/login?next=/profile':'/couple';
+ $('bannerLink').textContent=guest?'登录 / 注册':'打开双人空间';
+ $('relationship').dataset.paired=String(paired);
+ text('relState',{guest:'登录后开启',solo:'尚未相遇',inviting:'邀请已经发出',unbound:'可以重新开始',bound:'双星已相遇'}[st]);
+ text('relTag',paired?'专属双人空间':'等待另一颗星');
+ text('coupleNames',paired?nick+' · '+partner:'一颗星，也有自己的光');
+ text('relDesc',{guest:'登录后可以邀请或接受另一颗星。',solo:'通过邀请码开启专属双人世界。',inviting:'对方确认前，这里不会显示对方在线。',unbound:'新的邀请不会带走上一段空间里的内容。',bound:(space&&space.name)||'我们拥有共同的星轨。'}[st]);
+ const days=shownDays();
+ show('counter',paired);text('days',paired&&days!==null?String(days):'—');
+ text('annivHint',paired?(space&&space.anniversary?'纪念日 '+space.anniversary:'还没有设置纪念日'):'平等的双人关系，从相遇开始');
+ show('manageRelation',paired);show('matchLink',!paired);
+ text('matchLabel',guest?'登录后开启':st==='inviting'?'查看邀请':'前往匹配');
+ $('matchLink').href=guest?'/login?next=/profile':'/couple';
+ text('annivFeature',paired&&space&&space.anniversary?space.anniversary:'记录属于我们的第一天');
+ text('roleFeature',guest?'登录后选择':prefs.role==='none'? '选择分身，留在这台设备':ROLES[prefs.role]+' · 插画占位');
+ text('themeFeature',(THEMES[prefs.theme]||THEMES.twilight)+' · '+(motion?'呼吸动效':'静态显示'));
+ text('statusFeature',guest?'登录后设置':prefs.mood||'让此刻有一个颜色');
+ text('relationVal',{guest:'未登录',solo:'未绑定',inviting:'等待确认',unbound:'未绑定',bound:'已绑定'}[st]);
+ text('footnote',guest?'登录后，这里只显示你自己的昵称和关系。':'昵称和关系来自你的账号。签名、心情、外观和提醒偏好只留在这台设备。');
+}
+function openSheet(title,markup){if(!sheet.open)dialogFocus=document.activeElement;text('sheetTitle',title);text('sheetStatus','');body.innerHTML=markup;if(!sheet.open)sheet.showModal()}
+function closeSheet(){if(sheet.open)sheet.close()}
+$('close').onclick=closeSheet;
+sheet.addEventListener('close',()=>{if(dialogFocus&&document.contains(dialogFocus)&&dialogFocus.offsetParent)dialogFocus.focus();else $('motion').focus()});
+function requireSession(){if(user)return true;openSheet('回到你的星轨','<p>登录之后才能编辑星卡、纪念日和这台设备上的偏好。</p><a class="primary" href="/login?next=/profile">登录 / 注册</a>');return false}
+async function post(path,payload){
+ const res=await fetch(path,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+ const data=await res.json().catch(()=>({ok:false,error:'响应无法读取'}));
+ if(res.status===401){location.assign('/login?next=/profile');throw new Error('请先登录')}
+ if(!res.ok||!data||data.ok!==true)throw new Error(data&&data.error||'没有完成');
+ return data;
+}
+function pickButtons(selector,handler){$all(selector).forEach(node=>node.onclick=()=>{$all(selector).forEach(item=>item.setAttribute('aria-pressed',String(item===node)));handler(node)})}
+function avatarChoices(){const current=user&&user.emoji||'☾';return AVATARS.includes(current)?AVATARS.slice():[current].concat(AVATARS)}
+function editProfile(){
+ if(!requireSession())return;
+ const choices=avatarChoices();
+ openSheet('编辑我的星卡','<p>昵称和星球标记会写入你的账号。签名只留在这台设备。</p><form id="profileForm"><label class="field">专属昵称<input id="editName" maxlength="20" autocomplete="nickname" required></label><label class="field">个人签名<textarea id="editBio" maxlength="80" rows="2"></textarea></label><div class="field">星球标记<div class="choices">'+choices.map(mark=>'<button type="button" class="choice" data-avatar="'+esc(mark)+'" aria-pressed="'+(user.emoji===mark)+'"><span class="symbol">'+esc(mark)+'</span></button>').join('')+'</div></div><button class="primary" type="submit">保存星卡</button></form>');
+ $('editName').value=user.nickName||'';$('editBio').value=prefs.bio||'';
+ let mark=choices.includes(user.emoji)?user.emoji:choices[0];
+ pickButtons('[data-avatar]',node=>{mark=node.dataset.avatar});
+ $('profileForm').onsubmit=async event=>{
+  event.preventDefault();
+  const nick=$('editName').value.trim();
+  if(!nick){notify('请填写昵称');return}
+  const button=event.submitter;if(button)button.disabled=true;
+  try{
+   const saved=await post('/api/profile',{nickName:nick.slice(0,20),emoji:mark});
+   user=saved.user;prefs.bio=$('editBio').value.trim().slice(0,80);
+   if(!savePrefs())notify('昵称已写入账号，但这台设备没有留下签名');
+   else notify('昵称已写入账号，签名留在这台设备');
+   render();closeSheet();
+  }catch(error){notify(error.message);if(button)button.disabled=false}
+ };
+}
+$('editProfile').onclick=editProfile;
+function ripple(el){if(!prefs.motion||matchMedia('(prefers-reduced-motion: reduce)').matches)return;const node=document.createElement('i');node.className='ripple';el.appendChild(node);setTimeout(()=>node.remove(),1000)}
+$('avatarOrb').onclick=()=>{ripple($('avatarOrb'));notify(user?'每一颗星，都有自己的光。':'等待你认领这颗星。')};
+function relation(){
+ if(!requireSession())return;
+ if(state()!=='bound'){openSheet('等待另一颗星','<p>邀请、确认和解除都在双人空间里完成。邀请码不能打开其他私密内容。</p><a class="primary" href="/couple">'+(state()==='inviting'?'查看邀请':'前往匹配')+'</a>');return}
+ const space=couple.space||{}, partner=space.partner&&space.partner.nickName||'另一颗星';
+ openSheet('双人关系','<div class="moon-card"><b>'+esc(user.nickName||'未命名')+' · '+esc(partner)+'</b><p style="margin:7px 0 0">纪念日 '+(space.anniversary?esc(space.anniversary):'还没有设置')+'</p></div><p>解除关系需要当前密码，并在双人空间里确认。历史会保留给曾经的成员，新的空间不会继承这些内容。</p><a class="primary" href="/couple">打开双人空间</a><button class="secondary" id="editAnniv" type="button">设置纪念日</button>');
+ $('editAnniv').onclick=anniversary;
+}
+$('manageRelation').onclick=relation;$('twin').onclick=()=>{ripple($('twin'));relation()};
+function anniversary(){
+ if(!requireSession())return;
+ if(state()!=='bound'){relation();return}
+ openSheet('属于我们的第一天','<p>这个日期会写入你们共同的双人空间，用来计算相伴天数。</p><form id="dateForm"><label class="field">相遇纪念日<input id="annivDate" type="date" required></label><button class="primary" type="submit">保存纪念日</button></form>');
+ $('annivDate').max=dateLocal();$('annivDate').value=couple.space&&couple.space.anniversary||'';
+ $('dateForm').onsubmit=async event=>{
+  event.preventDefault();
+  const value=$('annivDate').value;
+  if(daycount(value)===null){notify('请选择有效且不晚于今天的日期');return}
+  const button=event.submitter;if(button)button.disabled=true;
+  try{
+   const saved=await post('/api/couple/settings',{anniversary:value});
+   if(couple&&saved.space)couple.space=saved.space;
+   render();notify('纪念日已写入双人空间');closeSheet();
+  }catch(error){notify(error.message);if(button)button.disabled=false}
+ };
+}
+function roleSheet(){
+ if(!requireSession())return;
+ const icon='<svg viewBox="0 0 64 64" fill="none"><circle cx="32" cy="25" r="13" fill="#f9e5d9"/><path d="M17 24c0-17 30-18 30 0-6-5-11-7-15-7-5 6-10 7-15 7Z" fill="#4a4055"/><path d="M9 58c0-25 46-25 46 0" fill="#5f77a7"/><circle cx="27" cy="27" r="1.7" fill="#423b46"/><circle cx="37" cy="27" r="1.7" fill="#423b46"/><path d="M29 33q3 2.5 6 0" stroke="#b4868a" stroke-linecap="round"/></svg>';
+ const girl='<svg viewBox="0 0 64 64" fill="none"><path d="M16 24c-11 1-11 18-6 23 4 0 11-4 12-18m26-5c11 1 11 18 6 23-4 0-11-4-12-18" fill="#5a4051"/><circle cx="32" cy="25" r="13" fill="#f9e5d9"/><path d="M17 23c0-18 30-18 30 0-5 0-13-4-16-9-3 5-8 9-14 9Z" fill="#5a4051"/><path d="M9 58c0-25 46-25 46 0" fill="#d48faf"/><circle cx="27" cy="27" r="1.7" fill="#423b46"/><circle cx="37" cy="27" r="1.7" fill="#423b46"/><path d="M29 33q3 2.5 6 0" stroke="#b4868a" stroke-linecap="round"/></svg>';
+ openSheet('我的专属分身','<p>这只是这台设备上的插画占位，不会写入账号，也不代表性别。页面里没有三维模型。</p><div class="role-grid"><button class="role-option" type="button" data-role="boy" aria-pressed="'+(prefs.role==='boy')+'"><span class="role-portrait blue">'+icon+'</span><strong>男孩形象</strong></button><button class="role-option" type="button" data-role="girl" aria-pressed="'+(prefs.role==='girl')+'"><span class="role-portrait">'+girl+'</span><strong>女孩形象</strong></button></div><p class="hint">猫咪名字在双人空间或庭院里设置，不绑定任何一方。</p><button class="primary" id="saveRole" type="button">保存分身</button>');
+ let selected=prefs.role;pickButtons('[data-role]',node=>{selected=node.dataset.role});
+ $('saveRole').onclick=()=>{if(selected!=='boy'&&selected!=='girl'){notify('请先选择一种形象');return}prefs.role=selected;render();notify(savePrefs()?'分身只留在这台设备':'这台设备暂时存不下偏好');closeSheet()};
+}
+function appearance(){
+ openSheet('星轨外观','<p>主题只改变这台设备上的个人页。系统如果要求减少动态，页面会保持静止。</p><div class="choices">'+Object.entries(THEMES).map(([key,label])=>'<button class="choice" type="button" data-theme-choice="'+key+'" aria-pressed="'+(prefs.theme===key)+'"><span class="swatch '+key+'"></span>'+label+'</button>').join('')+'</div><label class="prefline">呼吸与浮动效果<input id="animPref" type="checkbox"></label><button class="primary" id="saveAppearance" type="button">完成</button>');
+ $('animPref').checked=prefs.motion;
+ pickButtons('[data-theme-choice]',node=>{prefs.theme=node.dataset.themeChoice;render();savePrefs()});
+ $('animPref').onchange=()=>{prefs.motion=$('animPref').checked;render();savePrefs()};
+ $('saveAppearance').onclick=()=>{notify(savePrefs()?'外观已留在这台设备':'这台设备暂时存不下偏好');closeSheet()};
+}
+$('motion').onclick=()=>{prefs.motion=!prefs.motion;render();notify(savePrefs()?(prefs.motion?'已开启动效':'已关闭动态效果'):'这台设备暂时存不下偏好')};
+function signal(){
+ if(!requireSession())return;
+ openSheet('此刻的心情','<p>心情只留在这台设备，不会发给另一半。</p><div class="choices">'+MOODS.map(item=>'<button class="choice" type="button" data-mood="'+item+'" aria-pressed="'+(prefs.mood===item)+'">'+item+'</button>').join('')+'</div><button class="primary" id="saveMood" type="button">保存今日状态</button>');
+ let mood=prefs.mood;pickButtons('[data-mood]',node=>{mood=node.dataset.mood});
+ $('saveMood').onclick=()=>{if(!MOODS.includes(mood)){notify('请先选择一种心情');return}prefs.mood=mood;render();notify(savePrefs()?'心情只留在这台设备':'这台设备暂时存不下偏好');closeSheet()};
+}
+function privacy(){
+ const own=user?'<div class="moon-card"><b>当前账号</b><p style="margin:6px 0 0">'+esc(user.email||'已登录')+'</p></div>':'';
+ openSheet('隐私与账号安全',own+'<div class="moon-card"><b>情侣空间访问</b><p style="margin:6px 0 0">只有这段关系的成员能读取空间。邀请码不能打开其他私密内容。</p></div><div class="moon-card"><b>账号安全</b><p style="margin:6px 0 0">密码和登录状态由现有账号服务处理。这个页面不保存密码。</p></div>'+(user?'<a class="primary" href="/couple">打开双人空间</a>':'<a class="primary" href="/login?next=/profile">登录 / 注册</a>'));
+}
+function notifications(){
+ if(!requireSession())return;
+ openSheet('消息提醒偏好','<p>这些开关只留在这台设备，还不会发送系统通知。</p><label class="prefline">心动信号<input id="nHeart" type="checkbox"></label><label class="prefline">纪念日提醒<input id="nDate" type="checkbox"></label><button class="primary" id="saveNotify" type="button" style="margin-top:16px">保存偏好</button>');
+ $('nHeart').checked=prefs.notifyHeart;$('nDate').checked=prefs.notifyDate;
+ $('saveNotify').onclick=()=>{prefs.notifyHeart=$('nHeart').checked;prefs.notifyDate=$('nDate').checked;notify(savePrefs()?'偏好只留在这台设备':'这台设备暂时存不下偏好');closeSheet()};
+}
+function exportData(){
+ const space=couple&&couple.space;
+ const payload={type:'ORBIT_PROFILE',exportedAt:new Date().toISOString(),nickName:user?user.nickName:'',emoji:user?user.emoji:'',coupleState:state(),partner:space&&space.partner?space.partner.nickName:'',anniversary:space?space.anniversary||'':'',device:{bio:prefs.bio,theme:prefs.theme,mood:prefs.mood,role:prefs.role,motion:prefs.motion,notifyHeart:prefs.notifyHeart,notifyDate:prefs.notifyDate}};
+ const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));
+ const link=document.createElement('a');link.href=url;link.download='orbit-profile.json';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);notify('已准备下载可见资料');
+}
+function manageData(){
+ openSheet('我的数据','<p>导出只包含当前页面上的昵称、关系和这台设备的偏好，不含密码。重置只清除这台设备上的偏好。</p><button class="primary" id="export" type="button">导出可见资料</button><button class="secondary" id="resetData" type="button">清除这台设备上的偏好</button>');
+ $('export').onclick=exportData;
+ $('resetData').onclick=()=>{
+  openSheet('清除设备偏好','<p>昵称、账号和双人关系都会保留。</p><label class="confirm-text"><input id="resetCheck" type="checkbox">我确认只清除这台设备上的签名、心情和外观。</label><button class="secondary" id="resetConfirm" type="button" disabled>确认清除</button><button class="secondary" id="cancelReset" type="button">取消</button>');
+  $('resetCheck').onchange=()=>$('resetConfirm').disabled=!$('resetCheck').checked;
+  $('resetConfirm').onclick=()=>{if(!$('resetCheck').checked)return;prefs=freshPrefs();savePrefs();render();notify('已清除这台设备上的偏好');closeSheet()};
+  $('cancelReset').onclick=manageData;
+ };
+}
+const handlers={edit:editProfile,relation,anniversary,role:roleSheet,appearance,signal,privacy,notifications,data:manageData};
+$all('[data-open]').forEach(node=>node.onclick=()=>handlers[node.dataset.open]());
+$('logout').onclick=async()=>{
+ $('logout').disabled=true;
+ try{
+  const res=await fetch('/api/auth/logout',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:'{}'});
+  if(!res.ok)throw new Error('退出没有完成，请再试一次');
+  location.assign('/');
+ }catch(error){notify(error.message);$('logout').disabled=false}
+};
+$('navMe').onclick=event=>{event.preventDefault();window.scrollTo({top:0,behavior:'auto'})};
+$all('.glass').forEach(el=>{el.addEventListener('pointermove',event=>{if(!prefs.motion)return;const rect=el.getBoundingClientRect();el.style.setProperty('--mx',(event.clientX-rect.left)/rect.width*100+'%');el.style.setProperty('--my',(event.clientY-rect.top)/rect.height*100+'%')});el.addEventListener('pointerleave',()=>{el.style.setProperty('--mx','15%');el.style.setProperty('--my','0%')})});
+document.addEventListener('visibilitychange',render);
+setInterval(()=>{if(!document.hidden&&state()==='bound'){const days=shownDays();text('days',days===null?'—':String(days))}},60000);
+prefs=loadPrefs();render();
+async function load(){
+ try{
+  const authRes=await fetch('/api/auth/me',{credentials:'same-origin',cache:'no-store'});
+  const auth=await authRes.json();
+  if(!authRes.ok||!auth||auth.ok!==true)throw new Error(auth&&auth.error||'个人空间暂时没有连上');
+  user=auth.user||null;couple=null;
+  if(user){
+   const coupleRes=await fetch('/api/couple/me',{credentials:'same-origin',cache:'no-store'});
+   if(coupleRes.ok){const body=await coupleRes.json();if(body&&body.ok)couple=body}
+  }
+  prefs=loadPrefs();render();
+ }catch(error){
+  user=null;couple=null;prefs=loadPrefs();render();
+  text('stateText',error.message||'星光暂时断了一下');
+  $('bannerLink').textContent='重新连接';$('bannerLink').href='/profile';
+ }
+}
+load();
+</script>
+</body></html>
