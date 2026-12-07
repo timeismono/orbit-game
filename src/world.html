@@ -8,18 +8,18 @@
 <title>ORBIT · OUR LIFE</title>
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;overflow:hidden;background:linear-gradient(180deg,#cfe0bd,#9db98a);color:#5c4636;font:15px/1.45 "PingFang SC","Microsoft YaHei",sans-serif}
+html,body{margin:0;height:100%;overflow:hidden;background:linear-gradient(180deg,#cfe0bd,#9db98a);color:#3d4636;font:15px/1.45 "PingFang SC","Microsoft YaHei",sans-serif}
 button,a{font:inherit;color:inherit}
 button{cursor:pointer;border:0;background:transparent}
 a{text-decoration:none}
 :focus-visible{outline:2px solid #8d6248;outline-offset:2px}
 .stage{position:relative;height:100svh;height:100dvh;overflow:hidden}
 #map{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
-.glass{background:linear-gradient(180deg,rgba(255,252,247,.74),rgba(246,240,232,.56));border:1px solid rgba(255,255,255,.72);box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 10px 28px rgba(70,52,36,.12);backdrop-filter:blur(16px) saturate(1.35);-webkit-backdrop-filter:blur(16px) saturate(1.35)}
+.glass{background:rgba(255,249,233,.91);border:1px solid rgba(255,255,255,.72);box-shadow:0 6px 20px rgba(22,39,19,.15);backdrop-filter:blur(12px) saturate(1.15);-webkit-backdrop-filter:blur(12px) saturate(1.15)}
 /* 第 17.6 阶段：HUD 改为悬浮液态玻璃小组件，画布全屏。 */
 /* 第 18.2.1 阶段：推翻双侧竖栏——左上状态芯片、右上紧凑系统簇、右侧
    小型镜头组、底部五入口拇指栏；功能面板统一为可收起底部抽屉。 */
-#statusBar{position:absolute;left:8px;top:calc(8px + env(safe-area-inset-top, 0px));z-index:5;display:flex;align-items:center;gap:8px;max-width:min(52vw,430px);padding:5px 12px 5px 7px;border-radius:20px;animation:breath 5.6s ease-in-out infinite}
+#statusBar{position:absolute;left:12px;top:calc(8px + env(safe-area-inset-top, 0px));z-index:5;display:flex;align-items:center;gap:8px;max-width:min(52vw,430px);padding:5px 12px 5px 7px;border-radius:20px;animation:breath 5.6s ease-in-out infinite}
 .avatars{display:flex;flex:none}
 .avatar{width:30px;height:30px;border-radius:50%;background:rgba(255,250,243,.92);border:1px solid rgba(255,255,255,.85);display:inline-flex;align-items:center;justify-content:center;font-size:15px;line-height:1;overflow:hidden}
 .avatar+.avatar{margin-left:-9px}
@@ -28,34 +28,34 @@ a{text-decoration:none}
 .home-sub{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #statusBar a{flex:none;min-height:44px;display:inline-flex;align-items:center;font-size:12px;white-space:nowrap}
 @keyframes breath{50%{box-shadow:inset 0 1px 0 rgba(255,255,255,.95),0 12px 30px rgba(226,194,122,.32)}}
-#sysCluster{position:absolute;right:8px;top:calc(8px + env(safe-area-inset-top, 0px));z-index:5;display:flex;gap:6px;align-items:center}
+#sysCluster{position:absolute;right:12px;top:calc(8px + env(safe-area-inset-top, 0px));z-index:5;display:flex;gap:6px;align-items:center}
 #weatherChip,#dustChip{padding:9px 12px;border-radius:999px;font-size:12px;white-space:nowrap}
-.hud-btn{display:inline-flex;align-items:center;gap:5px;min-height:40px;padding:0 12px;border-radius:999px;font-size:12px;white-space:nowrap}
+.hud-btn{display:inline-flex;align-items:center;gap:5px;min-height:44px;padding:0 12px;border-radius:999px;font-size:12px;white-space:nowrap}
 .hud-btn svg{width:16px;height:16px;flex:none}
 .hud-btn:active{transform:scale(.95)}
 /* 右侧小型镜头组 */
-#camCluster{position:absolute;right:8px;top:50%;transform:translateY(-50%);z-index:5;display:flex;flex-direction:column;gap:4px;padding:5px;border-radius:19px}
+#camCluster{position:absolute;right:12px;top:50%;transform:translateY(-50%);z-index:5;display:flex;flex-direction:column;gap:4px;padding:5px;border-radius:19px}
 .cam-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;width:48px;min-height:46px;padding:4px 2px;border-radius:14px;font-size:10.5px;line-height:1.2}
 .cam-btn svg{width:20px;height:20px}
 .cam-btn:active{transform:scale(.94)}
 .cam-btn.on{background:rgba(141,98,72,.88);color:#fffaf3}
 /* 底部五入口拇指栏 */
-#tabBar{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(8px + env(safe-area-inset-bottom, 0px));z-index:6;display:flex;gap:2px;padding:5px;border-radius:22px;max-width:calc(100vw - 16px)}
-.tab-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-width:58px;min-height:52px;padding:5px 4px;border-radius:16px;font-size:11px;line-height:1.2}
+#tabBar{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(8px + env(safe-area-inset-bottom, 0px));z-index:6;display:flex;gap:2px;padding:5px;border-radius:22px;max-width:calc(100vw - 24px)}
+.tab-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-width:58px;min-height:56px;padding:5px 4px;border-radius:16px;font-size:11px;line-height:1.2}
 .tab-btn svg{width:21px;height:21px}
 .tab-btn:active{transform:scale(.94)}
 .tab-btn.on{background:rgba(141,98,72,.88);color:#fffaf3}
-.dock{position:absolute;left:0;right:0;bottom:0;z-index:4;display:flex;flex-direction:column;gap:8px;padding:0 8px calc(78px + env(safe-area-inset-bottom, 0px));pointer-events:none}
+.dock{position:absolute;left:0;right:0;bottom:0;z-index:4;display:flex;flex-direction:column;gap:8px;padding:0 12px calc(82px + env(safe-area-inset-bottom, 0px));pointer-events:none}
 .dock>*{pointer-events:auto}
 /* 提示改为小浮丸：只在 inspector 文案变化时短暂出现（boot 侧 MutationObserver 控制 .gone）。 */
-#dockBar{display:flex;align-items:center;gap:10px;align-self:center;max-width:min(92vw,430px);padding:4px 6px 4px 14px;border-radius:999px;transition:opacity .45s ease,transform .45s ease}
+#dockBar{display:flex;align-items:center;gap:10px;align-self:center;max-width:min(92vw,430px);padding:4px 6px 4px 14px;border-radius:999px;transition:opacity .24s ease,transform .24s ease}
 #dockBar.gone{opacity:0;transform:translateY(8px);pointer-events:none}
 #inspector{flex:1;min-width:0;margin:0;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#stopMove{flex:none;min-height:36px;padding:0 14px;border-radius:999px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.8)}
+#stopMove{flex:none;min-height:44px;padding:0 14px;border-radius:999px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.8)}
 .stage.building #dockBar{display:none}
-#sheet{max-height:42vh;overflow:auto;border-radius:22px;padding:10px 12px;touch-action:pan-y;transition:max-height .42s cubic-bezier(.2,1.15,.32,1),opacity .28s ease,transform .42s cubic-bezier(.2,1.15,.32,1)}
+#sheet{max-height:45dvh;overflow:auto;border-radius:22px;padding:10px 12px;touch-action:pan-y;transition:max-height .24s cubic-bezier(.2,1.15,.32,1),opacity .24s ease,transform .24s cubic-bezier(.2,1.15,.32,1)}
 #sheet.shut{max-height:0;opacity:0;padding-top:0;padding-bottom:0;overflow:hidden;pointer-events:none;border-width:0;transform:translateY(12px)}
-.quiet,#lookLine,#legacyNote,#playBox p{margin:0 0 8px;font-size:12px;color:#5c4636}
+.quiet,#lookLine,#legacyNote,#playBox p{margin:0 0 8px;font-size:12px;color:#3d4636}
 .tools,#playBox{display:flex;flex-wrap:wrap;gap:8px}
 .tools button,#playBox button,.tools a{min-height:44px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.72)}
 .tools a{display:inline-flex;align-items:center}
@@ -71,24 +71,24 @@ a{text-decoration:none}
 #farmbox .row,#petbox .row,#lifebox .row{display:flex;flex-wrap:wrap;gap:8px}
 #farmbox button,#petbox button,#petbox input,#lifebox button,#lifebox input,#lifebox select{min-height:44px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.8)}
 #lifebox textarea{min-height:72px;width:100%;padding:8px 12px;border-radius:16px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.8)}
-#farmbox p,#petbox p,#lifebox p{margin:0;font-size:12px;color:#5c4636}
+#farmbox p,#petbox p,#lifebox p{margin:0;font-size:12px;color:#3d4636}
 #lifebox img{display:block;max-width:100%;border-radius:12px}
-#packStock{margin:0 0 8px;font-size:12px;color:#5c4636}
-#coopbox{position:absolute;z-index:7;display:flex;flex-direction:column;gap:8px;width:min(280px,calc(100% - 24px));max-height:46vh;overflow:auto;padding:12px;border-radius:22px;background:rgba(255,250,243,.42);border:1px solid rgba(255,255,255,.72);box-shadow:0 18px 40px rgba(90,60,40,.16);backdrop-filter:blur(18px) saturate(1.35);-webkit-backdrop-filter:blur(18px) saturate(1.35)}
+#packStock{margin:0 0 8px;font-size:12px;color:#3d4636}
+#coopbox{position:absolute;z-index:7;display:flex;flex-direction:column;gap:8px;width:min(280px,calc(100% - 24px));max-height:46vh;overflow:auto;padding:12px;border-radius:22px;background:rgba(255,249,233,.91);border:1px solid rgba(255,255,255,.72);box-shadow:0 6px 20px rgba(22,39,19,.15);backdrop-filter:blur(12px) saturate(1.15);-webkit-backdrop-filter:blur(12px) saturate(1.15)}
 #coopbox[hidden]{display:none}
 #coopbox button{min-height:44px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.72)}
 #coopbox button:disabled{opacity:.45}
-#coopbox p{margin:0;font-size:12px;color:#5c4636}
+#coopbox p{margin:0;font-size:12px;color:#3d4636}
 #coopbox img{display:block;border-radius:12px}
 /* 第 17.6 阶段：建造坞——底部横向资产栏（真实缩略图滑动）+ 分类 + 工具行，17.5 左侧大面板退役。 */
 #buildbar[hidden]{display:none}
 .build-dock{display:flex;flex-direction:column;gap:7px;padding:9px 10px;border-radius:20px}
 .build-head{display:flex;align-items:center;gap:8px}
 .build-dust{flex:none;font-size:13px;font-weight:600;white-space:nowrap}
-.build-head button{flex:none;min-height:36px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.8);font-size:12px;white-space:nowrap}
-.build-search{flex:1;min-width:80px;min-height:36px;border-radius:999px;border:1px solid rgba(93,70,54,.28);padding:0 12px;background:rgba(255,255,255,.9);font-size:13px;color:#5c4636}
+.build-head button{flex:none;min-height:44px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.8);font-size:12px;white-space:nowrap}
+.build-search{flex:1;min-width:80px;min-height:44px;border-radius:999px;border:1px solid rgba(93,70,54,.28);padding:0 12px;background:rgba(255,255,255,.9);font-size:13px;color:#3d4636}
 .build-cats{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
-.build-cats button{flex:none;min-height:30px;padding:0 10px;font-size:12px;border-radius:999px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.72)}
+.build-cats button{flex:none;min-height:44px;padding:0 10px;font-size:12px;border-radius:999px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.72)}
 .build-cats button.on{background:#8d6248;color:#fffaf3;border-color:#8d6248}
 .build-rail{display:flex;gap:6px;overflow-x:auto;padding:2px;scrollbar-width:none}
 .build-rail>button{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:66px;min-height:64px;padding:5px 2px;border-radius:14px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.8);font-size:11px;line-height:1.25;text-align:center}
@@ -96,15 +96,15 @@ a{text-decoration:none}
 .build-rail>button:disabled{opacity:.45}
 .build-toolsrow{display:flex;align-items:center;gap:6px}
 .build-hint{flex:1;min-width:0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.build-toolsrow button{flex:none;min-height:40px;padding:0 13px;border-radius:999px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.85)}
+.build-toolsrow button{flex:none;min-height:44px;padding:0 13px;border-radius:999px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.85)}
 .build-toolsrow button:disabled{opacity:.45}
 .build-toolsrow #buildConfirm{background:#8d6248;color:#fffaf3;border-color:#8d6248}
-.build-toolsrow #buildConfirm:disabled{background:rgba(255,250,243,.8);color:#5c4636}
+.build-toolsrow #buildConfirm:disabled{background:rgba(255,250,243,.8);color:#3d4636}
 #chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:8px;scrollbar-width:none}
 #chips[hidden]{display:none}
 #chips button{flex:none;min-height:44px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.72);background:rgba(255,250,243,.72)}
-.bubble{position:absolute;left:12px;right:12px;bottom:calc(92px + env(safe-area-inset-bottom, 0px));z-index:4;margin:0;border-radius:16px;padding:8px 12px;background:rgba(255,250,243,.72);border:1px solid rgba(255,255,255,.8);box-shadow:inset 0 1px 0 rgba(255,255,255,.8);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);font-size:12px;pointer-events:none}
-.stage.sheet-open .bubble{bottom:calc(42vh + 104px + env(safe-area-inset-bottom, 0px))}
+.bubble{position:absolute;left:12px;right:12px;bottom:calc(96px + env(safe-area-inset-bottom, 0px));z-index:4;margin:0;border-radius:16px;padding:8px 12px;background:rgba(255,249,233,.91);border:1px solid rgba(255,255,255,.8);box-shadow:0 6px 20px rgba(22,39,19,.15);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);font-size:12px;pointer-events:none}
+.stage.sheet-open .bubble{bottom:calc(45dvh + 104px + env(safe-area-inset-bottom, 0px))}
 #interact{pointer-events:auto;max-height:28vh;overflow:auto}
 #interact[hidden]{display:none}
 #interact p{margin:4px 0}
@@ -116,7 +116,7 @@ a{text-decoration:none}
 #guideCard[hidden]{display:none}
 #guideCard strong{display:block;font-size:14px;margin-bottom:6px;letter-spacing:.03em}
 #guideCard p{margin:0 0 4px;font-size:12.5px}
-#guideClose{pointer-events:auto;margin-top:8px;min-height:40px;padding:0 18px;border-radius:999px;background:rgba(141,98,72,.9);color:#fffaf3;font-size:13px}
+#guideClose{pointer-events:auto;margin-top:8px;min-height:44px;padding:0 18px;border-radius:999px;background:rgba(141,98,72,.9);color:#fffaf3;font-size:13px}
 @media (prefers-reduced-motion:reduce){
   #statusBar{animation:none}
   #sheet{transition:none}
@@ -141,7 +141,7 @@ body.still #sheet{transition:none}
   #sheet{max-height:34vh}
   .cam-btn{min-height:44px;width:46px;font-size:10px}
   .cam-btn svg{width:18px;height:18px}
-  .tab-btn{min-height:48px}
+  .tab-btn{min-height:56px}
   .stage.sheet-open .bubble{bottom:calc(34vh + 96px + env(safe-area-inset-bottom, 0px))}
 }
 </style>
