@@ -307,6 +307,12 @@ async function accept(request, env, user, ip) {
     return fail("绑定暂时失败，请稍后重试", 500, "SERVER");
   }
   const membership = await activeMember(env, user.id);
+  // 第 18.1 阶段：新绑定的情侣默认进入新世界 yard-2。home_map 列不存在的
+  // 旧库（18.1 SQL 未执行）会抛错，吞掉即可——那种库里也没有 yard-2 地图，
+  // 世界接口会按 yard-1 回退，行为与升级前一致。
+  try {
+    await env.DB.prepare("UPDATE couple_spaces SET home_map = 'yard-2' WHERE id = ?1").bind(coupleId).run();
+  } catch { /* 旧库没有 home_map 列，保持缺省。 */ }
   if (!membership || membership.couple_id !== coupleId) return fail("绑定暂时失败，请稍后重试", 500, "SERVER");
   return json({ ok: true, state: "bound", ceremony: true, space: await spaceView(env, user, membership) });
 }

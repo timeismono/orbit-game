@@ -1,6 +1,14 @@
 import { cleanText, currentAuth, fail } from "./session.js";
 
-const MAPS = { "yard-1": { cols: 16, rows: 10 }, "house-1": { cols: 8, rows: 6 } };
+const MAPS = { "yard-1": { cols: 16, rows: 10 }, "house-1": { cols: 8, rows: 6 }, "yard-2": { cols: 24, rows: 16 } };
+// 第 18.1 阶段：各模板的默认出生点（与模板 slot-a 一致）。
+const SPAWNS = { "yard-1": { x: 3, y: 5 }, "house-1": { x: 3, y: 4 }, "yard-2": { x: 3, y: 9 } };
+async function homeMapOf(env, coupleId) {
+  try {
+    const row = await env.DB.prepare("SELECT home_map FROM couple_spaces WHERE id = ?1").bind(coupleId).first();
+    return row && row.home_map === "yard-2" ? "yard-2" : "yard-1";
+  } catch { return "yard-1"; }
+}
 const POSES = new Set(["idle", "walk", "run", "sit", "use", "wave", "hug", "hand", "photo"]);
 const FACINGS = new Set(["n", "e", "s", "w"]);
 
@@ -168,11 +176,14 @@ export class CoupleRoom {
       if (item.userId === auth.user.id && item.ws !== server) item.ws.close(4001, "replaced");
     }
     const existing = this.players.get(auth.user.id);
+    // 第 18.1 阶段：新玩家的默认世界 = 情侣当前模板（home_map），出生点随模板。
+    const homeMap = existing ? existing.mapId : await homeMapOf(this.env, member.couple_id);
+    const spawn = SPAWNS[homeMap] || SPAWNS["yard-1"];
     const player = existing || {
       userId: auth.user.id,
-      mapId: "yard-1",
-      x: 3,
-      y: 5,
+      mapId: homeMap,
+      x: spawn.x,
+      y: spawn.y,
       facing: "s",
       pose: "idle",
       clientSeq: 0,

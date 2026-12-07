@@ -270,6 +270,108 @@ export function stairsIssue(parsed, x, y) {
   return "台阶要放在有一格落差的边上。";
 }
 
+// 第 18.1 阶段：正式世界模板迁移（yard-1 -> yard-2）的纯函数裁决。
+// 输入情侣当前 doc 与双模板校验包（ctx 与 applyBuild 同构：items/maps/
+// blockers/terrain），输出迁移后的 placed/stock/terrain 与逐件报告。
+// 规则（DECISIONS 18.1）：已放置物同坐标在新模板合法则平移保留，非法退回
+// 仓库并列明原因；地形编辑与新模板不冲突则保留，冲突逐格列明放弃；
+// 迁移结果必须通过新模板的连通性全覆盖校验，否则整次迁移不成立
+// （调用方不得写库）。星尘、阶段、资源、农田等一概不动。
+export function migrateWorldDoc(doc, fromMap, toMap, ctx) {
+  const failPlan = (message) => ({ ok: false, message, placed: null, stock: null, terrain: null, report: null });
+  if (!doc || fromMap === toMap) return failPlan("已经在这个世界里了。");
+  const items = ctx.items || [];
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const toPack = ctx.terrain && ctx.terrain[toMap];
+  const toSpec = ctx.maps && ctx.maps[toMap];
+  if (!toPack || !toSpec) return failPlan("新世界还没有准备好。");
+  const toBlockers = (ctx.blockers && ctx.blockers[toMap]) || [];
+  const toBase = parseTerrain({ cols: toSpec.cols, rows: toSpec.rows, terrain: toPack.data });
+  const guardCells = new Set((toPack.guards || []).map((point) => point.x + "," + point.y));
+  // ---- 地形编辑逐格判定 ----
+  const keptEdits = {};
+  const dropTerrain = [];
+  const fromEdits = (doc.terrain || {})[fromMap] || {};
+  for (const [key, patch] of Object.entries(fromEdits)) {
+    const match = /^(-?\d+),(-?\d+)$/.exec(key);
+    if (!match || !patch || typeof patch !== "object") { dropTerrain.push(key); continue; }
+    const x = Number(match[1]);
+    const y = Number(match[2]);
+    if (x < 0 || y < 0 || x >= toSpec.cols || y >= toSpec.rows) { dropTerrain.push(key); continue; }
+    const base = toBase.cellAt(x, y);
+    if (base.t === "water" || base.pass === "water" || base.link === "deck") { dropTerrain.push(key); continue; }
+    if (patch.z != null && (base.link === "stairs" || base.link === "ramp")) { dropTerrain.push(key); continue; }
+    if (patch.link && base.link !== "none") { dropTerrain.push(key); continue; }
+    if (patch.z != null && guardCells.has(key) && patch.z !== base.z) { dropTerrain.push(key); continue; }
+    if (patch.z != null && toBlockers.some((block) => covers(block, x, y))) { dropTerrain.push(key); continue; }
+    const clean = {};
+    if (patch.z != null && Number.isFinite(Number(patch.z))) clean.z = Math.min(TERRAIN_EDIT_MAX_Z, Math.max(0, Math.round(Number(patch.z))));
+    if (patch.t && ["grass", "soil", "sand", "road"].includes(patch.t)) clean.t = patch.t;
+    if (patch.link && ["none", "stairs", "ramp"].includes(patch.link)) clean.link = patch.link;
+    if (Object.keys(clean).length) keptEdits[key] = clean;
+    else dropTerrain.push(key);
+  }
+  // ---- 已放置物逐件判定 ----
+  const stock = Object.assign({}, doc.stock || {});
+  const keptPlaced = [];
+  const keepPlaced = [];
+  const returnPlaced = [];
+  const passthrough = [];
+  const effParsed = () => parseTerrain({
+    cols: toSpec.cols,
+    rows: toSpec.rows,
+    terrain: effectiveTerrainData(toPack.data, keptEdits, keptPlaced, byId, toMap)
+  });
+  for (const entry of doc.placed || []) {
+    if (!entry || entry.mapId !== fromMap) { if (entry) passthrough.push(Object.assign({}, entry)); continue; }
+    const item = byId.get(entry.itemId);
+    if (!item) {
+      stock[entry.itemId] = (stock[entry.itemId] || 0) + 1;
+      returnPlaced.push({ id: entry.id, itemId: entry.itemId, name: entry.itemId, reason: "目录里已经没有这件东西。" });
+      continue;
+    }
+    const parsed = effParsed();
+    let issue = placementIssue({
+      item, mapId: toMap, x: entry.x, y: entry.y, rot: entry.rot,
+      maps: ctx.maps, blockers: toBlockers, placed: keptPlaced, ignoreId: "", catalogById: byId, terrain: parsed
+    });
+    if (!issue && item.kind === "bridge") issue = bridgeIssue(parsed, item, entry.x, entry.y, entry.rot);
+    if (!issue && item.kind === "stairs") issue = stairsIssue(parsed, entry.x, entry.y);
+    if (issue) {
+      stock[item.id] = (stock[item.id] || 0) + 1;
+      returnPlaced.push({ id: entry.id, itemId: item.id, name: item.name, reason: issue });
+      continue;
+    }
+    const moved = Object.assign({}, entry, { mapId: toMap });
+    keptPlaced.push(moved);
+    keepPlaced.push({ id: entry.id, itemId: item.id, name: item.name });
+  }
+  // ---- 迁移后连通性全覆盖校验（新模板的关键点必须全部可达） ----
+  const finalParsed = effParsed();
+  const grid = objectGrid(toSpec, toBlockers, keptPlaced, byId, toMap, "");
+  const visited = floodVisited(finalParsed, grid, toPack.door);
+  for (const point of toPack.points || []) {
+    if (!visited.has(point.x + "," + point.y)) return failPlan("升级后有重要的地方会被隔开，已取消升级，存档没有变化。");
+  }
+  const terrain = cloneTerrain(doc.terrain);
+  delete terrain[fromMap];
+  if (Object.keys(keptEdits).length) terrain[toMap] = keptEdits;
+  else delete terrain[toMap];
+  return {
+    ok: true,
+    message: "新世界准备好了。",
+    placed: passthrough.concat(keptPlaced),
+    stock,
+    terrain,
+    report: {
+      keepPlaced,
+      returnPlaced,
+      keepTerrain: Object.keys(keptEdits).length,
+      dropTerrain
+    }
+  };
+}
+
 function cloneDoc(doc) {
   return {
     revision: doc.revision,

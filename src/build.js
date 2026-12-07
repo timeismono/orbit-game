@@ -119,9 +119,11 @@ async function catalog(env) {
     if (!blockers[row.map_id]) blockers[row.map_id] = [];
     blockers[row.map_id].push({ x: Number(row.x) || 0, y: Number(row.y) || 0, w: Number(row.w) || 1, h: Number(row.h) || 1 });
   }
-  const homeMaps = ["yard-1", "house-1"];
+  // 第 18.1 阶段：正式世界模板集合（yard-1/yard-2 双模板并存 + 室内）。
+  // 校验包按每张模板自身的物体/农田推导，不写死任何一张图的坐标。
+  const homeMaps = ["yard-1", "yard-2", "house-1"];
   const keyRows = await env.DB.prepare(
-    "SELECT map_id, x, y, layer, interact_json FROM world_map_objects WHERE map_id IN ('yard-1', 'house-1') AND (layer = 'interaction' OR layer = 'character')"
+    "SELECT map_id, x, y, layer, interact_json FROM world_map_objects WHERE map_id IN ('yard-1', 'yard-2', 'house-1') AND (layer = 'interaction' OR layer = 'character')"
   ).all();
   const packOf = (mapId) => {
     if (!terrainPacks[mapId]) terrainPacks[mapId] = { data: null, door: null, guards: [], points: [] };
@@ -197,6 +199,14 @@ async function ensureDoc(env, coupleId) {
   }
   return row ? docOf(row) : null;
 }
+// 第 18.1 阶段：供 world.js 的世界升级接口复用同一份建造目录/校验包。
+export async function loadBuildCatalog(env) {
+  return catalog(env);
+}
+export async function loadBuildDoc(env, coupleId) {
+  return ensureDoc(env, coupleId);
+}
+
 function viewOf(doc, book, message) {
   const stage = book.stages.find((item) => item.id === doc.stage);
   return {

@@ -56,10 +56,12 @@ function styleOf(row) {
   };
 }
 function routeOf(row) {
+  // 第 18.1 阶段：路线按世界模板区分（旧库无 map_id 列时一律 yard-1）。
   return {
     from: { x: Number(row.x0) || 0, y: Number(row.y0) || 0 },
     to: { x: Number(row.x1) || 0, y: Number(row.y1) || 0 },
-    facing: row.facing || "s"
+facing: row.facing || "s",
+    mapId: row.map_id || "yard-1"
   };
 }
 function stageRow(row) {
@@ -81,9 +83,16 @@ async function catalog(env) {
   const styles = await env.DB.prepare(
     "SELECT id, kind, name, min_bond, art_json FROM world_pet_styles ORDER BY sort_order, id"
   ).all();
-  const routes = await env.DB.prepare(
-    "SELECT id, x0, y0, x1, y1, facing FROM world_pet_routes ORDER BY sort_order, id"
-  ).all();
+  let routes;
+  try {
+    routes = await env.DB.prepare(
+      "SELECT id, x0, y0, x1, y1, facing, map_id FROM world_pet_routes ORDER BY sort_order, id"
+    ).all();
+  } catch {
+    routes = await env.DB.prepare(
+      "SELECT id, x0, y0, x1, y1, facing FROM world_pet_routes ORDER BY sort_order, id"
+    ).all();
+  }
   const stages = await env.DB.prepare(
     "SELECT id, name, min_bond, line, memory_text FROM world_pet_stages ORDER BY sort_order, id"
   ).all();
@@ -212,7 +221,8 @@ function viewOf(doc, book, message, now, userId, extra) {
       to: moment.to,
       home: moment.home,
       slotStart: moment.slotStart,
-      slotMs: moment.slotMs
+      slotMs: moment.slotMs,
+      mapId: book.routeMap || "yard-1"
     },
     sprite: { url: "/world/pet-atlas.png", cell: sprite.cell, cols: sprite.cols, rows: sprite.rows, clips: sprite.clips },
     now
@@ -248,6 +258,15 @@ export async function handlePet(request, env) {
     } catch {
       return fail("猫咪目录还没有写入当前数据库。", 500, "CATALOG");
     }
+    // 第 18.1 阶段：猫咪只走情侣当前世界的路线（home = 该世界猫咪乐园）。
+    let homeMap = "yard-1";
+    try {
+      const space = await env.DB.prepare("SELECT home_map FROM couple_spaces WHERE id = ?1").bind(member.couple_id).first();
+      if (space && space.home_map === "yard-2") homeMap = "yard-2";
+    } catch { /* 旧库没有 home_map 列，按 yard-1。 */ }
+    const scoped = book.routes.filter((route) => route.mapId === homeMap);
+    if (scoped.length) { book = Object.assign({}, book, { routes: scoped, routeMap: homeMap }); }
+    else { book = Object.assign({}, book, { routeMap: "yard-1" }); }
     if (!book.actions.length || !book.routes.length || !book.stages.length) return fail("猫咪目录还没有写入当前数据库。", 500, "CATALOG");
     const doc = await ensureDoc(env, member.couple_id, book);
     if (!doc) return fail("猫咪暂时没有准备好", 500, "SERVER");

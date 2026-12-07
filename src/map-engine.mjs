@@ -784,6 +784,15 @@ export const HOUSE_STAGE_IDS = ["building_house_starter_01", "building_house_gar
 
 // shape/kind -> 资产映射（与 src/assets/manifest.json 对应）。
 // iwPerCell = 图片宽占格数（按物体占格宽 1 格计），实际 iw = iwPerCell × 物体 w。
+// 第 18.1 阶段：出生位按 id 后缀识别（slot-a/slot-b 或 <map>-slot-a/-slot-b），
+// 使版本化模板（yard-2 的 y2-slot-a/y2-slot-b）与 yard-1 共用同一套语义。
+export function slotRole(object) {
+  const id = (object && object.id) || "";
+  if (id === "slot-a" || id.endsWith("-slot-a")) return "a";
+  if (id === "slot-b" || id.endsWith("-slot-b")) return "b";
+  return "";
+}
+
 export const ISO_ASSET_MAP = {
   house: { id: "building_house_starter_01", iwPerCell: 1.15 },
   workshop: { id: "building_workshop_01", iwPerCell: 1.15 },
@@ -804,7 +813,8 @@ export const ISO_ASSET_MAP = {
   slope: { id: "terrain_slope_01", iwPerCell: 1.4 },
   waterfall: { id: "terrain_waterfall_01", iwPerCell: 1.5 },
   cliff: { id: "terrain_cliff_01", iwPerCell: 1.0 },
-  bridge: { id: "prop_bridge_wood_01", iwPerCell: 0.9, deckLine: { base: 0.655, dip: 0.14 } }
+  bridge: { id: "prop_bridge_wood_01", iwPerCell: 0.9, deckLine: { base: 0.655, dip: 0.14 } },
+  "bridge-stone": { id: "prop_bridge_stone_01", iwPerCell: 0.9, deckLine: { base: 0.655, dip: 0.14 } }
 };
 
 // 第 17.3 阶段：建造物品旋转 90/270 时的侧向变体（iw 为绝对占格宽）。
@@ -830,7 +840,7 @@ export function isoAssetFor(object) {
   if (object.layer === "character" && (object.kind === "person" || art.shape === "person")) {
     // 角色只有正面帧（idle/walk 两帧，按 mover 姿势切换），移动时不翻转。
     // slot-b 与联机对方用女孩帧，其余用男孩帧。
-    const girl = object.id === "slot-b" || object.id === "remote-partner";
+    const girl = slotRole(object) === "b" || object.id === "remote-partner";
     const moving = object.pose && (object.pose.state === "walk" || object.pose.state === "run");
     const id = (girl ? "char_girl_" : "char_boy_") + (moving ? "walk" : "idle") + "_front";
     return { id, href: isoAssetHref(id), iw: 0.9 };
@@ -885,7 +895,7 @@ export function isoFrameFor(object, now) {
   }
   const art = object.art || {};
   if (object.layer === "character" && (object.kind === "person" || art.shape === "person")) {
-    const who = object.id === "slot-b" || object.id === "remote-partner" ? "char_girl_" : "char_boy_";
+    const who = slotRole(object) === "b" || object.id === "remote-partner" ? "char_girl_" : "char_boy_";
     const pose = object.pose || { state: "idle", facing: "s" };
     const dir = ISO_DIR_OF_FACING[pose.facing] || "front";
     if (pose.state === "walk") return isoFrameOf(who + "walk_" + dir + "_" + (Math.floor(t / 125) % 4));
@@ -1890,7 +1900,7 @@ export function createMap(canvas, map, objects, hooks) {
   const isoGridWanted = (() => { try { return new URLSearchParams(typeof location !== "undefined" ? location.search : "").get("grid") === "1"; } catch { return false; } })();
   const state = {
     camera: { x: 0, y: 0, zoom: 1 },
-    objects: objects.filter((item) => !(item.id === "vis-cat" && item.kind === "cat")),
+    objects: objects.filter((item) => !(item.kind === "cat" && item.layer === "furniture")),
     running: true,
     frameTimes: [],
     drawn: 0,
@@ -1969,7 +1979,7 @@ export function createMap(canvas, map, objects, hooks) {
       if (guard) pack.guards.push(point);
     };
     for (const object of state.objects) {
-      if (object.layer === "character" && (object.id === "slot-a" || object.id === "slot-b")) {
+      if (object.layer === "character" && slotRole(object)) {
         add({ x: Math.floor(object.x), y: Math.floor(object.y) }, true);
         continue;
       }
@@ -2209,9 +2219,22 @@ export function createMap(canvas, map, objects, hooks) {
   const savedLook = readLook(typeof localStorage === "undefined" ? null : localStorage);
   lookPref.quality = savedLook.quality;
   lookPref.motion = savedLook.motion;
+  // 第 18.1 阶段：名称标签门控——常驻全显示会互相重叠压住建筑（17.7 遗留）。
+  // 只在建造模式、当前选中、或角色靠近（<=2.3 格）时显示名称。
+  function nameVisible(object) {
+    if (build.mode) return true;
+    if (state.selected && state.selected.id === object.id) return true;
+    const actor = localActor();
+    if (!actor) return false;
+    const cx = object.x + (object.w || 1) / 2;
+    const cy = object.y + (object.h || 1) / 2;
+    return Math.hypot(cx - (actor.x + 0.5), cy - (actor.y + 0.5)) <= 2.3;
+  }
   function localActor() {
-    const id = hooks && hooks.actorId || "slot-a";
-    return state.objects.find((item) => item.id === id && item.layer === "character");
+    const wanted = hooks && hooks.actorId;
+    if (wanted) return state.objects.find((item) => item.id === wanted && item.layer === "character");
+    return state.objects.find((item) => item.layer === "character" && slotRole(item) === "a")
+      || state.objects.find((item) => item.id === "slot-a" && item.layer === "character");
   }
   // iso 模式的地形寻路闭包：地形规则 + 物体阻挡联合判定（findTerrainPath）。
   function terrainFindPath(blocked, start, goal) {
@@ -2252,6 +2275,29 @@ export function createMap(canvas, map, objects, hooks) {
       x: view.w >= layout.cols ? (layout.cols - view.w) / 2 : state.camera.x,
       y: view.h >= layout.rows ? (layout.rows - view.h) / 2 : state.camera.y
     };
+  }
+  // 第 18.1 阶段：进入世界时的初始镜头——聚焦本人与附近建筑，而不是把
+  // 整张地图缩成一团。目标可视宽度约 11 格（390px 宽下 zoom≈0.37）；
+  // 室内（house-1）面积小，仍用 fit 全览。reset() 保持 fit 全览语义不变。
+  function focusStart() {
+    if (layout.id === "house-1") return;
+    const actor = localActor();
+    if (!actor) return;
+    const rect = canvas.getBoundingClientRect();
+    if (viewMode === "iso") {
+      const target = (rect.width || 390) / (22 * (TILE_W / 2));
+      isoCam.zoom = Math.max(0.3, Math.min(1.1, target));
+      const center = project(actor.x + 0.5, actor.y + 0.5, 0);
+      isoCam.x = center.sx;
+      isoCam.y = center.sy;
+      isoClamp();
+      return;
+    }
+    state.camera.zoom = Math.max(0.45, Math.min(1.6, (rect.width || 390) / (11 * tile)));
+    const view = viewOf(state.camera, rect.width, rect.height, tile);
+    state.camera.x = actor.x + 0.5 - view.w / 2;
+    state.camera.y = actor.y + 0.5 - view.h / 2;
+    clamp();
   }
   function fit() {
     if (viewMode === "iso") { isoFit(); return; }
@@ -2351,7 +2397,10 @@ export function createMap(canvas, map, objects, hooks) {
   }
   function placePet() {
     const data = pet.data;
-    if (!data || !data.ok || !data.moment || layout.id !== "yard-1") {
+    // 第 18.1 阶段：猫咪只出现在它所属世界模板的场景里（moment.mapId 由
+    // 服务端按情侣 home_map 给出；旧响应没有 mapId 时按 yard-1）。
+    const momentMap = (data && data.moment && data.moment.mapId) || "yard-1";
+    if (!data || !data.ok || !data.moment || momentMap !== layout.id) {
       if (state.objects.some((item) => item.id === "pet-bell")) state.objects = state.objects.filter((item) => item.id !== "pet-bell");
       return;
     }
@@ -2517,7 +2566,7 @@ export function createMap(canvas, map, objects, hooks) {
         ctx.lineWidth = 2;
         ctx.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
       }
-      drawName(ctx, object, px, py, pw, ph);
+      if (nameVisible(object)) drawName(ctx, object, px, py, pw, ph);
       ctx.restore();
     }
     const link = coop.data && coop.data.session;
@@ -2638,7 +2687,9 @@ export function createMap(canvas, map, objects, hooks) {
   // 新 3 种是纯地面顶部纹理，按格子基向量仿射贴进菱形并随机镜像。
   const ISO_GRASS_LEGACY = ["terrain_grass_flat_01", "terrain_grass_flower_01", "terrain_grass_plain_01"];
   const ISO_GRASS_TOPS = ["terrain_top_grass_a", "terrain_top_grass_b", "terrain_top_grass_c"];
-  const ISO_GRASS_FILL = ["#79b657", "#71ad50", "#7dbc60", "#76b25a", "#6fae52", "#82bd63"];
+  // 第 18.1 阶段：填充色差收窄（17.7 棋盘格问题）——六色亮度接近，
+  // 配合按坐标哈希选色（见 isoGroundCell），只留轻微的自然斑驳感。
+  const ISO_GRASS_FILL = ["#77b356", "#74b153", "#79b658", "#76b455", "#75b254", "#78b757"];
   let isoWaterCells = new Set();
   let isoGrassCells = new Set();
   const isoZMemo = new Map();
@@ -2692,7 +2743,7 @@ export function createMap(canvas, map, objects, hooks) {
       const wz = cell.z - 0.35;
       const pts = isoDiamond(toScreen, object.x, object.y, wz);
       isoTrace(pts);
-      ctx.fillStyle = (object.x + object.y) % 2 ? "#63a9cf" : "#5da3c9";
+      ctx.fillStyle = hash("w" + object.x + "," + object.y) % 2 ? "#62a8ce" : "#5fa5cb";
       ctx.fill();
       ctx.save();
       isoTrace(pts);
@@ -2738,7 +2789,10 @@ export function createMap(canvas, map, objects, hooks) {
       ctx.fill();
       ctx.restore();
     } else {
-      const pick = (((object.x * 7 + object.y * 13) % 6) + 6) % 6;
+      // 第 18.1 阶段：旧公式 (x*7+y*13)%6 与坐标奇偶强相关，相邻格系统性
+      // 交替明暗，远看就是棋盘格（17.7 未通过项）。改用坐标哈希选纹理，
+      // 空间分布随机、相邻格不再成对交替。
+      const pick = hash("g" + object.x + "," + object.y) % 6;
       ctx.fillStyle = ISO_GRASS_FILL[pick];
       ctx.fill();
       if (pick < 3) {
@@ -3199,7 +3253,7 @@ export function createMap(canvas, map, objects, hooks) {
       isoTrace(isoFootprintPts(object, toScreen));
       ctx.stroke();
     }
-    drawName(ctx, object, box.x, box.y, box.w, box.h);
+    if (nameVisible(object)) drawName(ctx, object, box.x, box.y, box.w, box.h);
     ctx.restore();
   }
   function drawIso(started) {
@@ -3476,7 +3530,7 @@ export function createMap(canvas, map, objects, hooks) {
     }
     follow(dt);
     draw();
-    const petAlive = !!(pet.data && pet.data.ok && layout.id === "yard-1");
+    const petAlive = !!(pet.data && pet.data.ok && pet.data.moment && ((pet.data.moment.mapId || "yard-1") === layout.id));
     const together = !!(coop.data && coop.data.session) || coop.waveUntil > performance.now();
     const lively = !sceneLook.still && !sceneLook.simple && sceneLook.weather !== "clear";
     if (!reduced() || (mover && mover.motion.state !== "idle") || petAlive || together || lively) requestAnimationFrame(frame);
@@ -3701,7 +3755,7 @@ export function createMap(canvas, map, objects, hooks) {
   }
   function hidePartnerSlot() {
     if (relation.state !== "bound") return;
-    const slot = state.objects.find((item) => item.id === "slot-b");
+    const slot = state.objects.find((item) => slotRole(item) === "b");
     if (slot) slot.hidden = true;
   }
   function applyRemote(remote) {
@@ -3827,7 +3881,7 @@ export function createMap(canvas, map, objects, hooks) {
     baseTerrainRaw = nextMap.terrain || null;
     terrain = parseTerrain(nextMap);
     refreshCoupleTerrain();
-    state.objects = nextObjects.filter((item) => !(item.id === "vis-cat" && item.kind === "cat")).map((item) => Object.assign({}, item, { art: Object.assign({}, item.art || {}) }));
+    state.objects = nextObjects.filter((item) => !(item.kind === "cat" && item.layer === "furniture")).map((item) => Object.assign({}, item, { art: Object.assign({}, item.art || {}) }));
     let actor = localActor();
     if (!actor) {
       actor = {
@@ -3865,11 +3919,13 @@ export function createMap(canvas, map, objects, hooks) {
     lastReportKey = "";
     syncPlacements();
     fit();
+    focusStart();
     publish([]);
     if (hooks && hooks.onMap) hooks.onMap(layout, state.objects);
     draw();
   }
   fit();
+  focusStart();
   resize();
   if (!reduced()) kick();
   return {
@@ -4273,8 +4329,9 @@ export function createMap(canvas, map, objects, hooks) {
       const actor = localActor();
       const active = ensureMover();
       if (!actor || !active) return null;
+      const actorId = actor.id;
       const camNow = viewMode === "iso" ? { x: isoCam.x, y: isoCam.y, zoom: isoCam.zoom } : { x: state.camera.x, y: state.camera.y, zoom: state.camera.zoom };
-      return { x: actor.x, y: actor.y, pose: active.motion, goal: active.motion.goal, camera: camNow };
+      return { id: actorId, x: actor.x, y: actor.y, pose: active.motion, goal: active.motion.goal, camera: camNow };
     },
     intent() {
       const actor = localActor();
@@ -4346,9 +4403,15 @@ async function boot() {
   const canvas = document.getElementById("map");
   if (!canvas) return;
   const panel = document.getElementById("inspector");
-  // ?map=<id> 可指定初始地图（示范/调试用）；缺省仍是服务端默认地图。
+  // ?map=<id> 可指定初始地图（示范/调试用）；缺省时已绑定情侣按服务端
+  // home_map 进入自己的正式世界（第 18.1 阶段：yard-1/yard-2 双模板），
+  // 游客与未绑定用户仍是服务端默认地图。
   const wantedMap = new URLSearchParams(location.search).get("map");
-  const mapRes = await fetch(wantedMap ? "/api/world/map?id=" + encodeURIComponent(wantedMap) : "/api/world/map", { credentials: "same-origin" });
+  let bootWho = null;
+  try { bootWho = await (await fetch("/api/world", { credentials: "same-origin" })).json(); } catch { bootWho = null; }
+  const homeMap = bootWho && bootWho.state === "bound" && bootWho.home && bootWho.home.mapId;
+  const initialMap = wantedMap || homeMap || "";
+  const mapRes = await fetch(initialMap ? "/api/world/map?id=" + encodeURIComponent(initialMap) : "/api/world/map", { credentials: "same-origin" });
   const mapBody = await mapRes.json();
   if (!mapBody.map) {
     if (panel) panel.textContent = "地图还没有写入当前数据库。";
@@ -4390,12 +4453,20 @@ async function boot() {
     window.__orbitNet.selfId = live.you;
     window.__orbitNet.peers = others.map((player) => player.userId);
     if (self && !view.netState().selfMoved) {
+      let anchor = true;
       if (self.mapId && self.mapId !== view.interactState().mapId) {
-        const res = await fetch("/api/world/map?id=" + encodeURIComponent(self.mapId), { credentials: "same-origin" });
-        const body = await res.json().catch(() => ({}));
-        if (res.ok && body.map) view.loadScene(body.map, body.objects, { x: self.x, y: self.y });
+        // 第 18.1 阶段：房间存档若停留在另一个户外模板（升级/回退后房间
+        // 尚未同步），以服务端 home_map 为准，不把人拉回旧世界；
+        // 室内 house-1 的锚定保持原样。
+        const homeId = bootWho && bootWho.home && bootWho.home.mapId;
+        if (homeId && self.mapId !== "house-1" && self.mapId !== homeId) anchor = false;
+        else {
+          const res = await fetch("/api/world/map?id=" + encodeURIComponent(self.mapId), { credentials: "same-origin" });
+          const body = await res.json().catch(() => ({}));
+          if (res.ok && body.map) view.loadScene(body.map, body.objects, { x: self.x, y: self.y });
+        }
       }
-      view.placeSelf(self);
+      if (anchor) view.placeSelf(self);
     }
     if (others[0]) applyOther(others[0], message.serverSeq);
     else {
@@ -5702,16 +5773,73 @@ async function boot() {
     hideSheet();
     if (panel && entered.message) panel.textContent = entered.message;
   });
+  // 第 18.1 阶段：世界升级入口（设置面板内）。预览来自服务端纯函数裁决，
+  // 确认/回退成功后整页刷新进入新世界（boot 按 home_map 重新选图）。
+  async function postUpgrade(op, revision) {
+    const res = await fetch("/api/world/upgrade", {
+      method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ op, revision })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      if (panel) panel.textContent = data.error || "世界升级暂时没有完成。";
+      return;
+    }
+    location.reload();
+  }
+  function upgradeLine(text) {
+    const p = document.createElement("p");
+    p.className = "quiet";
+    p.textContent = text;
+    return p;
+  }
+  async function loadUpgrade() {
+    const box = document.getElementById("upgradeBox");
+    if (!box) return;
+    const data = await fetch("/api/world/upgrade", { credentials: "same-origin" }).then((res) => res.json()).catch(() => null);
+    if (!data || !data.ok) return;
+    box.textContent = "";
+    if (data.target && data.available) {
+      const report = data.report || { keepPlaced: [], returnPlaced: [], keepTerrain: 0, dropTerrain: [] };
+      box.appendChild(upgradeLine("新庭院已经准备好了：有河流、石桥、高地花园和更大的建造区。"));
+      box.appendChild(upgradeLine(data.message || ""));
+      box.appendChild(upgradeLine("原样搬过去的家具 " + report.keepPlaced.length + " 件；退回仓库 " + report.returnPlaced.length + " 件"
+        + (report.returnPlaced.length ? "（" + report.returnPlaced.map((item) => item.name).join("、") + "）" : "")
+        + "；保留的地形改动 " + report.keepTerrain + " 格，放弃 " + (report.dropTerrain || []).length + " 格。"));
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "预览无误，升级到新庭院";
+      button.addEventListener("click", () => postUpgrade("apply", data.revision));
+      const row = document.createElement("div");
+      row.className = "tools";
+      row.appendChild(button);
+      box.appendChild(row);
+    } else if (data.target && !data.available) {
+      box.appendChild(upgradeLine(data.message || "新庭院暂时还不能升级。"));
+    } else if (data.home === "yard-2" && data.canRollback) {
+      box.appendChild(upgradeLine("你们正在新庭院里。随时可以回到原来的庭院，家具、地形和仓库会按升级前恢复。"));
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "回到原来的庭院";
+      button.addEventListener("click", () => postUpgrade("rollback", view.buildState().revision));
+      const row = document.createElement("div");
+      row.className = "tools";
+      row.appendChild(button);
+      box.appendChild(row);
+    }
+  }
   paintLook();
-  const who = await fetch("/api/world", { credentials: "same-origin" }).then((res) => res.json()).catch(() => null);
+  const who = bootWho || await fetch("/api/world", { credentials: "same-origin" }).then((res) => res.json()).catch(() => null);
   view.setRelation(who || { state: "guest", home: null, activity: null });
   fillHomeChip(who);
   if (who && who.state === "bound" && who.home) {
-    view.setActors({ "slot-a": { emoji: who.home.me.emoji || "·", name: who.home.me.nickName } });
+    const selfId = (view.actorState() || {}).id || "slot-a";
+    view.setActors({ [selfId]: { emoji: who.home.me.emoji || "·", name: who.home.me.nickName } });
     await loadBuild();
     await loadFarm();
     await loadPet();
     await loadCoop();
+    loadUpgrade();
     live.allow = true;
     connectLive();
   } else {
