@@ -560,10 +560,20 @@ function emitLip(ctx, wx, wy, wz, def, { rimOf, topAO, sideRect }) {
       ref[edge.outAxis] = edge.outSign * mid.no;
       B.quad(cols[0][j], cols[1][j], cols[0][j + 1], cols[1][j + 1], ref);
     }
-    // 两端：有扫掠则由扫掠衔接，否则端帽封口
+    // 两端：有扫掠则由扫掠衔接；沿边方向有同唇邻居且其同边
+    // 唇同样暴露时直边续接（不封口，两段剖面在分界面重合）；
+    // 否则端帽封口。
+    const outDir = { px: [1, 0], nx: [-1, 0], pz: [0, 1], nz: [0, -1] }[edge.key];
     for (const end of [0, 1]) {
       const corner = end === 0 ? edge.c0 : edge.c1;
       if (sweeps.has(cornerKey(corner[0], corner[1]))) continue;
+      const nPos = [wx, wy, wz];
+      nPos[edge.alongAxis] += end === 0 ? -1 : 1;
+      const nId = world.get(nPos[0], nPos[1], nPos[2]);
+      const nDef = nId !== BLOCK.AIR ? blockDef(nId) : null;
+      if (nDef && nDef.lip
+        && !occ(world, nPos[0], nPos[1] + 1, nPos[2])
+        && rimExposed(world, nPos[0], nPos[1], nPos[2], outDir[0], outDir[1])) continue;
       const col = cols[end];
       const avg = [0, 0, 0];
       for (const v of col) { avg[0] += v.p[0] / col.length; avg[1] += v.p[1] / col.length; avg[2] += v.p[2] / col.length; }
