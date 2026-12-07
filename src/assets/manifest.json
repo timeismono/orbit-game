@@ -2180,6 +2180,31 @@
    }
   },
   {
+   "id": "prop_bridge_stone_01",
+   "file": "prop_bridge_stone_01.webp",
+   "href": "/world/assets/prop_bridge_stone_01.webp",
+   "width": 384,
+   "height": 384,
+   "footprint": {
+    "w": 4,
+    "h": 1
+   },
+   "iw": 3.6,
+   "anchor": "bottom-center",
+   "layer": "furniture",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": true
+   },
+   "animation": "static",
+   "source": "stage18.1",
+   "deckLine": {
+    "base": 0.655,
+    "dip": 0.14
+   }
+  },
+  {
    "id": "prop_catbed_01",
    "file": "prop_catbed_01.webp",
    "href": "/world/assets/prop_catbed_01.webp",

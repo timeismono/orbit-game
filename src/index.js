@@ -107,6 +107,7 @@ import asset_plant_tree_willow_01 from "./assets/plant_tree_willow_01.webp";
 import asset_prop_bench_01 from "./assets/prop_bench_01.webp";
 import asset_prop_bench_side_01 from "./assets/prop_bench_side_01.webp";
 import asset_prop_bridge_wood_01 from "./assets/prop_bridge_wood_01.webp";
+import asset_prop_bridge_stone_01 from "./assets/prop_bridge_stone_01.webp";
 import asset_prop_catbed_01 from "./assets/prop_catbed_01.webp";
 import asset_prop_chair_wood_01 from "./assets/prop_chair_wood_01.webp";
 import asset_prop_fence_wood_01 from "./assets/prop_fence_wood_01.webp";
@@ -224,6 +225,7 @@ const WORLD_ASSETS = {
   "prop_bench_01.webp": asset_prop_bench_01,
   "prop_bench_side_01.webp": asset_prop_bench_side_01,
   "prop_bridge_wood_01.webp": asset_prop_bridge_wood_01,
+  "prop_bridge_stone_01.webp": asset_prop_bridge_stone_01,
   "prop_catbed_01.webp": asset_prop_catbed_01,
   "prop_chair_wood_01.webp": asset_prop_chair_wood_01,
   "prop_fence_wood_01.webp": asset_prop_fence_wood_01,
