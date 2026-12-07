@@ -1,0 +1,202 @@
+// ============================================================
+// ORBIT 3.0 · client/game —— /world 游戏入口
+// 流程：落落页（竖屏）-> 点击「进入世界」（用户手势）-> 全屏 +
+// 横屏锁定尝试（OrientationManager）-> 引擎装配（加载步骤真实
+// 推进）-> 横屏则开始游戏，竖屏显示旋转引导且暂停本人输入。
+// 退出：释放方向锁/全屏、销毁输入监听与引擎（GPU 资源释放），
+// 回到网站首页。多次进出不重复登记监听（每次进入新建、退出
+// 销毁），window.__orbit3d 暴露引擎供调试与自动化验收。
+// ============================================================
+import { Engine } from "../engine/index.mjs";
+import { createInputManager } from "./input.mjs";
+import { createOrientationManager } from "./orientation.mjs";
+import { createHud } from "./hud.mjs";
+import { createDebugPanel } from "../engine/debug.mjs";
+import { BLOCK_IDS, blockDef } from "../voxel/index.mjs";
+
+const $ = (id) => document.getElementById(id);
+
+let coupleData = null;
+
+async function fetchCouple() {
+  try {
+    const res = await fetch("/api/world", { headers: { accept: "application/json" } });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch { return null; }
+}
+
+function setLandingStatus() {
+  const el = $("landingStatus");
+  if (!el) return;
+  if (!coupleData) { el.textContent = "登录状态未确认（可游客试玩本地世界）"; return; }
+  if (coupleData.state === "guest") el.textContent = "当前未登录：将以游客身份试玩本地世界";
+  else if (coupleData.state === "bound") el.textContent = `欢迎回来，${coupleData.home.me.nickName}`;
+  else el.textContent = `欢迎回来，${coupleData.user ? coupleData.user.nickName : ""}（尚未绑定伴侣，可单人试玩）`;
+}
+
+async function boot() {
+  coupleData = await fetchCouple();
+  setLandingStatus();
+  $("enterBtn").addEventListener("click", enterWorld);
+}
+
+async function enterWorld() {
+  const landing = $("landing");
+  const stage = $("stage");
+  landing.hidden = true;
+  stage.hidden = false;
+
+  const loading = $("loadingOverlay");
+  const loadingText = $("loadingText");
+  const loadingFill = $("loadingFill");
+  const setProgress = (text, frac) => {
+    loadingText.textContent = text;
+    loadingFill.style.width = `${Math.round(frac * 100)}%`;
+  };
+  loading.hidden = false;
+  setProgress("请求全屏与横屏…", 0.08);
+
+  const hud = createHud(stage);
+  hud.setCoupleInfo(coupleData);
+  const debugPanel = createDebugPanel($("dbgMount"));
+
+  let engine = null;
+  let input = null;
+  let exiting = false;
+
+  const exitWorld = async () => {
+    if (exiting) return;
+    exiting = true;
+    try { engine && engine.saveWorld(); } catch { /* 存档失败不阻断退出 */ }
+    if (input) input.dispose();
+    if (orientation) await orientation.exit();
+    if (engine) engine.dispose();
+    if (window.__orbit3d === engine) delete window.__orbit3d;
+    hud.dispose();
+    debugPanel.dispose();
+    location.href = "/";
+  };
+
+  const orientation = createOrientationManager({
+    root: stage,
+    onGuide: (isGuide, info) => {
+      const guide = $("guideOverlay");
+      guide.hidden = !isGuide;
+      if (engine) engine.inputEnabled = !isGuide;
+      if (isGuide) {
+        $("guideNote").textContent = info.lockSupported
+          ? "自动横屏锁定未生效（浏览器限制），横放后将自动进入。"
+          : "此浏览器不支持自动横屏锁定，横放后将自动进入。";
+      }
+    },
+    onResize: () => {
+      if (engine) engine.resize(stage.clientWidth, stage.clientHeight);
+    }
+  });
+
+  // 先在手势内完成全屏/锁定尝试，再装配引擎（保证手势时效）
+  await orientation.enter();
+
+  try {
+    setProgress("生成体素世界…", 0.3);
+    engine = new Engine({
+      canvas: $("gl"),
+      quality: "medium",
+      onEvent: (type, payload) => {
+        if (type === "toast") hud.toast(payload.text, payload.kind);
+        if (type === "path") hud.toast("正在前往目的地…", "info", 1400);
+        if (type === "camera-mode") hud.setModeLabel({ follow: "跟随镜头", overhead: "俯视镜头", free: "自由镜头" }[payload.mode] || "");
+        if (type === "context-lost") $("contextOverlay").hidden = false;
+        if (type === "context-restored") { $("contextOverlay").hidden = true; hud.toast("画面已恢复", "info"); }
+        if (type === "tick") debugPanel.update(engine.debugSnapshot());
+      },
+      onFrame: (dt) => { if (input) input.updateFreeCamera(dt); }
+    });
+    await engine.init();
+    setProgress("加载角色…", 0.75);
+    engine.resize(stage.clientWidth, stage.clientHeight);
+    window.__orbit3d = engine;
+    setProgress("完成", 1);
+  } catch (err) {
+    loading.hidden = true;
+    hud.toast(`进入世界失败：${err && err.message || err}`, "warn", 5000);
+    return;
+  }
+
+  // 输入：摇杆 + 镜头手势 + 键盘
+  input = createInputManager({
+    surface: stage,
+    joystickBase: $("joyBase"),
+    joystickKnob: $("joyKnob"),
+    engine,
+    onTap: (ndc) => engine.handleTap(ndc)
+  });
+  window.__orbit3dInput = input;
+
+  // HUD 接线
+  buildHotbar(hud);
+  $("btnJump").addEventListener("pointerdown", (e) => { e.preventDefault(); input.pressJump(); });
+  $("btnInteract").addEventListener("click", () => engine.interactAhead());
+  $("btnBuild").addEventListener("click", () => hud.toast("建造功能将在 20.2 阶段开放，当前未开放", "warn"));
+  $("btnExit").addEventListener("click", exitWorld);
+  $("btnSettings").addEventListener("click", () => {
+    const panel = $("settingsPanel");
+    panel.hidden = !panel.hidden;
+  });
+  for (const btn of document.querySelectorAll("#qualityRow [data-quality]")) {
+    if (btn.dataset.quality === engine.quality) btn.classList.add("on");
+    btn.addEventListener("click", () => {
+      engine.setQuality(btn.dataset.quality);
+      for (const b of document.querySelectorAll("#qualityRow [data-quality]")) b.classList.toggle("on", b === btn);
+    });
+  }
+  for (const btn of document.querySelectorAll("#cameraRow [data-cam]")) {
+    if (btn.dataset.cam === "follow") btn.classList.add("on");
+    btn.addEventListener("click", () => {
+      engine.setCameraMode(btn.dataset.cam);
+      for (const b of document.querySelectorAll("#cameraRow [data-cam]")) b.classList.toggle("on", b === btn);
+    });
+  }
+  $("btnResetView").addEventListener("click", () => engine.cameraController.reset());
+  $("btnDebug").addEventListener("click", () => {
+    const on = debugPanel.toggle();
+    $("btnDebug").classList.toggle("on", on);
+    if (on) debugPanel.update(engine.debugSnapshot());
+  });
+  $("btnResetWorld").addEventListener("click", async () => {
+    await engine.resetWorld();
+    hud.toast("本地世界已重置（默认种子重新生成）", "info");
+  });
+  $("btnGuideRetry").addEventListener("click", () => orientation.retry());
+  $("btnGuideBack").addEventListener("click", exitWorld);
+  $("btnContextBack").addEventListener("click", exitWorld);
+
+  loading.hidden = true;
+  orientation.evaluate();
+  engine.inputEnabled = orientation.state !== "guide";
+  engine.start();
+  hud.toast("点按地面可自动寻路 · 拖动空白处旋转镜头", "info", 3400);
+}
+
+function buildHotbar(hud) {
+  const bar = $("hotbar");
+  const colors = { grass: "#77b255", dirt: "#8a6844", stone: "#8d8d94", sand: "#e3d29b", water: "#3f8fbf", plank: "#b08954" };
+  for (const id of BLOCK_IDS) {
+    const def = blockDef(id);
+    const slot = document.createElement("div");
+    slot.className = "slot";
+    slot.style.background = colors[def.id] || "#888";
+    slot.textContent = def.name;
+    slot.setAttribute("data-hud", "");
+    slot.addEventListener("click", () => hud.toast("建造功能将在 20.2 阶段开放，快捷栏当前仅展示方块目录", "warn"));
+    bar.appendChild(slot);
+  }
+  const note = document.createElement("span");
+  note.className = "hb-note";
+  note.textContent = "建造未开放";
+  bar.appendChild(note);
+}
+
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+else boot();

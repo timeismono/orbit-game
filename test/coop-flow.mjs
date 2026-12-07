@@ -60,7 +60,8 @@ async function main() {
   const page = await fetch(base + "/world").then((res) => res.text());
   // [20.0 adaptation] old page/engine text assertions rewritten to the 3.0 placeholder/offline facts; all business assertions unchanged.
   const engineRes = await fetch(base + "/world/engine.js");
-  check("world page is 3.0 placeholder", page.includes("ORBIT 3.0") && page.includes("正在开发中"));
+  // [20.1 adaptation] /world 已由 3D 游戏页接管，占位页断言改写为游戏入口断言；其余业务断言逐字未动。
+  check("world page is 3.0 game entry", page.includes("ORBIT 3.0") && page.includes('id="enterBtn"') && page.includes("/world/engine3d.js"));
   check("legacy engine offline", engineRes.status !== 200);
 
   const a = await register("a", "甲");

@@ -4,7 +4,9 @@ import homeMobile from "./home-mobile.html";
 import couplePage from "./couple.html";
 import profilePage from "./profile.html";
 import adminPage from "./admin.html";
-import { renderWorldPlaceholder } from "./engine3d/ui/index.mjs";
+import { renderWorldPage, renderInspectPage } from "./engine3d/ui/index.mjs";
+import engineGameBundle from "./engine3d/dist/game.js";
+import engineInspectBundle from "./engine3d/dist/inspect.js";
 import { handleCouple } from "./couple.js";
 import { handleAdmin } from "./admin.js";
 import { handleWorld } from "./world.js";
@@ -236,7 +238,20 @@ export default {
       return new Response(null, { status: 302, headers: { Location: "/world", "Cache-Control": "no-store" } });
     }
     if ((request.method === "GET" || head) && (path === "/world" || path === "/world.html")) {
-      return htmlResponse(renderWorldPlaceholder(), HOME_CSP, head);
+      return htmlResponse(renderWorldPage(), HOME_CSP, head);
+    }
+    if ((request.method === "GET" || head) && path === "/world/inspect") {
+      return htmlResponse(renderInspectPage(), HOME_CSP, head);
+    }
+    if ((request.method === "GET" || head) && path === "/world/engine3d.js") {
+      return new Response(head ? null : engineGameBundle, {
+        headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
+      });
+    }
+    if ((request.method === "GET" || head) && path === "/world/engine3d-inspect.js") {
+      return new Response(head ? null : engineInspectBundle, {
+        headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
+      });
     }
     if (path === "/api/world/live") return handleLive(request, env);
     if (path === "/api/world/build") return handleBuild(request, env);

@@ -58,7 +58,8 @@ async function main() {
   const engineRes = await fetch(base + "/world/engine.js");
   const atlas = await fetch(base + "/world/pet-atlas.png");
   const bytes = new Uint8Array(await atlas.arrayBuffer());
-  check("world page is 3.0 placeholder", page.includes("ORBIT 3.0") && page.includes("正在开发中"));
+  // [20.1 adaptation] /world 已由 3D 游戏页接管，占位页断言改写为游戏入口断言；其余业务断言逐字未动。
+  check("world page is 3.0 game entry", page.includes("ORBIT 3.0") && page.includes('id="enterBtn"') && page.includes("/world/engine3d.js"));
   check("legacy engine offline", engineRes.status !== 200);
   check("atlas is a picture", atlas.status === 200 && (atlas.headers.get("content-type") || "").includes("image/png") && bytes.length > 10000 && bytes[0] === 137 && bytes[1] === 80);
 

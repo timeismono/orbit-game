@@ -1,19 +1,39 @@
-// ORBIT 3.0 第 20.0 阶段：engine3d 骨架冒烟测试。
-// 校验：16 个模块齐全且可加载、MODULE 描述完整、声明依赖无环、
-// 骨架接口被调用时显式抛 NOT_IMPLEMENTED（不冒充实现）、
-// ui 占位页是真实实现且不含假按钮/伪造功能入口。
+// ORBIT 3.0 engine3d 模块结构测试（20.0 骨架测试的 20.1 续版）。
+// 20.1 起多数模块是真实实现且依赖 three（浏览器侧），Node 测试
+// 不能整体 import barrel，因此分工：
+// - 纯逻辑模块（voxel/terrain/physics/navigation/persistence/ui）
+//   直接 import 并校验 MODULE 与基础行为；
+// - three 相关模块（engine/rendering/camera/character/interaction/
+//   assets）读源码提取 MODULE 元数据做结构校验（名称/阶段/依赖
+//   合法且无环），其运行时行为由 Playwright WebGL 实测覆盖；
+// - 仍为骨架的模块（building/inventory/multiplayer/simulation）
+//   直接 import 并校验其接口仍显式抛 NOT_IMPLEMENTED（不冒充实现）。
 import assert from "node:assert";
-import * as barrel from "../src/engine3d/index.mjs";
-import { renderWorldPlaceholder } from "../src/engine3d/ui/index.mjs";
-import { createEngine } from "../src/engine3d/engine/index.mjs";
-import { chunkKey, CHUNK_SIZE } from "../src/engine3d/voxel/index.mjs";
-import { WORLD_DOC_FORMAT } from "../src/engine3d/persistence/index.mjs";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+
+import * as voxel from "../src/engine3d/voxel/index.mjs";
+import * as terrain from "../src/engine3d/terrain/index.mjs";
+import * as physics from "../src/engine3d/physics/index.mjs";
+import * as navigation from "../src/engine3d/navigation/index.mjs";
+import * as persistence from "../src/engine3d/persistence/index.mjs";
+import * as ui from "../src/engine3d/ui/index.mjs";
+import * as building from "../src/engine3d/building/index.mjs";
+import * as inventory from "../src/engine3d/inventory/index.mjs";
+import * as multiplayer from "../src/engine3d/multiplayer/index.mjs";
+import * as simulation from "../src/engine3d/simulation/index.mjs";
 
 const EXPECTED = [
   "engine", "rendering", "voxel", "terrain", "physics", "navigation",
   "camera", "character", "building", "interaction", "inventory",
   "multiplayer", "persistence", "simulation", "assets", "ui"
 ];
+const IMPLEMENTED_201 = new Set([
+  "engine", "rendering", "voxel", "terrain", "physics", "navigation",
+  "camera", "character", "interaction", "persistence", "assets", "ui"
+]);
+const STILL_SKELETON = new Set(["building", "inventory", "multiplayer", "simulation"]);
 
 let passed = 0;
 function ok(name, cond) {
@@ -22,44 +42,70 @@ function ok(name, cond) {
   console.log("ok -", name);
 }
 
-ok("barrel exports 16 modules", EXPECTED.every((name) => barrel[name] && barrel[name].MODULE));
-ok("SKELETON_MODULES has 16 entries", barrel.SKELETON_MODULES.length === 16);
-ok("all modules are 20.0-skeleton", barrel.SKELETON_MODULES.every((m) => m.stage === "20.0-skeleton"));
+const srcRoot = fileURLToPath(new URL("../src/engine3d/", import.meta.url));
+function moduleMeta(name) {
+  const text = readFileSync(join(srcRoot, name, "index.mjs"), "utf8");
+  const mName = text.match(/name:\s*"([a-z]+)"/);
+  const mStage = text.match(/stage:\s*"([^"]+)"/);
+  const mDeps = text.match(/dependsOn:\s*Object\.freeze\(\[([^\]]*)\]\)/);
+  const deps = mDeps ? [...mDeps[1].matchAll(/"([a-z]+)"/g)].map((m) => m[1]) : [];
+  return { name: mName && mName[1], stage: mStage && mStage[1], dependsOn: deps, text };
+}
+
+const metas = new Map(EXPECTED.map((n) => [n, moduleMeta(n)]));
+ok("all 16 module dirs present with MODULE meta",
+  EXPECTED.every((n) => metas.get(n).name === n));
+ok("implemented modules declare stage 20.1",
+  [...IMPLEMENTED_201].every((n) => metas.get(n).stage === "20.1"));
+ok("untouched modules honestly remain 20.0-skeleton",
+  [...STILL_SKELETON].every((n) => metas.get(n).stage === "20.0-skeleton"));
 
 // 依赖声明合法且无环（DFS 三色标记）
 {
-  const byName = new Map(barrel.SKELETON_MODULES.map((m) => [m.name, m]));
   ok("dependsOn only references known modules",
-    [...byName.values()].every((m) => m.dependsOn.every((d) => byName.has(d))));
-  const color = new Map([...byName.keys()].map((k) => [k, 0]));
+    EXPECTED.every((n) => metas.get(n).dependsOn.every((d) => metas.has(d))));
+  const color = new Map(EXPECTED.map((k) => [k, 0]));
   let cyclic = false;
   const visit = (name) => {
     color.set(name, 1);
-    for (const dep of byName.get(name).dependsOn) {
+    for (const dep of metas.get(name).dependsOn) {
       if (color.get(dep) === 1) { cyclic = true; return; }
       if (color.get(dep) === 0) visit(dep);
     }
     color.set(name, 2);
   };
-  for (const name of byName.keys()) if (color.get(name) === 0) visit(name);
+  for (const name of EXPECTED) if (color.get(name) === 0) visit(name);
   ok("declared dependencies are acyclic", !cyclic);
 }
 
-// 骨架接口显式失败，不冒充实现
-assert.throws(() => createEngine({}), (err) => err.code === "NOT_IMPLEMENTED");
-ok("engine.createEngine throws NOT_IMPLEMENTED", true);
-
-// 真实实现的部分：纯常量/键函数与存档格式标识
-ok("voxel chunkKey is stable", chunkKey({ x: 1, y: 2, z: 3 }) === "1,2,3" && CHUNK_SIZE === 16);
-ok("persistence doc format is versioned", WORLD_DOC_FORMAT === "orbit3d-world/v1");
-
-// ui 占位页：真实实现、无假按钮、标注开发中、含真实页面链接
-{
-  const html = renderWorldPlaceholder();
-  ok("placeholder is a full html document", html.startsWith("<!DOCTYPE html>") && html.includes("</html>"));
-  ok("placeholder states under development", html.includes("正在开发中"));
-  ok("placeholder has no fake buttons", !/<button/i.test(html));
-  ok("placeholder links only to real pages", html.includes('href="/"') && html.includes('href="/couple"'));
+// 纯模块直 import 的 MODULE 与源码元数据一致
+for (const [ns, mod] of Object.entries({ voxel, terrain, physics, navigation, persistence, ui, building, inventory, multiplayer, simulation })) {
+  ok(`imported ${ns}.MODULE matches source meta`,
+    mod.MODULE && mod.MODULE.name === ns && mod.MODULE.stage === metas.get(ns).stage);
 }
 
-console.log("ALL ENGINE3D SKELETON TESTS PASSED (" + passed + ")");
+// 骨架模块接口仍显式失败，不冒充实现
+assert.throws(() => building.createBuildSession({}, "x"), (err) => err.code === "NOT_IMPLEMENTED");
+ok("building still throws NOT_IMPLEMENTED (20.2 才开放)", true);
+
+// 纯逻辑基础行为
+ok("voxel chunkKey is stable", voxel.chunkKey({ x: 1, y: 2, z: 3 }) === "1,2,3" && voxel.CHUNK_SIZE === 16);
+ok("persistence doc format is versioned", persistence.WORLD_DOC_FORMAT === "orbit3d-world/v1");
+ok("terrain test world size", terrain.TEST_WORLD_SIZE.x === 32 && terrain.TEST_WORLD_SIZE.y === 16);
+
+// ui：游戏页与检验页是真实实现，占位页保留历史兼容
+{
+  const page = ui.renderWorldPage();
+  ok("world page is a full html document", page.startsWith("<!DOCTYPE html>") && page.includes("</html>"));
+  ok("world page has real enter button", page.includes('id="enterBtn"') && page.includes("进入世界"));
+  ok("world page loads self-hosted engine bundle", page.includes("/world/engine3d.js"));
+  ok("world page has rotate guide + hud slots",
+    page.includes('id="guideOverlay"') && page.includes('id="hudCouple"') && page.includes('id="joyBase"'));
+  ok("world page honestly labels unopened building", page.includes("未开放"));
+  const inspect = ui.renderInspectPage();
+  ok("inspect page wired to its bundle", inspect.includes("/world/engine3d-inspect.js") && inspect.includes('id="fileInput"'));
+  const ph = ui.renderWorldPlaceholder();
+  ok("placeholder kept for history", ph.includes("正在开发中") && !/<button/i.test(ph));
+}
+
+console.log("ALL ENGINE3D MODULE TESTS PASSED (" + passed + ")");

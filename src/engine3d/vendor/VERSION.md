@@ -4,6 +4,7 @@
 - 许可证：MIT（见 `three/LICENSE`）。
 - 收录文件（与 npm 包内路径一致，未改动内容）：
   - `three/three.module.js` ← `build/three.module.js`
+  - `three/three.core.js` ← `build/three.core.js`（r187 起 module 构建拆分，three.module.js 相对引用它，必须同目录共存）
   - `three/addons/loaders/GLTFLoader.js` ← `examples/jsm/loaders/GLTFLoader.js`
   - `three/addons/utils/BufferGeometryUtils.js`、`three/addons/utils/SkeletonUtils.js`
   - `three/addons/controls/OrbitControls.js`

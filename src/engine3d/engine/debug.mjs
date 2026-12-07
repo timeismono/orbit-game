@@ -1,0 +1,40 @@
+// ============================================================
+// ORBIT 3.0 · engine/debug —— Debug 模块：性能监控面板
+// 显示 FPS / 帧时（JS 侧）/ DrawCall / 三角面 / 几何与纹理数 /
+// 区块数 / JS 堆（可得时）/ 角色坐标与状态 / 镜头模式 / 画质。
+// 数据来自 Engine.stats 与 debugSnapshot，不估算、不造数；
+// 浏览器不提供的数据（如 performance.memory 缺失）显示 —。
+// ============================================================
+
+export function createDebugPanel(root) {
+  const el = document.createElement("div");
+  el.className = "dbg-panel";
+  el.hidden = true;
+  root.appendChild(el);
+  let visible = false;
+  return {
+    el,
+    toggle() {
+      visible = !visible;
+      el.hidden = !visible;
+      return visible;
+    },
+    get visible() { return visible; },
+    update(snapshot) {
+      if (!visible || !snapshot) return;
+      const s = snapshot.stats || {};
+      const c = snapshot.character || {};
+      const f = (v, d = 1) => (v === null || v === undefined ? "—" : Number(v).toFixed(d));
+      el.innerHTML =
+        `<b>DEBUG · 性能</b>` +
+        `<span>FPS ${s.fps ?? "—"} · 帧时 ${f(s.frameMs)}ms</span>` +
+        `<span>DrawCall ${s.drawCalls ?? "—"} · 三角面 ${s.triangles ?? "—"}</span>` +
+        `<span>几何 ${s.geometries ?? "—"} · 纹理 ${s.textures ?? "—"} · 区块 ${s.chunks ?? "—"}</span>` +
+        `<span>JS 堆 ${s.heapMB === null || s.heapMB === undefined ? "—" : s.heapMB + "MB"} · 画质 ${snapshot.quality}</span>` +
+        `<span>角色 ${f(c.x)}, ${f(c.y)}, ${f(c.z)} · ${snapshot.cameraMode} · ` +
+        `${c.onGround ? "接地" : "空中"}${c.inWater ? " · 水面" : ""}</span>` +
+        `<span>资产 ${snapshot.characterAssetId || "—"}${snapshot.contextLost ? " · 上下文丢失" : ""}</span>`;
+    },
+    dispose() { el.remove(); }
+  };
+}

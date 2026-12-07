@@ -141,9 +141,11 @@ zone_name = "tiantianhuzhu.top"
 
 # 20.0 清理：map-engine.mjs 与 assets/*.webp 已随旧引擎删除，规则同步摘除；
 # 路由、绑定、DO 迁移不变。pet-atlas.png 为保留的宠物领域资产，Data 规则保留。
+# 20.1：引擎打包产物（src/engine3d/dist/*.js，由 tools/build-engine.mjs 生成）
+# 以 Text 装配下发，与旧 /world/engine.js 的装配方式一致。
 [[rules]]
 type = "Text"
-globs = ["**/*.html"]
+globs = ["**/*.html", "**/engine3d/dist/*.js"]
 fallthrough = false
 
 [[rules]]

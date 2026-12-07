@@ -1,36 +1,203 @@
 // ============================================================
 // ORBIT 3.0 · engine3d/rendering
-// 职责：渲染系统：场景图提交、材质与光照、画质分级。渲染后端（WebGL 库选型）为待决策项，本接口与具体库解耦。
+// 职责：渲染系统：Three.js 渲染器封装、场景与光照、画质分级、
+// 区块网格管理（合并网格 + 隐藏面剔除的成果在此提交 GPU）、
+// 视锥裁剪（按区块 Mesh 粒度由 three 自动执行，几何带包围球）、
+// 资源释放与 WebGL 上下文丢失/恢复处理。
 // 依赖方向：engine、voxel、assets。
-// 阶段：第 20.0 骨架——只有接口签名与职责边界，不含实现；
-// 调用任意接口都会抛 NOT_IMPLEMENTED，禁止以假数据冒充功能。
+// 阶段：第 20.1 —— 真实实现（替换 20.0 骨架）。渲染后端为
+// Three.js 0.187.0（自托管，见 vendor/VERSION.md）。
 // ============================================================
-import { notImplemented} from "../not-implemented.mjs";
+import * as THREE from "three";
+import { chunkKey } from "../voxel/index.mjs";
+import { buildChunkMeshData } from "../voxel/mesher.mjs";
+import { MaterialRegistry } from "./materials.mjs";
 
 export const MODULE = Object.freeze({
-name: "rendering",
-stage: "20.0-skeleton",
-dependsOn: Object.freeze(["engine", "voxel", "assets"])
+  name: "rendering",
+  stage: "20.1",
+  dependsOn: Object.freeze(["engine", "voxel", "assets"])
 });
 
-/** 画质档位（与旧世界三档画质的经验对齐，数值后续阶段标定）。 */
 export const QUALITY_TIERS = Object.freeze(["low", "medium", "high"]);
 
-/**
-* 创建渲染器。
-* @param {object} canvas 目标画布
-* @param {{quality?: string, dprCap?: number}} options
-*/
-export function createRenderer(canvas, options) {
-return notImplemented("rendering", "createRenderer");
+/** 画质档位参数：像素比上限、阴影、抗锯齿（创建时生效）。 */
+export const QUALITY_PRESETS = Object.freeze({
+  low: { dprCap: 1, shadows: false, shadowMapSize: 0, antialias: false },
+  medium: { dprCap: 1.5, shadows: true, shadowMapSize: 1024, antialias: true },
+  high: { dprCap: 2, shadows: true, shadowMapSize: 2048, antialias: true }
+});
+
+export class GameRenderer {
+  constructor(canvas, { quality = "medium" } = {}) {
+    this.canvas = canvas;
+    this.quality = QUALITY_PRESETS[quality] ? quality : "medium";
+    this.materials = new MaterialRegistry();
+    this.chunkMeshes = new Map(); // chunkKey -> {opaque?: Mesh, water?: Mesh}
+    this.disposed = false;
+    this._buildThree();
+    this._buildScene();
+  }
+
+  _buildThree() {
+    const preset = QUALITY_PRESETS[this.quality];
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: this.canvas,
+      antialias: preset.antialias,
+      powerPreference: "high-performance"
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.dprCap));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    if (preset.shadows) {
+      this.renderer.shadowMap.enabled = true;
+      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    }
+  }
+
+  _buildScene() {
+    const preset = QUALITY_PRESETS[this.quality];
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x9fc7e8);
+    this.scene.fog = new THREE.Fog(0x9fc7e8, 55, 110);
+    const hemi = new THREE.HemisphereLight(0xdff2ff, 0x6a7f56, 0.95);
+    this.scene.add(hemi);
+    const sun = new THREE.DirectionalLight(0xfff2d8, 1.6);
+    sun.position.set(-18, 30, -12);
+    if (preset.shadows) {
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
+      sun.shadow.camera.left = -30; sun.shadow.camera.right = 30;
+      sun.shadow.camera.top = 30; sun.shadow.camera.bottom = -30;
+      sun.shadow.camera.far = 90;
+      sun.shadow.bias = -0.0008;
+    }
+    sun.target.position.set(16, 0, 16);
+    this.scene.add(sun);
+    this.scene.add(sun.target);
+    this.sun = sun;
+    this.worldGroup = new THREE.Group();
+    this.worldGroup.name = "voxel-world";
+    this.scene.add(this.worldGroup);
+    this.entityGroup = new THREE.Group();
+    this.entityGroup.name = "entities";
+    this.scene.add(this.entityGroup);
+  }
+
+  /** 全量构建所有区块网格（世界生成后调用一次）。 */
+  buildWorld(world) {
+    this.world = world;
+    for (const chunk of world.allChunks()) this.rebuildChunk(world, chunk);
+  }
+
+  /** 局部重建一个区块（编辑/脏标记时调用），旧几何释放。 */
+  rebuildChunk(world, chunk) {
+    const key = chunkKey(chunk.coord);
+    this._removeChunkMeshes(key);
+    const data = buildChunkMeshData(world, chunk);
+    const entry = {};
+    for (const channel of ["opaque", "water"]) {
+      const d = data[channel];
+      if (!d.indices.length) continue;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(d.positions, 3));
+      geo.setAttribute("normal", new THREE.BufferAttribute(d.normals, 3));
+      geo.setAttribute("color", new THREE.BufferAttribute(d.colors, 3));
+      geo.setIndex(new THREE.BufferAttribute(d.indices, 1));
+      geo.computeBoundingSphere();
+      const mesh = new THREE.Mesh(geo, this.materials.get(channel === "water" ? "voxel-water" : "voxel-opaque"));
+      mesh.name = `chunk:${key}:${channel}`;
+      mesh.matrixAutoUpdate = false;
+      if (channel === "opaque") { mesh.castShadow = false; mesh.receiveShadow = true; }
+      this.worldGroup.add(mesh);
+      entry[channel] = mesh;
+    }
+    this.chunkMeshes.set(key, entry);
+    chunk.dirty = false;
+  }
+
+  /** 扫描脏区块并重建（编辑后的局部网格更新入口）。 */
+  refreshDirtyChunks(world) {
+    let n = 0;
+    for (const chunk of world.allChunks()) {
+      if (chunk.dirty) { this.rebuildChunk(world, chunk); n += 1; }
+    }
+    return n;
+  }
+
+  _removeChunkMeshes(key) {
+    const entry = this.chunkMeshes.get(key);
+    if (!entry) return;
+    for (const mesh of Object.values(entry)) {
+      this.worldGroup.remove(mesh);
+      mesh.geometry.dispose();
+    }
+    this.chunkMeshes.delete(key);
+  }
+
+  setSize(width, height) {
+    this.renderer.setSize(width, height, false);
+  }
+
+  setQuality(quality) {
+    if (!QUALITY_PRESETS[quality] || quality === this.quality) return;
+    this.quality = quality;
+    const preset = QUALITY_PRESETS[quality];
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.dprCap));
+    this.renderer.shadowMap.enabled = preset.shadows;
+    if (this.sun) {
+      this.sun.castShadow = preset.shadows;
+      if (preset.shadows && this.sun.shadow.mapSize.x !== preset.shadowMapSize) {
+        this.sun.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
+        if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
+      }
+    }
+    // 材质 needsUpdate 才能让阴影开关生效
+    for (const m of this.materials.materials.values()) m.needsUpdate = true;
+  }
+
+  render(camera) {
+    this.renderer.render(this.scene, camera);
+  }
+
+  /** renderer.info 快照（Debug 面板用）。 */
+  info() {
+    const i = this.renderer.info;
+    return {
+      drawCalls: i.render.calls,
+      triangles: i.render.triangles,
+      geometries: i.memory.geometries,
+      textures: i.memory.textures,
+      programs: i.programs ? i.programs.length : 0
+    };
+  }
+
+  /** 上下文丢失后重建 GPU 资源（几何数据可由 mesher 重新生成）。 */
+  handleContextRestored() {
+    if (this.world) {
+      for (const chunk of this.world.allChunks()) chunk.dirty = true;
+      this.refreshDirtyChunks(this.world);
+    }
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const key of [...this.chunkMeshes.keys()]) this._removeChunkMeshes(key);
+    this.scene.traverse((obj) => {
+      if (obj.geometry && obj.name && !obj.name.startsWith("chunk:")) obj.geometry.dispose();
+      if (obj.material && obj.material._ownedByEntity) obj.material.dispose();
+    });
+    this.materials.dispose();
+    this.renderer.dispose();
+    if (typeof this.renderer.forceContextLoss === "function") this.renderer.forceContextLoss();
+  }
 }
 
-/**
-* 提交一帧。
-* @param {object} renderer
-* @param {object} scene 场景描述（由 voxel/terrain/character 产出）
-* @param {object} cameraState camera 模块的镜头状态
-*/
+/** 20.0 骨架接口兼容。 */
+export function createRenderer(canvas, options = {}) {
+  return new GameRenderer(canvas, options);
+}
+
 export function renderFrame(renderer, scene, cameraState) {
-return notImplemented("rendering", "renderFrame");
+  renderer.render(cameraState.camera);
 }

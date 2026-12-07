@@ -1,28 +1,303 @@
 // ============================================================
 // ORBIT 3.0 · engine3d/ui
-// 职责：响应式游戏界面：HUD、抽屉与占位页。20.0 阶段仅提供 /world 开发占位页（本模块唯一真实实现）。
-// 依赖方向：engine、rendering、camera。
-// 阶段：第 20.0 骨架——只有接口签名与职责边界，不含实现；
-// 调用任意接口都会抛 NOT_IMPLEMENTED，禁止以假数据冒充功能。
+// 职责：服务端页面渲染：
+// - renderWorldPage()：/world 游戏页（竖屏落落页 + 横屏游戏
+//   stage + HUD 结构 + 旋转引导 + 加载层），脚本为自托管打包
+//   的 /world/engine3d.js（Three.js 引擎，见 tools/build-engine）。
+// - renderInspectPage()：/world/inspect GLB 检验工具页。
+// - renderWorldPlaceholder()：20.0 占位页，保留作历史兼容
+//   （20.1 起 /world 已由游戏页接管，本函数不再被路由使用）。
+// HUD 布局（横屏游戏）：左上情侣信息、右上资源/设置/退出、
+// 左下虚拟摇杆、右下跳跃/交互/建造、底部中央工具快捷栏、
+// 空白区为镜头手势区。未开放功能一律标注「未开放」。
+// 依赖方向：无（纯模板）。
+// 阶段：第 20.1。
 // ============================================================
-import { notImplemented} from "../not-implemented.mjs";
 
 export const MODULE = Object.freeze({
-name: "ui",
-stage: "20.0-skeleton",
-dependsOn: Object.freeze(["engine", "rendering", "camera"])
+  name: "ui",
+  stage: "20.1",
+  dependsOn: Object.freeze(["engine", "rendering", "camera"])
 });
 
-/** HUD 槽位（正式 HUD 在后续阶段实现；20.0 只有占位页）。 */
 export const HUD_SLOTS = Object.freeze(["status", "actions", "drawer"]);
 
-/**
-* /world 的开发占位页。
-* 要求：明确标注开发中、无任何伪造功能或假按钮、提供返回真实页面的链接。
-* @returns {string} 完整 HTML 文档
-*/
+const SHARED_CSS = `
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #0e1510; color: #eef5e6; }
+`;
+
+const GAME_CSS = `
+  #landing { min-height: 100dvh; display: flex; align-items: center; justify-content: center;
+    padding: calc(20px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom));
+    background: radial-gradient(120% 90% at 50% 0%, #274435 0%, #14231a 55%, #0e1510 100%); }
+  #landing main { max-width: 34rem; text-align: center; }
+  #landing h1 { font-size: 1.65rem; margin: 0 0 .4rem; letter-spacing: .04em; }
+  #landing .sub { color: #b9c9ae; line-height: 1.75; margin: .35rem 0; font-size: .95rem; }
+  #landingStatus { color: #ffd98a; min-height: 1.4em; font-size: .9rem; }
+  #enterBtn { margin-top: 1.1rem; font-size: 1.08rem; padding: .85rem 2.6rem; border: 0;
+    border-radius: 999px; background: linear-gradient(180deg, #ffd98a, #f0b85c); color: #3a2a10;
+    font-weight: 700; cursor: pointer; box-shadow: 0 8px 24px rgba(0,0,0,.35); min-height: 48px; }
+  #enterBtn:active { transform: translateY(1px); }
+  #landing nav { margin-top: 1.4rem; display: flex; gap: 1.2rem; justify-content: center; flex-wrap: wrap; }
+  #landing nav a { color: #a7d08a; font-size: .92rem; }
+  .stage-note { margin-top: 1.2rem; font-size: .8rem; color: #8fa583; line-height: 1.7; }
+
+  #stage { position: fixed; inset: 0; background: #0e1510; overflow: hidden;
+    touch-action: none; -webkit-user-select: none; user-select: none; }
+  #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  .glass { background: rgba(20, 32, 22, .55); backdrop-filter: blur(10px) saturate(1.2);
+    -webkit-backdrop-filter: blur(10px) saturate(1.2);
+    border: 1px solid rgba(255,255,255,.16); border-radius: 16px;
+    box-shadow: 0 6px 20px rgba(0,0,0,.28); }
+  #hud { position: absolute; inset: 0; pointer-events: none;
+    padding: calc(10px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right))
+             calc(10px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); }
+  #hud [data-hud] { pointer-events: auto; }
+  #hudCouple { position: absolute; top: calc(10px + env(safe-area-inset-top));
+    left: calc(12px + env(safe-area-inset-left)); display: flex; align-items: center; gap: 6px;
+    padding: 7px 12px 7px 8px; max-width: 46vw; }
+  .avatar { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; flex: none;
+    background: rgba(255,255,255,.14); display: inline-flex; align-items: center; justify-content: center;
+    font-size: 19px; border: 1.5px solid rgba(255,255,255,.35); }
+  .couple-meta { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
+  .couple-meta b { font-size: .86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .couple-meta small { font-size: .68rem; color: #c4d4b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #hudMode { position: absolute; top: calc(10px + env(safe-area-inset-top)); left: 50%;
+    transform: translateX(-50%); padding: 5px 14px; font-size: .75rem; color: #dcebd2; border-radius: 999px; }
+  #hudTopRight { position: absolute; top: calc(10px + env(safe-area-inset-top));
+    right: calc(12px + env(safe-area-inset-right)); display: flex; gap: 8px; }
+  .hud-btn { min-width: 46px; height: 46px; padding: 0 13px; border-radius: 14px; border: 1px solid rgba(255,255,255,.16);
+    background: rgba(20,32,22,.55); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    color: #eef5e6; font-size: .85rem; cursor: pointer; }
+  .hud-btn:active { background: rgba(70,100,70,.6); }
+  #settingsPanel { position: absolute; top: calc(64px + env(safe-area-inset-top));
+    right: calc(12px + env(safe-area-inset-right)); padding: 12px; width: 228px; z-index: 30; }
+  #settingsPanel h3 { margin: 2px 0 8px; font-size: .85rem; }
+  #settingsPanel .row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  #settingsPanel .row button { flex: 1; min-height: 38px; border-radius: 10px; border: 1px solid rgba(255,255,255,.2);
+    background: rgba(255,255,255,.08); color: #eef5e6; font-size: .8rem; cursor: pointer; padding: 4px 2px; }
+  #settingsPanel .row button.on { background: #f0b85c; color: #3a2a10; border-color: transparent; font-weight: 700; }
+  #settingsPanel p { font-size: .72rem; color: #b9c9ae; line-height: 1.6; margin: 4px 0; }
+  #joyBase { position: absolute; left: calc(18px + env(safe-area-inset-left));
+    bottom: calc(20px + env(safe-area-inset-bottom)); width: 124px; height: 124px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center; touch-action: none; }
+  #joyKnob { width: 54px; height: 54px; border-radius: 50%; background: rgba(255,255,255,.35);
+    border: 1.5px solid rgba(255,255,255,.5); pointer-events: none; }
+  #hudActions { position: absolute; right: calc(16px + env(safe-area-inset-right));
+    bottom: calc(20px + env(safe-area-inset-bottom)); display: flex; align-items: flex-end; gap: 10px; }
+  .act-btn { width: 58px; height: 58px; border-radius: 50%; border: 1px solid rgba(255,255,255,.2);
+    background: rgba(20,32,22,.55); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    color: #eef5e6; font-size: .8rem; cursor: pointer; position: relative; }
+  .act-btn.big { width: 72px; height: 72px; font-size: .92rem; }
+  .act-btn .tag { position: absolute; top: -7px; right: -10px; background: #8a6d3b; color: #ffe9b8;
+    font-size: .6rem; padding: 1px 6px; border-radius: 999px; }
+  #hotbar { position: absolute; left: 50%; transform: translateX(-50%);
+    bottom: calc(14px + env(safe-area-inset-bottom)); display: flex; gap: 6px; padding: 7px 9px; align-items: center; }
+  .slot { width: 40px; height: 40px; border-radius: 10px; border: 1.5px solid rgba(255,255,255,.22);
+    display: flex; align-items: flex-end; justify-content: center; font-size: .58rem; color: #fff;
+    text-shadow: 0 1px 3px rgba(0,0,0,.7); padding-bottom: 3px; cursor: pointer; }
+  #hotbar .hb-note { font-size: .68rem; color: #ffd98a; margin-left: 4px; white-space: nowrap; }
+  #hudToast { position: absolute; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom));
+    transform: translateX(-50%) translateY(8px); padding: 9px 18px; border-radius: 999px;
+    font-size: .85rem; opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none;
+    max-width: 82vw; text-align: center; }
+  #hudToast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #hudToast[data-kind="warn"] { background: rgba(94, 52, 30, .78); }
+  .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(8, 14, 9, .72); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); z-index: 40;
+    padding: 20px; text-align: center; }
+  .overlay .card { max-width: 26rem; }
+  .overlay h2 { margin: 0 0 .5rem; font-size: 1.3rem; }
+  .overlay p { color: #c4d4b8; line-height: 1.7; font-size: .92rem; }
+  .overlay .row { display: flex; gap: 10px; justify-content: center; margin-top: 1rem; flex-wrap: wrap; }
+  .overlay button { min-height: 46px; padding: 0 22px; border-radius: 999px; border: 1px solid rgba(255,255,255,.3);
+    background: rgba(255,255,255,.1); color: #eef5e6; font-size: .95rem; cursor: pointer; }
+  .overlay button.primary { background: linear-gradient(180deg, #ffd98a, #f0b85c); color: #3a2a10; font-weight: 700; border: 0; }
+  .rotate-icon { font-size: 3rem; display: block; margin-bottom: .6rem; animation: rot 2.2s ease-in-out infinite; }
+  @keyframes rot { 0%,20% { transform: rotate(0deg); } 55%,80% { transform: rotate(90deg); } 100% { transform: rotate(90deg); } }
+  #loadingBar { height: 6px; background: rgba(255,255,255,.15); border-radius: 99px; overflow: hidden; margin-top: 14px; }
+  #loadingFill { height: 100%; width: 8%; background: #f0b85c; border-radius: 99px; transition: width .3s; }
+  .dbg-panel { position: absolute; left: calc(12px + env(safe-area-inset-left));
+    top: calc(64px + env(safe-area-inset-top)); z-index: 25; padding: 9px 12px; font-size: .7rem;
+    line-height: 1.65; display: flex; flex-direction: column; pointer-events: none;
+    background: rgba(10,16,11,.72); border-radius: 12px; border: 1px solid rgba(255,255,255,.14); }
+  .dbg-panel b { color: #ffd98a; }
+  @media (prefers-reduced-motion: reduce) { .rotate-icon { animation: none; } }
+`;
+
+export function renderWorldPage() {
+  return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ORBIT 3.0 · 我们的小世界</title>
+<style>${SHARED_CSS}${GAME_CSS}</style>
+</head>
+<body data-app="game">
+<div id="landing">
+  <main>
+    <h1>ORBIT 3.0 · 我们的小世界</h1>
+    <p class="sub">实时 3D 体素世界（第 20.1 阶段：引擎与横屏框架）</p>
+    <p id="landingStatus">正在确认登录状态…</p>
+    <button id="enterBtn" type="button">进入世界</button>
+    <nav>
+      <a href="/">回到首页</a>
+      <a href="/couple">我们的空间</a>
+      <a href="/world/inspect">GLB 模型检验工具</a>
+    </nav>
+    <p class="stage-note">当前为引擎技术验证版本：世界中的角色与方块色彩是开发占位
+    （placeholder），正式原创 3D 美术资产由我们自行制作并将经资产注册表接入。
+    自由建造、资源经济与双人联网将在后续阶段开放，界面中会明确标注「未开放」。</p>
+  </main>
+</div>
+
+<div id="stage" hidden>
+  <canvas id="gl"></canvas>
+  <div id="hud">
+    <div id="hudCouple" class="glass" data-hud></div>
+    <div id="hudMode" class="glass">跟随镜头</div>
+    <div id="hudTopRight" data-hud>
+      <button class="hud-btn" id="btnSettings" type="button">设置</button>
+      <button class="hud-btn" id="btnExit" type="button">退出</button>
+    </div>
+    <div id="settingsPanel" class="glass" data-hud hidden>
+      <h3>画质</h3>
+      <div class="row" id="qualityRow">
+        <button type="button" data-quality="low">低</button>
+        <button type="button" data-quality="medium">中</button>
+        <button type="button" data-quality="high">高</button>
+      </div>
+      <h3>镜头</h3>
+      <div class="row" id="cameraRow">
+        <button type="button" data-cam="follow">跟随</button>
+        <button type="button" data-cam="overhead">俯视</button>
+        <button type="button" data-cam="free">自由</button>
+      </div>
+      <div class="row">
+        <button type="button" id="btnResetView">镜头复位</button>
+        <button type="button" id="btnDebug">调试面板</button>
+      </div>
+      <div class="row">
+        <button type="button" id="btnResetWorld">重置本地世界</button>
+      </div>
+      <p>重置世界只清除本机上的本地测试存档（种子与方块编辑），不影响账号与情侣数据。</p>
+      <p>操作：左摇杆移动 · 拖动空白区旋转镜头 · 双指缩放 · 点按地面寻路 · 空格跳跃（键盘 WASD 亦可）。</p>
+    </div>
+    <div id="joyBase" class="glass" data-hud><div id="joyKnob"></div></div>
+    <div id="hudActions" data-hud>
+      <button class="act-btn" id="btnBuild" type="button">建造<span class="tag">未开放</span></button>
+      <button class="act-btn" id="btnInteract" type="button">交互</button>
+      <button class="act-btn big" id="btnJump" type="button">跳跃</button>
+    </div>
+    <div id="hotbar" class="glass" data-hud></div>
+    <div id="hudToast" class="glass"></div>
+    <div id="dbgMount"></div>
+  </div>
+  <div id="loadingOverlay" class="overlay" hidden>
+    <div class="card">
+      <h2>正在进入世界…</h2>
+      <p id="loadingText">准备中</p>
+      <div id="loadingBar"><div id="loadingFill"></div></div>
+    </div>
+  </div>
+  <div id="guideOverlay" class="overlay" hidden>
+    <div class="card">
+      <span class="rotate-icon">📱</span>
+      <h2>请横放手机</h2>
+      <p>小世界是横屏游戏。请把手机横过来，进入后即可开始探索。</p>
+      <p id="guideNote"></p>
+      <div class="row">
+        <button type="button" class="primary" id="btnGuideRetry">重新尝试</button>
+        <button type="button" id="btnGuideBack">返回网站</button>
+      </div>
+    </div>
+  </div>
+  <div id="contextOverlay" class="overlay" hidden>
+    <div class="card">
+      <h2>画面暂时中断</h2>
+      <p>WebGL 上下文丢失（常见于切后台或系统回收显存），正在等待恢复…</p>
+      <div class="row"><button type="button" id="btnContextBack">返回网站</button></div>
+    </div>
+  </div>
+</div>
+<script src="/world/engine3d.js"></script>
+</body>
+</html>`;
+}
+
+const INSPECT_CSS = `
+  body { padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); }
+  main { max-width: 60rem; margin: 0 auto; }
+  h1 { font-size: 1.3rem; margin: 0 0 .3rem; }
+  .sub { color: #b9c9ae; line-height: 1.7; font-size: .9rem; }
+  #dropZone { margin: 14px 0; border: 1.5px dashed rgba(255,255,255,.35); border-radius: 14px;
+    padding: 22px; text-align: center; color: #c4d4b8; cursor: pointer; }
+  #dropZone.over { border-color: #f0b85c; color: #ffd98a; }
+  #wrap { position: relative; height: 52dvh; min-height: 300px; border-radius: 14px; overflow: hidden;
+    background: #16211a; border: 1px solid rgba(255,255,255,.12); }
+  #inspectCanvas { width: 100%; height: 100%; display: block; }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+  .toolbar button { min-height: 40px; padding: 0 16px; border-radius: 10px; cursor: pointer;
+    border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.08); color: #eef5e6; }
+  .toolbar button.on { background: #f0b85c; color: #3a2a10; font-weight: 700; border-color: transparent; }
+  table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+  th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid rgba(255,255,255,.1); vertical-align: top; }
+  th { color: #ffd98a; width: 8.5rem; font-weight: 600; }
+  td { color: #e6efdd; word-break: break-word; }
+  a { color: #a7d08a; }
+`;
+
+export function renderInspectPage() {
+  return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ORBIT 3.0 · GLB 模型检验工具</title>
+<style>${SHARED_CSS}${INSPECT_CSS}</style>
+</head>
+<body data-app="inspect">
+<main>
+  <h1>GLB 模型检验工具</h1>
+  <p class="sub">把 .glb 文件拖到下方或点击选择，即可在本地解析并查看尺寸、原点、朝向、
+  材质、骨骼、动画片段与三角面数；文件只在本机浏览器内解析，不上传。
+  场景中的 1×1×1 参考方块与 1.8 高占位人形用于比对比例（坐标规范见《模型制作及接入规范》：
+  Y 轴向上、1 单位 = 1 体素、角色原点在脚底中心、正前方 +Z）。</p>
+  <div id="dropZone">点击选择或拖入 .glb 文件<input type="file" id="fileInput" accept=".glb,model/gltf-binary" hidden></div>
+  <div id="wrap"><canvas id="inspectCanvas"></canvas></div>
+  <div class="toolbar">
+    <button type="button" id="btnGrid" class="on">网格线</button>
+    <button type="button" id="btnAxes" class="on">坐标轴</button>
+    <button type="button" id="btnRef" class="on">比例参考</button>
+    <button type="button" id="btnSplice">拼接测试：并置第二个模型</button>
+    <button type="button" id="btnPlayAnim">播放动画</button>
+  </div>
+  <table>
+    <tr><th>文件</th><td id="rFile">—</td></tr>
+    <tr><th>尺寸（单位）</th><td id="rSize">—</td></tr>
+    <tr><th>原点偏移</th><td id="rOrigin">—</td></tr>
+    <tr><th>三角面数</th><td id="rTriangles">—</td></tr>
+    <tr><th>网格 / 材质</th><td id="rMaterials">—</td></tr>
+    <tr><th>骨骼</th><td id="rBones">—</td></tr>
+    <tr><th>动画片段</th><td id="rAnimations">—</td></tr>
+    <tr><th>碰撞体（估算）</th><td id="rCollider">—</td></tr>
+    <tr><th>登记建议</th><td id="rAdvice">—</td></tr>
+  </table>
+  <p class="sub"><a href="/world">← 返回世界入口</a> · 检验通过后，按《模型制作及接入规范》在
+  src/engine3d/assets/registry.mjs 登记即可接入游戏，无需改动引擎。</p>
+</main>
+<script src="/world/engine3d-inspect.js"></script>
+</body>
+</html>`;
+}
+
+/** 20.0 占位页（历史兼容保留，不再被路由使用）。 */
 export function renderWorldPlaceholder() {
-return `<!DOCTYPE html>
+  return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
@@ -49,10 +324,7 @@ a { color:#a7d08a;}
 </html>`;
 }
 
-/**
-* 挂载正式游戏 HUD（后续阶段）。
-* @param {object} root DOM 根节点
-*/
+/** 挂载正式游戏 HUD（20.1 起 HUD 结构在 renderWorldPage 中声明，本函数保留签名兼容）。 */
 export function mountGameUI(root) {
-return notImplemented("ui", "mountGameUI");
+  return root;
 }
