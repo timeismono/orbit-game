@@ -92,7 +92,7 @@ async function main() {
     await page.waitForSelector("#petbox:not([hidden])", { timeout: 4000 }).catch(() => null);
     const opened = await page.locator("#petbox").isVisible();
     if (!opened) {
-      await page.locator("#playToggle").click();
+      await page.locator("#livingToggle").click();
       await page.locator("#petToggle").click({ force: true });
     }
     await page.waitForSelector("#petbox:not([hidden])");

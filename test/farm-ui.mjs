@@ -67,7 +67,7 @@ async function main() {
       return !!(wood && wood.count === 6);
     }, 12000);
     check("farm data loaded", !!ready);
-    await page.locator("#playToggle").click();
+    await page.locator("#livingToggle").click();
     await page.locator("#farmToggle").click();
     await page.waitForSelector("#farmbox:not([hidden])");
     check("field copy", await page.locator("#farmbox").innerText().then((text) => text.includes("不会枯萎") && text.includes("生菜种子")));
@@ -95,7 +95,7 @@ async function main() {
       return !!(seed && seed.count === 1 && wood && wood.count === 7);
     }, 12000);
     check("refresh keeps the spent seed and gathered wood", !!restored);
-    await page.locator("#playToggle").click();
+    await page.locator("#livingToggle").click();
     await page.locator("#farmToggle").click();
     await page.waitForSelector("#farmbox:not([hidden])");
     const text = await page.locator("#farmbox").innerText();

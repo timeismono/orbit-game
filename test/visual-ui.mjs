@@ -16,8 +16,8 @@ async function measure(page) {
   return page.evaluate(() => {
     const map = document.getElementById("map").getBoundingClientRect();
     const label = (node) => ((node.querySelector(".btn-label") || node).textContent || "").trim();
-    const nav = [...document.querySelectorAll(".rail-left .rail-btn")].map(label);
-    const navRight = [...document.querySelectorAll(".rail-right .rail-btn")].map(label);
+    const nav = [...document.querySelectorAll("#tabBar .tab-btn")].map(label);
+    const navRight = [...document.querySelectorAll("#camCluster .cam-btn")].map(label);
     const farm = document.getElementById("farmToggle").getBoundingClientRect();
     const pet = document.getElementById("petToggle").getBoundingClientRect();
     const farmPanel = document.getElementById("farmbox").getBoundingClientRect();
@@ -58,9 +58,9 @@ async function main() {
       const box = await measure(page);
       const floor = size.height > size.width ? size.height * 0.68 : size.height * 0.62;
       check(size.name + " map is tall", box.mapH > floor && box.mapW > size.width * 0.9, JSON.stringify({ mapH: box.mapH, floor, mapW: box.mapW }));
-      check(size.name + " left rail holds the entries", box.nav.join(",") === "建造,田地,猫咪,记录", box.nav.join(","));
-      check(size.name + " right rail holds view and play", box.navRight.length === 4 && box.navRight.includes("互动") && box.navRight.includes("相机"), box.navRight.join(","));
-      check(size.name + " farm and pet panels stay shut", box.farmPanelH < 2 && box.petPanelH < 2 && box.farmH >= 44 && box.petH >= 44, String(box.farmH));
+      check(size.name + " tab bar holds the five entries", box.nav.join(",") === "生活,建造,互动,手账,背包", box.nav.join(","));
+      check(size.name + " camera cluster holds view tools", box.navRight.length === 4 && box.navRight.includes("全景") && box.navRight.includes("回位"), box.navRight.join(","));
+      check(size.name + " farm and pet panels stay shut", box.farmPanelH < 2 && box.petPanelH < 2, String(box.farmPanelH));
       check(size.name + " glass status", box.blur.includes("blur"));
       check(size.name + " no sideways scroll", box.overflow <= 2, String(box.overflow));
       check(size.name + " look is visual", box.look && box.look.path == null && box.look.blocked == null && box.look.garland === false);
@@ -120,9 +120,9 @@ async function main() {
     await page.evaluate(() => window.__orbitMap.setLook({ quality: "full" }));
     const full = await page.evaluate(() => window.__orbitMap.lookState());
     check("high quality opens all particles", full.quality === "full" && full.particle === 1);
-    await page.locator("#playToggle").click();
+    await page.locator("#livingToggle").click();
     const field = await page.locator("#farmToggle").boundingBox();
-    check("field entry is tappable in the rail", !!field && field.height >= 44);
+    check("field entry is tappable in the living drawer", !!field && field.height >= 44);
     const engine = await page.evaluate(async () => (await fetch("/world/engine.js")).text());
     check("drawing pauses offscreen and in the background", engine.includes("cullObjects") && engine.includes("document.hidden") && engine.includes("/world/pet-atlas.png") && !engine.includes("three"));
     check("no page errors", errors.length === 0, errors.join(" | "));

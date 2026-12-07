@@ -62,8 +62,8 @@ await A.page.waitForTimeout(3500);
 const hud = await A.page.evaluate(() => {
   const label = (node) => ((node.querySelector(".btn-label") || node).textContent || "").trim();
   return {
-    left: [...document.querySelectorAll(".rail-left .rail-btn")].map(label),
-    right: [...document.querySelectorAll(".rail-right .rail-btn")].map(label),
+    left: [...document.querySelectorAll("#tabBar .tab-btn")].map(label),
+    right: [...document.querySelectorAll("#camCluster .cam-btn")].map(label),
     weather: (document.getElementById("weatherChip").textContent || "").trim(),
     home: (document.getElementById("homeName").textContent || "").trim(),
     days: (document.getElementById("homeDays").textContent || "").trim(),
@@ -71,8 +71,8 @@ const hud = await A.page.evaluate(() => {
     look: window.__orbitMap.lookState()
   };
 });
-check("left rail entries", hud.left.join(",") === "建造,田地,猫咪,记录", hud.left.join(","));
-check("right rail entries", hud.right.length === 4 && hud.right.includes("互动") && hud.right.includes("跟随"), hud.right.join(","));
+check("tab bar entries", hud.left.join(",") === "生活,建造,互动,手账,背包", hud.left.join(","));
+check("camera cluster entries", hud.right.length === 4 && hud.right.includes("全景") && hud.right.includes("跟随"), hud.right.join(","));
 check("weather chip filled", hud.weather.length >= 5 && hud.weather.includes("·"), hud.weather);
 check("home chip filled", hud.home.length > 0 && hud.home !== "ORBIT · OUR LIFE", hud.home + " / " + hud.days);
 check("canvas is fullscreen", Math.abs(hud.mapH - 844) <= 1, String(hud.mapH));
