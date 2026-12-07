@@ -1,7 +1,57 @@
+import { canStep, normalizeTerrain, parseTerrain, TERRAIN_LINKS, TERRAIN_TYPES } from "./terrain-rules.mjs";
+
 export const STARTER_DUST = 60;
 
+// 第 17.5 阶段：地形编辑与星尘日收入常量（数值口径见 DEVELOPMENT_STATUS 17.5）。
+export const TERRAIN_EDIT_COST = 2;
+export const TERRAIN_EDIT_MAX_Z = 2;
+export const DUST_INCOME = {
+  harvest: { amount: 2, cap: 10 },
+  craft: { amount: 1, cap: 5 },
+  checkin: { amount: 1, cap: 1 }
+};
+
+// 与 life-rules 的 dayKey 同口径：北京时间（UTC+8）的日期串。
+export function dustDayKey(now) {
+  const shifted = new Date(Number(now) + 8 * 3600 * 1000);
+  const y = shifted.getUTCFullYear();
+  const m = String(shifted.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(shifted.getUTCDate()).padStart(2, "0");
+  return y + "-" + m + "-" + d;
+}
+
+export function emptyDustDay() {
+  return { day: "", harvest: 0, craft: 0, checkin: 0 };
+}
+
+// 跨日则计数清零并切换到今天；同日原样保留。纯函数，不改入参。
+export function rollDustDay(state, now) {
+  const day = dustDayKey(now);
+  if (state && state.day === day) {
+    return {
+      day,
+      harvest: Math.max(0, Number(state.harvest) || 0),
+      craft: Math.max(0, Number(state.craft) || 0),
+      checkin: Math.max(0, Number(state.checkin) || 0)
+    };
+  }
+  return { day, harvest: 0, craft: 0, checkin: 0 };
+}
+
+// 星尘日收入裁决：kind = harvest | craft | checkin。返回 { award, state }，
+// award 已按每日上限截断；state 为应落库的新计数（跨日重置也会体现在
+// state.day 上，由调用方决定是否持久化）。
+export function applyDustAward(state, kind, now) {
+  const next = rollDustDay(state, now);
+  const rule = DUST_INCOME[kind];
+  if (!rule) return { award: 0, state: next };
+  const award = Math.max(0, Math.min(rule.amount, rule.cap - (next[kind] || 0)));
+  next[kind] = (next[kind] || 0) + award;
+  return { award, state: next };
+}
+
 export function starterDoc() {
-  return { revision: 0, stage: 0, dust: STARTER_DUST, floorId: "floor-wood", wallId: "wall-plain", stock: {}, placed: [] };
+  return { revision: 0, stage: 0, dust: STARTER_DUST, floorId: "floor-wood", wallId: "wall-plain", stock: {}, placed: [], terrain: {} };
 }
 
 export function rotatedSize(item, rot) {
@@ -42,7 +92,178 @@ export function placementIssue(spec) {
     const used = new Set(cellsFor(other.x, other.y, otherSize.w, otherSize.h).map((cell) => cell.x + ":" + cell.y));
     if (cells.some((cell) => used.has(cell.x + ":" + cell.y))) return "和已经放下的东西重叠了。";
   }
+  if (spec.terrain && spec.item.kind !== "bridge") {
+    for (const cell of cells) {
+      const t = spec.terrain.cellAt(cell.x, cell.y);
+      if ((t.t === "water" || t.pass === "water") && t.link !== "deck") return "不能放在水里。";
+      if (t.pass === "block" && t.link !== "deck") return "这块地放不了东西。";
+    }
+  }
   return "";
+}
+
+const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+// 有效地形数据：地图基础地形 + 情侣 terrain 编辑 + 已放置桥梁/台阶的叠加层，
+// 合并成一份可直接喂给 parseTerrain 的 { version, default, cells }。
+// 服务端校验与引擎端（map-engine.mjs 内联同版）共用同一语义：
+// 桥占格 link=deck 且可步行，台阶占格 link=stairs。
+export function effectiveTerrainData(baseTerrain, edits, placed, catalogById, mapId) {
+  const base = normalizeTerrain(baseTerrain);
+  const def = base ? base.default : { t: "grass", z: 0, top: "grass", face: "soil", pass: "walk", link: "none", deckPeak: 0.85 };
+  const cells = {};
+  if (base) for (const [key, cell] of Object.entries(base.cells)) cells[key] = Object.assign({}, cell);
+  const applyCell = (key, patch) => {
+    const cell = Object.assign({}, cells[key] || def);
+    if (patch.z != null && Number.isFinite(Number(patch.z))) cell.z = Math.min(3, Math.max(0, Math.round(Number(patch.z))));
+    if (patch.t && TERRAIN_TYPES.includes(patch.t)) {
+      cell.t = patch.t;
+      if (patch.t === "water") cell.pass = "water";
+      else if (cell.pass === "water") cell.pass = "walk";
+    }
+    if (patch.link && TERRAIN_LINKS.includes(patch.link)) cell.link = patch.link;
+    if (patch.pass === "walk" || patch.pass === "block" || patch.pass === "water") cell.pass = patch.pass;
+    cells[key] = cell;
+  };
+  if (edits && typeof edits === "object") {
+    for (const [key, patch] of Object.entries(edits)) {
+      if (!/^-?\d+,-?\d+$/.test(key) || !patch || typeof patch !== "object") continue;
+      applyCell(key, patch);
+    }
+  }
+  for (const entry of placed || []) {
+    if (!entry || entry.mapId !== mapId) continue;
+    const item = catalogById && catalogById.get(entry.itemId);
+    if (!item || (item.kind !== "bridge" && item.kind !== "stairs")) continue;
+    const size = rotatedSize(item, entry.rot);
+    if (!size) continue;
+    for (const cell of cellsFor(entry.x, entry.y, size.w, size.h)) {
+      if (item.kind === "bridge") applyCell(cell.x + "," + cell.y, { link: "deck", pass: "walk" });
+      else applyCell(cell.x + "," + cell.y, { link: "stairs" });
+    }
+  }
+  return { version: 1, default: def, cells };
+}
+
+// 物体阻挡网格（模板挡格 + 已放置的挡路物），供连通性 flood fill 使用。
+function objectGrid(map, blockers, placed, catalogById, mapId, ignoreId) {
+  const grid = Array.from({ length: map.rows }, () => Array(map.cols).fill(false));
+  const mark = (x, y, w, h) => {
+    for (let dy = 0; dy < h; dy += 1) {
+      for (let dx = 0; dx < w; dx += 1) {
+        const gx = x + dx;
+        const gy = y + dy;
+        if (gx >= 0 && gy >= 0 && gx < map.cols && gy < map.rows) grid[gy][gx] = true;
+      }
+    }
+  };
+  for (const block of blockers || []) mark(block.x, block.y, block.w, block.h);
+  for (const entry of placed || []) {
+    if (!entry || entry.id === ignoreId || entry.mapId !== mapId) continue;
+    const item = catalogById && catalogById.get(entry.itemId);
+    if (!item || !item.blocks) continue;
+    const size = rotatedSize(item, entry.rot);
+    if (size) mark(entry.x, entry.y, size.w, size.h);
+  }
+  return grid;
+}
+
+// 连通性验证：从住宅入口（door）出发按 canStep flood fill。
+// full=true 时要求所有可步行格都可达（地形编辑用，防抬出孤岛）；
+// 关键点（入口/出生点/互动点/农田）必须可达；已放置挡路物的站立格
+// （相邻格至少一格可达）与不挡路物的占格本身必须可达。
+export function connectivityIssue(parsed, grid, pack, placed, catalogById, mapId, full) {
+  const door = pack && pack.door;
+  if (!door || !parsed) return "";
+  const visited = new Set([door.x + "," + door.y]);
+  const queue = [{ x: door.x, y: door.y }];
+  while (queue.length) {
+    const cur = queue.shift();
+    for (const [dx, dy] of DIRS) {
+      const nx = cur.x + dx;
+      const ny = cur.y + dy;
+      const key = nx + "," + ny;
+      if (visited.has(key)) continue;
+      if (nx < 0 || ny < 0 || nx >= parsed.cols || ny >= parsed.rows) continue;
+      if (grid[ny][nx]) continue;
+      if (!canStep(parsed, cur, { x: nx, y: ny })) continue;
+      visited.add(key);
+      queue.push({ x: nx, y: ny });
+    }
+  }
+  if (full) {
+    for (let y = 0; y < parsed.rows; y += 1) {
+      for (let x = 0; x < parsed.cols; x += 1) {
+        if (grid[y][x]) continue;
+        const cell = parsed.cellAt(x, y);
+        const walkable = cell.link === "deck" || (cell.pass === "walk" && cell.t !== "water");
+        if (walkable && !visited.has(x + "," + y)) return "这样改会有一块地方走不过去。";
+      }
+    }
+  }
+  for (const point of (pack && pack.points) || []) {
+    if (!visited.has(point.x + "," + point.y)) return "这样改会把重要的地方隔开。";
+  }
+  for (const entry of placed || []) {
+    if (!entry || entry.mapId !== mapId) continue;
+    const item = catalogById && catalogById.get(entry.itemId);
+    if (!item) continue;
+    const size = rotatedSize(item, entry.rot);
+    if (!size) continue;
+    const cells = cellsFor(entry.x, entry.y, size.w, size.h);
+    if (!item.blocks) {
+      if (cells.some((cell) => !visited.has(cell.x + "," + cell.y))) return "这样改会把已经放下的东西隔开。";
+      continue;
+    }
+    const around = new Set();
+    for (const cell of cells) {
+      for (const [dx, dy] of DIRS) {
+        const nx = cell.x + dx;
+        const ny = cell.y + dy;
+        if (nx < 0 || ny < 0 || nx >= parsed.cols || ny >= parsed.rows) continue;
+        if (cells.some((other) => other.x === nx && other.y === ny)) continue;
+        around.add(nx + "," + ny);
+      }
+    }
+    if (around.size && ![...around].some((key) => visited.has(key))) return "这样改会把已经放下的东西隔开。";
+  }
+  return "";
+}
+
+// 桥梁跨度验证：占格必须全是水面（或已是 deck），两端外侧一格必须是
+// 可步行陆地且与桥面端点高差 ≤1。
+export function bridgeIssue(parsed, item, x, y, rot) {
+  const size = rotatedSize(item, rot);
+  if (!size) return "这个方向不能转。";
+  const cells = cellsFor(x, y, size.w, size.h);
+  for (const cell of cells) {
+    const t = parsed.cellAt(cell.x, cell.y);
+    if (!((t.t === "water" || t.pass === "water") || t.link === "deck")) return "桥只能架在水面上。";
+  }
+  const baseZ = parsed.cellAt(cells[0].x, cells[0].y).z;
+  const ends = size.w >= size.h
+    ? [{ x: x - 1, y }, { x: x + size.w, y }]
+    : [{ x, y: y - 1 }, { x, y: y + size.h }];
+  for (const end of ends) {
+    if (!parsed.inBounds(end.x, end.y)) return "桥的一头没有落到岸上。";
+    const t = parsed.cellAt(end.x, end.y);
+    if (t.t === "water" || t.pass === "water" || t.pass === "block") return "桥的一头没有落到岸上。";
+    if (Math.abs(t.z - baseZ) > 1) return "桥的两头和岸的高差太大了。";
+  }
+  return "";
+}
+
+// 台阶位置验证：台阶格本身或任一相邻格与它高差恰为 1。
+export function stairsIssue(parsed, x, y) {
+  const cell = parsed.cellAt(x, y);
+  if (cell.t === "water" || cell.pass === "water") return "台阶不能放在水里。";
+  for (const [dx, dy] of DIRS) {
+    const nx = x + dx;
+    const ny = y + dy;
+    if (!parsed.inBounds(nx, ny)) continue;
+    if (Math.abs(parsed.cellAt(nx, ny).z - cell.z) === 1) return "";
+  }
+  return "台阶要放在有一格落差的边上。";
 }
 
 function cloneDoc(doc) {
@@ -53,8 +274,25 @@ function cloneDoc(doc) {
     floorId: doc.floorId,
     wallId: doc.wallId,
     stock: Object.assign({}, doc.stock || {}),
-    placed: (doc.placed || []).map((item) => Object.assign({}, item))
+    placed: (doc.placed || []).map((item) => Object.assign({}, item)),
+    terrain: cloneTerrain(doc.terrain)
   };
+}
+
+// 情侣地形编辑层深拷贝：{ [mapId]: { "x,y": { z?, t?, link? } } }。
+// 旧存档没有 terrain 字段时按空编辑处理。
+export function cloneTerrain(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [mapId, cells] of Object.entries(raw)) {
+    if (!cells || typeof cells !== "object" || Array.isArray(cells)) continue;
+    const copy = {};
+    for (const [key, cell] of Object.entries(cells)) {
+      if (cell && typeof cell === "object" && !Array.isArray(cell)) copy[key] = Object.assign({}, cell);
+    }
+    out[mapId] = copy;
+  }
+  return out;
 }
 
 function fail(code, message) {
@@ -84,6 +322,20 @@ export function applyBuild(doc, op, ctx) {
     if (!item) return fail("UNKNOWN", "目录里没有这件东西。");
     if (item.unlockStage > next.stage) return fail("LOCKED", "还没有解锁。");
     if (op.op === "place" && next.placed.length >= stage.placeLimit) return fail("LIMIT", "这一阶段已经放满了。");
+    const size = rotatedSize(item, op.rot);
+    // 第 17.5 阶段：地形感知校验。ctx.terrain[mapId] 为该图的校验包
+    // （基础地形 + 关键点），缺省时退回 17.4 之前的纯平面规则。
+    const pack = (ctx.terrain && ctx.terrain[op.mapId]) || null;
+    const mapSpec = ctx.maps && ctx.maps[op.mapId];
+    let effParsed = null;
+    if (pack && mapSpec) {
+      const others = op.op === "move" ? next.placed.filter((entry) => entry.id !== moving.id) : next.placed;
+      effParsed = parseTerrain({
+        cols: mapSpec.cols,
+        rows: mapSpec.rows,
+        terrain: effectiveTerrainData(pack.data, (next.terrain || {})[op.mapId], others, byId, op.mapId)
+      });
+    }
     const issue = placementIssue({
       item,
       mapId: op.mapId,
@@ -94,10 +346,31 @@ export function applyBuild(doc, op, ctx) {
       blockers: (ctx.blockers && ctx.blockers[op.mapId]) || [],
       placed: next.placed,
       ignoreId: moving ? moving.id : "",
-      catalogById: byId
+      catalogById: byId,
+      terrain: effParsed
     });
     if (issue) return fail("BLOCKED", issue);
-    const size = rotatedSize(item, op.rot);
+    if (effParsed && size && item.kind === "bridge") {
+      const span = bridgeIssue(effParsed, item, op.x, op.y, op.rot);
+      if (span) return fail("BRIDGE_SPAN", span);
+    }
+    if (effParsed && size && item.kind === "stairs") {
+      const flat = stairsIssue(effParsed, op.x, op.y);
+      if (flat) return fail("STAIRS_FLAT", flat);
+    }
+    if (effParsed && size && (item.kind === "bridge" || item.kind === "stairs")) {
+      // 放下桥/台阶后关键点仍须连通（桥面与台阶计入有效地图）。
+      const trial = op.op === "move"
+        ? next.placed.map((entry) => entry.id === moving.id ? Object.assign({}, entry, { mapId: op.mapId, x: op.x, y: op.y, rot: size.rot }) : entry)
+        : next.placed.concat([{ id: "__trial", itemId: item.id, mapId: op.mapId, x: op.x, y: op.y, rot: size.rot }]);
+      const trialParsed = parseTerrain({
+        cols: mapSpec.cols,
+        rows: mapSpec.rows,
+        terrain: effectiveTerrainData(pack.data, (next.terrain || {})[op.mapId], trial, byId, op.mapId)
+      });
+      const trap = connectivityIssue(trialParsed, objectGrid(mapSpec, (ctx.blockers && ctx.blockers[op.mapId]) || [], trial, byId, op.mapId, ""), pack, trial, byId, op.mapId, false);
+      if (trap) return fail("TERRAIN_TRAP", trap);
+    }
     if (op.op === "place") {
       const owned = next.stock[item.id] || 0;
       if (owned > 0) {
@@ -118,6 +391,23 @@ export function applyBuild(doc, op, ctx) {
   if (op.op === "recycle") {
     const index = next.placed.findIndex((item) => item.id === op.placedId);
     if (index < 0) return fail("MISSING", "这件东西已经不在了。");
+    const target = next.placed[index];
+    const targetItem = byId.get(target.itemId);
+    const pack = (ctx.terrain && ctx.terrain[target.mapId]) || null;
+    if (pack && targetItem && (targetItem.kind === "bridge" || targetItem.kind === "stairs")) {
+      // 收走桥/台阶可能把对岸隔开：先按收走后的有效地图验连通性。
+      const rest = next.placed.filter((entry) => entry.id !== target.id);
+      const mapSpec = ctx.maps && ctx.maps[target.mapId];
+      if (mapSpec) {
+        const restParsed = parseTerrain({
+          cols: mapSpec.cols,
+          rows: mapSpec.rows,
+          terrain: effectiveTerrainData(pack.data, (next.terrain || {})[target.mapId], rest, byId, target.mapId)
+        });
+        const trap = connectivityIssue(restParsed, objectGrid(mapSpec, (ctx.blockers && ctx.blockers[target.mapId]) || [], rest, byId, target.mapId, ""), pack, rest, byId, target.mapId, false);
+        if (trap) return fail("TERRAIN_TRAP", "先留着它，对岸还有地方要过去。");
+      }
+    }
     const [removed] = next.placed.splice(index, 1);
     next.stock[removed.itemId] = (next.stock[removed.itemId] || 0) + 1;
     next.revision += 1;
@@ -135,6 +425,81 @@ export function applyBuild(doc, op, ctx) {
     else next.floorId = surface.id;
     next.revision += 1;
     return done(next, surface.kind === "wall" ? "墙纸已换好。" : "地板已换好。");
+  }
+  if (op.op === "terrain") {
+    const pack = (ctx.terrain && ctx.terrain[op.mapId]) || null;
+    const mapSpec = ctx.maps && ctx.maps[op.mapId];
+    if (!pack || !mapSpec) return fail("MAP", "这张场景不能改地形。");
+    const x = op.x;
+    const y = op.y;
+    if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= mapSpec.cols || y >= mapSpec.rows) return fail("BOUNDS", "已经到可放置范围外面了。");
+    const key = x + "," + y;
+    for (const entry of next.placed) {
+      if (entry.mapId !== op.mapId) continue;
+      const placedItem = byId.get(entry.itemId);
+      const placedSize = placedItem && rotatedSize(placedItem, entry.rot);
+      if (placedSize && cellsFor(entry.x, entry.y, placedSize.w, placedSize.h).some((cell) => cell.x === x && cell.y === y)) {
+        return fail("BUILDING_SUNK", "这格上面有东西，先把它挪开。");
+      }
+    }
+    if (((ctx.blockers && ctx.blockers[op.mapId]) || []).some((block) => covers(block, x, y))) {
+      return fail("BUILDING_SUNK", "这格上面有建筑，不能改地形。");
+    }
+    const editsBefore = (next.terrain || {})[op.mapId] || {};
+    const baseParsed = parseTerrain({ cols: mapSpec.cols, rows: mapSpec.rows, terrain: pack.data });
+    const beforeParsed = parseTerrain({
+      cols: mapSpec.cols,
+      rows: mapSpec.rows,
+      terrain: effectiveTerrainData(pack.data, editsBefore, next.placed, byId, op.mapId)
+    });
+    const current = beforeParsed.cellAt(x, y);
+    const baseCell = baseParsed.cellAt(x, y);
+    let patch = null;
+    if (op.set && typeof op.set === "object" && !Array.isArray(op.set)) {
+      if (op.set.clear === true) patch = { clear: true };
+      else {
+        patch = {};
+        if (op.set.z != null && Number.isFinite(Number(op.set.z))) patch.z = Math.min(TERRAIN_EDIT_MAX_Z, Math.max(0, Math.round(Number(op.set.z))));
+        if (op.set.t && ["grass", "soil", "sand", "road"].includes(op.set.t)) patch.t = op.set.t;
+        if (op.set.link && ["none", "stairs", "ramp"].includes(op.set.link)) patch.link = op.set.link;
+        if (!Object.keys(patch).length) patch = null;
+      }
+    } else if (op.dz === 1 || op.dz === -1) {
+      patch = { z: Math.min(TERRAIN_EDIT_MAX_Z, Math.max(0, current.z + op.dz)) };
+    }
+    if (!patch) return fail("BAD", "没有说清要怎么改。");
+    const guardCells = new Set(((pack && pack.guards) || []).map((point) => point.x + "," + point.y));
+    if (patch.clear !== true && patch.z != null && patch.z !== current.z && guardCells.has(key)) {
+      return fail("TERRAIN_TRAP", "入口和出生点不能改高低。");
+    }
+    const prevEdit = editsBefore[key] || null;
+    let nextEdit = null;
+    if (patch.clear !== true) {
+      nextEdit = Object.assign({}, prevEdit || {});
+      for (const field of ["z", "t", "link"]) {
+        if (patch[field] == null) continue;
+        if (patch[field] === baseCell[field]) delete nextEdit[field];
+        else nextEdit[field] = patch[field];
+      }
+      if (!Object.keys(nextEdit).length) nextEdit = null;
+    }
+    if (JSON.stringify(prevEdit) === JSON.stringify(nextEdit)) return done(next, "这格已经是这样了。", true);
+    if (next.dust < TERRAIN_EDIT_COST) return fail("NEED_DUST", "星尘不够。");
+    const edits = Object.assign({}, editsBefore);
+    if (nextEdit) edits[key] = nextEdit;
+    else delete edits[key];
+    if (!next.terrain) next.terrain = {};
+    next.terrain[op.mapId] = edits;
+    const afterParsed = parseTerrain({
+      cols: mapSpec.cols,
+      rows: mapSpec.rows,
+      terrain: effectiveTerrainData(pack.data, edits, next.placed, byId, op.mapId)
+    });
+    const trap = connectivityIssue(afterParsed, objectGrid(mapSpec, (ctx.blockers && ctx.blockers[op.mapId]) || [], next.placed, byId, op.mapId, ""), pack, next.placed, byId, op.mapId, true);
+    if (trap) return fail("TERRAIN_TRAP", trap);
+    next.dust -= TERRAIN_EDIT_COST;
+    next.revision += 1;
+    return done(next, "地形改好了。");
   }
   if (op.op === "expand") {
     const upcoming = (ctx.stages || []).find((item) => item.id === next.stage + 1);

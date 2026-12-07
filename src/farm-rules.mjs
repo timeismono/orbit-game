@@ -1,4 +1,6 @@
-const BANNED = ["coupleId", "qty", "amount", "dust", "balance", "cost", "items", "plantedAt", "resources", "yield", "stock", "ready", "gatherAt"];
+import { applyDustAward } from "./build-rules.mjs";
+
+const BANNED = ["coupleId", "qty", "amount", "dust", "balance", "cost", "items", "plantedAt", "resources", "yield", "stock", "ready", "gatherAt", "dustDay", "dustHarvest", "dustCraft", "dustCheckin", "lastDustDay"];
 
 function clone(doc) {
   return {
@@ -10,6 +12,13 @@ function clone(doc) {
       gatherAt: doc.farm && doc.farm.gatherAt || 0,
       memories: ((doc.farm && doc.farm.memories) || []).map((item) => Object.assign({}, item)),
       plots: Object.fromEntries(Object.entries((doc.farm && doc.farm.plots) || {}).map(([id, plot]) => [id, Object.assign({}, plot)]))
+    },
+    // 第 17.5 阶段：星尘日收入计数（与 build/life 共用 couple_builds 三列）。
+    dustDay: {
+      day: (doc.dustDay && doc.dustDay.day) || "",
+      harvest: Math.max(0, Number(doc.dustDay && doc.dustDay.harvest) || 0),
+      craft: Math.max(0, Number(doc.dustDay && doc.dustDay.craft) || 0),
+      checkin: Math.max(0, Number(doc.dustDay && doc.dustDay.checkin) || 0)
     }
   };
 }
@@ -106,6 +115,13 @@ export function applyFarm(doc, op, ctx, now) {
     if (!plot || !crop) return fail("MISSING", "这里没有可以收的东西。");
     if (!growthOf(crop, plot, now).ready) return fail("EARLY", "还没熟。刷新也不会变多。");
     gain(next.resources, crop.yieldId, crop.yieldQty, logs, "收获");
+    // 第 17.5 阶段：收获成熟作物给星尘（每日上限见 build-rules DUST_INCOME）。
+    const harvestAward = applyDustAward(next.dustDay, "harvest", now);
+    next.dustDay = harvestAward.state;
+    if (harvestAward.award > 0) {
+      next.dust += harvestAward.award;
+      logs.push({ kind: "gain", resourceId: "dust", amount: harvestAward.award, reason: "收获" });
+    }
     const seen = next.farm.memories.some((item) => item.cropId === crop.id);
     if (!seen && crop.memory) {
       next.farm.memories.push({ id: ctx.memoryId, cropId: crop.id, title: crop.memory, note: crop.name, at: now });
@@ -133,6 +149,13 @@ export function applyFarm(doc, op, ctx, now) {
     if (!payCosts(next.resources, recipe.inputs, logs, "制作")) return fail("NEED", "材料还不够，可以慢慢攒。");
     if (recipe.outputType === "stock") next.stock[recipe.outputId] = (next.stock[recipe.outputId] || 0) + recipe.outputQty;
     else gain(next.resources, recipe.outputId, recipe.outputQty, logs, "制作");
+    // 第 17.5 阶段：工作台制作完成给星尘（每日上限见 build-rules DUST_INCOME）。
+    const craftAward = applyDustAward(next.dustDay, "craft", now);
+    next.dustDay = craftAward.state;
+    if (craftAward.award > 0) {
+      next.dust += craftAward.award;
+      logs.push({ kind: "gain", resourceId: "dust", amount: craftAward.award, reason: "制作" });
+    }
     next.revision += 1;
     return done(next, "做成了" + recipe.name + "。", logs);
   }

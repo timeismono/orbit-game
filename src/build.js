@@ -1,4 +1,5 @@
 import { STARTER_DUST, applyBuild } from "./build-rules.mjs";
+import { normalizeTerrain } from "./terrain-rules.mjs";
 import { recordMoment } from "./life.js";
 import { currentAuth, fail, json, newId } from "./session.js";
 
@@ -57,10 +58,13 @@ function stageOf(row) {
 function docOf(row) {
   let stock = {};
   let placed = [];
+  let terrain = {};
   try { stock = JSON.parse(row.stock_json || "{}") || {}; } catch { stock = {}; }
   try { placed = JSON.parse(row.placed_json || "[]") || []; } catch { placed = []; }
+  try { terrain = JSON.parse(row.terrain_json || "{}") || {}; } catch { terrain = {}; }
   if (!stock || typeof stock !== "object" || Array.isArray(stock)) stock = {};
   if (!Array.isArray(placed)) placed = [];
+  if (!terrain || typeof terrain !== "object" || Array.isArray(terrain)) terrain = {};
   return {
     revision: Number(row.revision) || 0,
     stage: Number(row.stage) || 0,
@@ -68,7 +72,8 @@ function docOf(row) {
     floorId: row.floor_id || "floor-wood",
     wallId: row.wall_id || "wall-plain",
     stock,
-    placed
+    placed,
+    terrain
   };
 }
 async function memberOf(env, userId) {
@@ -88,25 +93,88 @@ async function catalog(env) {
   const stages = await env.DB.prepare(
     "SELECT id, name, summary, cost, place_limit, status FROM world_build_stages ORDER BY id"
   ).all();
-  const maps = await env.DB.prepare(
-    "SELECT id, cols, rows FROM world_maps WHERE published = 1"
-  ).all();
   const blocks = await env.DB.prepare(
     "SELECT map_id, x, y, w, h FROM world_map_objects WHERE blocks = 1 OR layer = 'collision'"
   ).all();
   const mapBook = {};
-  for (const row of rowsOf(maps)) mapBook[row.id] = { cols: Number(row.cols) || 0, rows: Number(row.rows) || 0 };
+  const terrainPacks = {};
+  // 第 17.5 阶段：地形校验包（基础地形 + 关键点）。world_maps.terrain_json
+  // 与 world_farm_plots 在未执行对应 SQL 的库上可能不存在，全部走降级：
+  // 没有基础地形时按全平地校验，没有校验包的地图不开放地形编辑。
+  let mapRows = [];
+  try {
+    const maps = await env.DB.prepare(
+      "SELECT id, cols, rows, terrain_json FROM world_maps WHERE published = 1"
+    ).all();
+    mapRows = rowsOf(maps);
+  } catch {
+    const maps = await env.DB.prepare(
+      "SELECT id, cols, rows FROM world_maps WHERE published = 1"
+    ).all();
+    mapRows = rowsOf(maps);
+  }
+  for (const row of mapRows) mapBook[row.id] = { cols: Number(row.cols) || 0, rows: Number(row.rows) || 0 };
   const blockers = {};
   for (const row of rowsOf(blocks)) {
     if (!blockers[row.map_id]) blockers[row.map_id] = [];
     blockers[row.map_id].push({ x: Number(row.x) || 0, y: Number(row.y) || 0, w: Number(row.w) || 1, h: Number(row.h) || 1 });
   }
+  const homeMaps = ["yard-1", "house-1"];
+  const keyRows = await env.DB.prepare(
+    "SELECT map_id, x, y, layer, interact_json FROM world_map_objects WHERE map_id IN ('yard-1', 'house-1') AND (layer = 'interaction' OR layer = 'character')"
+  ).all();
+  const packOf = (mapId) => {
+    if (!terrainPacks[mapId]) terrainPacks[mapId] = { data: null, door: null, guards: [], points: [] };
+    return terrainPacks[mapId];
+  };
+  const seenPoint = new Set();
+  const addPoint = (mapId, point, guard) => {
+    const pack = packOf(mapId);
+    const key = mapId + ":" + point.x + "," + point.y;
+    if (!seenPoint.has(key)) {
+      seenPoint.add(key);
+      pack.points.push(point);
+    }
+    if (guard) pack.guards.push(point);
+  };
+  for (const row of mapRows) {
+    if (!homeMaps.includes(row.id)) continue;
+    packOf(row.id).data = normalizeTerrain(row.terrain_json || "");
+  }
+  for (const row of rowsOf(keyRows)) {
+    const mapId = row.map_id;
+    if (!homeMaps.includes(mapId)) continue;
+    if (row.layer === "character") {
+      addPoint(mapId, { x: Number(row.x) || 0, y: Number(row.y) || 0 }, true);
+      continue;
+    }
+    let interact = null;
+    try { interact = JSON.parse(row.interact_json || ""); } catch { interact = null; }
+    const spot = interact && interact.spot;
+    if (!spot || !Number.isInteger(spot.x) || !Number.isInteger(spot.y)) continue;
+    const point = { x: spot.x, y: spot.y };
+    addPoint(mapId, point, false);
+    if (interact.type === "house") {
+      packOf(mapId).door = point;
+      packOf(mapId).guards.push(point);
+    }
+  }
+  try {
+    const plots = await env.DB.prepare(
+      "SELECT map_id, x, y FROM world_farm_plots"
+    ).all();
+    for (const row of rowsOf(plots)) {
+      if (!homeMaps.includes(row.map_id)) continue;
+      addPoint(row.map_id, { x: Number(row.x) || 0, y: Number(row.y) || 0 }, false);
+    }
+  } catch { /* 农田目录未写入时跳过农田关键点。 */ }
   return {
     items: rowsOf(items).map(itemOf),
     surfaces: rowsOf(surfaces).map(surfaceOf),
     stages: rowsOf(stages).map(stageOf),
     maps: mapBook,
-    blockers
+    blockers,
+    terrain: terrainPacks
   };
 }
 async function ensureDoc(env, coupleId) {
@@ -116,9 +184,17 @@ async function ensureDoc(env, coupleId) {
       (couple_id, revision, stage, dust, floor_id, wall_id, stock_json, placed_json, updated_at)
      VALUES (?1, 0, 0, ?2, 'floor-wood', 'wall-plain', '{}', '[]', ?3)`
   ).bind(coupleId, STARTER_DUST, now).run();
-  const row = await env.DB.prepare(
-    "SELECT revision, stage, dust, floor_id, wall_id, stock_json, placed_json FROM couple_builds WHERE couple_id = ?1"
-  ).bind(coupleId).first();
+  let row = null;
+  try {
+    row = await env.DB.prepare(
+      "SELECT revision, stage, dust, floor_id, wall_id, stock_json, placed_json, terrain_json FROM couple_builds WHERE couple_id = ?1"
+    ).bind(coupleId).first();
+  } catch {
+    // couple_builds.terrain_json 未写入的库（17.5 SQL 未执行）走旧列集。
+    row = await env.DB.prepare(
+      "SELECT revision, stage, dust, floor_id, wall_id, stock_json, placed_json FROM couple_builds WHERE couple_id = ?1"
+    ).bind(coupleId).first();
+  }
   return row ? docOf(row) : null;
 }
 function viewOf(doc, book, message) {
@@ -135,6 +211,7 @@ function viewOf(doc, book, message) {
     wallId: doc.wallId,
     stock: doc.stock,
     placed: doc.placed,
+    terrain: doc.terrain || {},
     catalog: book.items,
     surfaces: book.surfaces,
     stages: book.stages
@@ -179,6 +256,7 @@ export async function handleBuild(request, env) {
       stages: book.stages,
       maps: book.maps,
       blockers: book.blockers,
+      terrain: book.terrain,
       id: newId("p")
     });
     if (!result.ok) {
@@ -186,23 +264,45 @@ export async function handleBuild(request, env) {
       return fail(result.message, status, result.code);
     }
     if (!result.unchanged) {
-      const wrote = await env.DB.prepare(
-        `UPDATE couple_builds
-         SET revision = ?1, stage = ?2, dust = ?3, floor_id = ?4, wall_id = ?5,
-             stock_json = ?6, placed_json = ?7, updated_at = ?8
-         WHERE couple_id = ?9 AND revision = ?10`
-      ).bind(
-        result.doc.revision,
-        result.doc.stage,
-        result.doc.dust,
-        result.doc.floorId,
-        result.doc.wallId,
-        JSON.stringify(result.doc.stock),
-        JSON.stringify(result.doc.placed),
-        Date.now(),
-        member.couple_id,
-        doc.revision
-      ).run();
+      let wrote = null;
+      try {
+        wrote = await env.DB.prepare(
+          `UPDATE couple_builds
+           SET revision = ?1, stage = ?2, dust = ?3, floor_id = ?4, wall_id = ?5,
+               stock_json = ?6, placed_json = ?7, terrain_json = ?8, updated_at = ?9
+           WHERE couple_id = ?10 AND revision = ?11`
+        ).bind(
+          result.doc.revision,
+          result.doc.stage,
+          result.doc.dust,
+          result.doc.floorId,
+          result.doc.wallId,
+          JSON.stringify(result.doc.stock),
+          JSON.stringify(result.doc.placed),
+          JSON.stringify(result.doc.terrain || {}),
+          Date.now(),
+          member.couple_id,
+          doc.revision
+        ).run();
+      } catch {
+        wrote = await env.DB.prepare(
+          `UPDATE couple_builds
+           SET revision = ?1, stage = ?2, dust = ?3, floor_id = ?4, wall_id = ?5,
+               stock_json = ?6, placed_json = ?7, updated_at = ?8
+           WHERE couple_id = ?9 AND revision = ?10`
+        ).bind(
+          result.doc.revision,
+          result.doc.stage,
+          result.doc.dust,
+          result.doc.floorId,
+          result.doc.wallId,
+          JSON.stringify(result.doc.stock),
+          JSON.stringify(result.doc.placed),
+          Date.now(),
+          member.couple_id,
+          doc.revision
+        ).run();
+      }
       if (!saved(wrote)) return fail("布局刚刚被改过，请再看一次。", 409, "CONFLICT");
       await env.DB.prepare(
         "INSERT INTO couple_events (id, couple_id, actor_id, kind, detail, created_at) VALUES (?1,?2,?3,'build','更新了家园布置',?4)"

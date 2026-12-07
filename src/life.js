@@ -1,3 +1,4 @@
+import { applyDustAward } from "./build-rules.mjs";
 import { canSee, dayKey, planLife, todayPrompt } from "./life-rules.mjs";
 import { cleanText, currentAuth, fail, json, newId } from "./session.js";
 
@@ -232,6 +233,64 @@ async function trimAlbum(env, coupleId) {
     await env.DB.prepare("DELETE FROM couple_album WHERE id = ?1 AND couple_id = ?2").bind(row.id, coupleId).run();
   }
 }
+// 第 17.5 阶段：每日打卡 +1 星尘。计数存 couple_builds 的星尘日列，
+// 与 farm 收获/制作共用同一套服务端日期判定（applyDustAward）。
+// 打卡行本身每日唯一（planLife 的 ALREADY 与唯一约束），计数是第二层防线；
+// 计数列不存在的库（17.5 SQL 未执行）静默跳过，绝不影响打卡本身。
+async function awardCheckinDust(env, coupleId, actorId, now) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let row = null;
+    try {
+      row = await env.DB.prepare(
+        "SELECT revision, dust, dust_day, dust_harvest, dust_craft, dust_checkin FROM couple_builds WHERE couple_id = ?1"
+      ).bind(coupleId).first();
+    } catch {
+      return;
+    }
+    if (!row) return;
+    const result = applyDustAward({
+      day: row.dust_day || "",
+      harvest: Number(row.dust_harvest) || 0,
+      craft: Number(row.dust_craft) || 0,
+      checkin: Number(row.dust_checkin) || 0
+    }, "checkin", now);
+    if (!result.award) return;
+    const wrote = await env.DB.prepare(
+      `UPDATE couple_builds
+       SET dust = ?1, dust_day = ?2, dust_harvest = ?3, dust_craft = ?4, dust_checkin = ?5,
+           revision = revision + 1, updated_at = ?6
+       WHERE couple_id = ?7 AND revision = ?8`
+    ).bind(
+      (Number(row.dust) || 0) + result.award,
+      result.state.day,
+      result.state.harvest,
+      result.state.craft,
+      result.state.checkin,
+      now,
+      coupleId,
+      Number(row.revision) || 0
+    ).run();
+    if (!saved(wrote)) continue;
+    try {
+      await env.DB.prepare(
+        `INSERT INTO couple_resource_log
+          (id, couple_id, actor_id, kind, resource_id, amount, reason, created_at)
+         VALUES (?1, ?2, ?3, 'gain', 'dust', ?4, '打卡', ?5)`
+      ).bind(newId("g"), coupleId, actorId, result.award, now).run();
+    } catch { /* 流水写不下不影响星尘到账。 */ }
+    try {
+      if (env.ROOMS) {
+        const stub = env.ROOMS.get(env.ROOMS.idFromName(coupleId));
+        await stub.fetch("https://orbit-room/build", {
+          method: "POST",
+          body: JSON.stringify({ type: "build", revision: (Number(row.revision) || 0) + 1 })
+        });
+      }
+    } catch { /* 星尘已经到账，通知失败时刷新仍能看到。 */ }
+    return;
+  }
+}
+
 export async function recordMoment(env, coupleId, authorId, kindId, title, body, now) {
   const kind = await env.DB.prepare("SELECT id, place_id FROM world_life_kinds WHERE id = ?1").bind(kindId).first();
   if (!kind) return false;
@@ -398,6 +457,9 @@ export async function handleLife(request, env) {
         return json(await present(env, member, auth.user.id, book, "今天已经记过了。", "ALREADY"));
       }
       throw error;
+    }
+    if (plan.insert && plan.insert.kindId === "checkin") {
+      try { await awardCheckinDust(env, member.couple_id, auth.user.id, now); } catch { /* 打卡已经记下，星尘失败不回滚。 */ }
     }
     if (!plan.silent) {
       try { await notify(env, member.couple_id, revision === 0 ? 1 : revision + 1, plan.notify); } catch { /* 内容已经保存。 */ }

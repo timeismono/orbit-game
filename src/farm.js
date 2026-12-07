@@ -91,6 +91,13 @@ function docOf(row) {
       gatherAt: Number(farm.gatherAt) || 0,
       memories: Array.isArray(farm.memories) ? farm.memories : [],
       plots
+    },
+    // 第 17.5 阶段：星尘日收入计数（列不存在的旧库读为零值）。
+    dustDay: {
+      day: row.dust_day || "",
+      harvest: Number(row.dust_harvest) || 0,
+      craft: Number(row.dust_craft) || 0,
+      checkin: Number(row.dust_checkin) || 0
     }
   };
 }
@@ -154,9 +161,18 @@ async function ensureDoc(env, coupleId, book) {
       (couple_id, revision, stage, dust, floor_id, wall_id, stock_json, placed_json, updated_at)
      VALUES (?1, 0, 0, ?2, 'floor-wood', 'wall-plain', '{}', '[]', ?3)`
   ).bind(coupleId, STARTER_DUST, now).run();
-  const read = () => env.DB.prepare(
-    "SELECT revision, dust, stock_json, resources_json, farm_json FROM couple_builds WHERE couple_id = ?1"
-  ).bind(coupleId).first();
+  const read = async () => {
+    try {
+      return await env.DB.prepare(
+        "SELECT revision, dust, stock_json, resources_json, farm_json, dust_day, dust_harvest, dust_craft, dust_checkin FROM couple_builds WHERE couple_id = ?1"
+      ).bind(coupleId).first();
+    } catch {
+      // 星尘日计数列未写入的库（17.5 SQL 未执行）走旧列集。
+      return env.DB.prepare(
+        "SELECT revision, dust, stock_json, resources_json, farm_json FROM couple_builds WHERE couple_id = ?1"
+      ).bind(coupleId).first();
+    }
+  };
   let row = await read();
   if (!row) return null;
   let doc = docOf(row);
@@ -312,20 +328,43 @@ export async function handleFarm(request, env) {
       return fail(result.message, status, result.code);
     }
     if (!result.unchanged) {
-      const wrote = await env.DB.prepare(
-        `UPDATE couple_builds
-         SET revision = ?1, dust = ?2, stock_json = ?3, resources_json = ?4, farm_json = ?5, updated_at = ?6
-         WHERE couple_id = ?7 AND revision = ?8`
-      ).bind(
-        result.doc.revision,
-        result.doc.dust,
-        JSON.stringify(result.doc.stock),
-        JSON.stringify(result.doc.resources),
-        JSON.stringify(result.doc.farm),
-        now,
-        member.couple_id,
-        doc.revision
-      ).run();
+      let wrote = null;
+      try {
+        wrote = await env.DB.prepare(
+          `UPDATE couple_builds
+           SET revision = ?1, dust = ?2, stock_json = ?3, resources_json = ?4, farm_json = ?5,
+               dust_day = ?6, dust_harvest = ?7, dust_craft = ?8, dust_checkin = ?9, updated_at = ?10
+           WHERE couple_id = ?11 AND revision = ?12`
+        ).bind(
+          result.doc.revision,
+          result.doc.dust,
+          JSON.stringify(result.doc.stock),
+          JSON.stringify(result.doc.resources),
+          JSON.stringify(result.doc.farm),
+          result.doc.dustDay.day,
+          result.doc.dustDay.harvest,
+          result.doc.dustDay.craft,
+          result.doc.dustDay.checkin,
+          now,
+          member.couple_id,
+          doc.revision
+        ).run();
+      } catch {
+        wrote = await env.DB.prepare(
+          `UPDATE couple_builds
+           SET revision = ?1, dust = ?2, stock_json = ?3, resources_json = ?4, farm_json = ?5, updated_at = ?6
+           WHERE couple_id = ?7 AND revision = ?8`
+        ).bind(
+          result.doc.revision,
+          result.doc.dust,
+          JSON.stringify(result.doc.stock),
+          JSON.stringify(result.doc.resources),
+          JSON.stringify(result.doc.farm),
+          now,
+          member.couple_id,
+          doc.revision
+        ).run();
+      }
       if (!saved(wrote)) return fail("田里刚刚有变化，请再看一次。", 409, "CONFLICT");
       for (const line of result.logs) {
         if (!line || !(line.amount > 0)) continue;
