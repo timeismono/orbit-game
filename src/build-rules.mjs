@@ -106,8 +106,8 @@ const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 // 有效地形数据：地图基础地形 + 情侣 terrain 编辑 + 已放置桥梁/台阶的叠加层，
 // 合并成一份可直接喂给 parseTerrain 的 { version, default, cells }。
-// 服务端校验与引擎端（map-engine.mjs 内联同版）共用同一语义：
-// 桥占格 link=deck 且可步行，台阶占格 link=stairs。
+// 语义（旧世界存档格式定义）：桥占格 link=deck 且可步行，台阶占格 link=stairs。
+// 20.0 起本文件是该语义的唯一实现（客户端镜像已随旧引擎删除）。
 export function effectiveTerrainData(baseTerrain, edits, placed, catalogById, mapId) {
   const base = normalizeTerrain(baseTerrain);
   const def = base ? base.default : { t: "grass", z: 0, top: "grass", face: "soil", pass: "walk", link: "none", deckPeak: 0.85 };

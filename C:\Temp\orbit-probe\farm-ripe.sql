@@ -1,1 +1,0 @@
-UPDATE couple_builds SET farm_json = json_set(farm_json, '$.plots.plot1.plantedAt', 1) WHERE couple_id IN (SELECT m.couple_id FROM couple_members m JOIN users u ON u.id = m.user_id WHERE u.email = 'orbit-farm-mxck6srm-a@example.com' AND m.status = 'active');

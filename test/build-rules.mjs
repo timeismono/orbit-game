@@ -1,5 +1,5 @@
 import { applyBuild, placementIssue, rotatedSize, starterDoc } from "../src/build-rules.mjs";
-import { placementIssue as shownIssue, rotatedSize as shownSize } from "../src/map-engine.mjs";
+// 【20.0 适配】原对 map-engine 客户端镜像函数的 2 条一致性断言随旧引擎删除摘除；本体断言逐字保留。
 
 let failed = 0;
 function check(name, cond) {
@@ -61,8 +61,6 @@ const floor = applyBuild(placed.doc, { op: "surface", revision: 1, surfaceId: "f
 check("floor change is charged once", floor.ok && floor.doc.floorId === "floor-brick" && floor.doc.dust === 46);
 const same = applyBuild(floor.doc, { op: "surface", revision: floor.doc.revision, surfaceId: "floor-brick" }, ctx);
 check("same floor is unchanged", same.ok && same.unchanged && same.doc.dust === 46 && same.doc.revision === floor.doc.revision);
-check("preview uses the same rotation", shownSize(bench, 90).w === rotatedSize(bench, 90).w && shownSize(bench, 90).h === rotatedSize(bench, 90).h);
-check("preview uses the same collision", shownIssue(yard) === placementIssue(yard) && shownIssue(Object.assign({}, yard, { x: 2, y: 2 })) === placementIssue(Object.assign({}, yard, { x: 2, y: 2 })));
 
 if (failed) process.exitCode = 1;
 else console.log("ALL BUILD RULES PASSED");

@@ -139,12 +139,14 @@ zone_name = "tiantianhuzhu.top"
 pattern = "www.tiantianhuzhu.top/api/auth/password*"
 zone_name = "tiantianhuzhu.top"
 
+# 20.0 清理：map-engine.mjs 与 assets/*.webp 已随旧引擎删除，规则同步摘除；
+# 路由、绑定、DO 迁移不变。pet-atlas.png 为保留的宠物领域资产，Data 规则保留。
 [[rules]]
 type = "Text"
-globs = ["**/*.html", "**/map-engine.mjs"]
+globs = ["**/*.html"]
 fallthrough = false
 
 [[rules]]
 type = "Data"
-globs = ["**/pet-atlas.png", "**/assets/*.webp"]
+globs = ["**/pet-atlas.png"]
 fallthrough = false
