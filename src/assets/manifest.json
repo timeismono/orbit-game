@@ -2268,6 +2268,27 @@
    "source": "batch1"
   },
   {
+   "id": "prop_stairs_wood_01",
+   "file": "prop_stairs_wood_01.webp",
+   "href": "/world/assets/prop_stairs_wood_01.webp",
+   "width": 512,
+   "height": 512,
+   "footprint": {
+    "w": 1,
+    "h": 2
+   },
+   "iw": 1.0,
+   "anchor": "bottom-center",
+   "layer": "furniture",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "stage17.4"
+  },
+  {
    "id": "prop_table_chair_01",
    "file": "prop_table_chair_01.webp",
    "href": "/world/assets/prop_table_chair_01.webp",
@@ -2287,6 +2308,27 @@
    },
    "animation": "static",
    "source": "batch1"
+  },
+  {
+   "id": "terrain_cliff_01",
+   "file": "terrain_cliff_01.webp",
+   "href": "/world/assets/terrain_cliff_01.webp",
+   "width": 512,
+   "height": 512,
+   "footprint": {
+    "w": 1,
+    "h": 1
+   },
+   "iw": 1.0,
+   "anchor": "bottom-center",
+   "layer": "terrain-part",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "stage17.4"
   },
   {
    "id": "terrain_corner_in",
@@ -2493,6 +2535,27 @@
    "source": "standalone"
   },
   {
+   "id": "terrain_slope_01",
+   "file": "terrain_slope_01.webp",
+   "href": "/world/assets/terrain_slope_01.webp",
+   "width": 512,
+   "height": 512,
+   "footprint": {
+    "w": 1,
+    "h": 2
+   },
+   "iw": 1.0,
+   "anchor": "bottom-center",
+   "layer": "terrain-part",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "stage17.4"
+  },
+  {
    "id": "terrain_top_grass_a",
    "file": "terrain_top_grass_a.webp",
    "href": "/world/assets/terrain_top_grass_a.webp",
@@ -2563,6 +2626,27 @@
    "terrainPart": "top",
    "width": 512,
    "height": 512
+  },
+  {
+   "id": "terrain_waterfall_01",
+   "file": "terrain_waterfall_01.webp",
+   "href": "/world/assets/terrain_waterfall_01.webp",
+   "width": 512,
+   "height": 512,
+   "footprint": {
+    "w": 1,
+    "h": 2
+   },
+   "iw": 1.0,
+   "anchor": "bottom-center",
+   "layer": "water",
+   "facing": "south",
+   "collision": {
+    "blocks": false,
+    "deck": false
+   },
+   "animation": "static",
+   "source": "stage17.4"
   }
  ]
 }

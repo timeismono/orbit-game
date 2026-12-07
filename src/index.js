@@ -111,7 +111,9 @@ import asset_prop_fence_wood_01 from "./assets/prop_fence_wood_01.webp";
 import asset_prop_fence_wood_y_01 from "./assets/prop_fence_wood_y_01.webp";
 import asset_prop_lamp_garden_01 from "./assets/prop_lamp_garden_01.webp";
 import asset_prop_mailbox_01 from "./assets/prop_mailbox_01.webp";
+import asset_prop_stairs_wood_01 from "./assets/prop_stairs_wood_01.webp";
 import asset_prop_table_chair_01 from "./assets/prop_table_chair_01.webp";
+import asset_terrain_cliff_01 from "./assets/terrain_cliff_01.webp";
 import asset_terrain_corner_in from "./assets/terrain_corner_in.webp";
 import asset_terrain_corner_out from "./assets/terrain_corner_out.webp";
 import asset_terrain_edge_grass from "./assets/terrain_edge_grass.webp";
@@ -121,9 +123,11 @@ import asset_terrain_grass_flat_01 from "./assets/terrain_grass_flat_01.webp";
 import asset_terrain_grass_flower_01 from "./assets/terrain_grass_flower_01.webp";
 import asset_terrain_grass_plain_01 from "./assets/terrain_grass_plain_01.webp";
 import asset_terrain_path_stone_01 from "./assets/terrain_path_stone_01.webp";
+import asset_terrain_slope_01 from "./assets/terrain_slope_01.webp";
 import asset_terrain_top_grass_a from "./assets/terrain_top_grass_a.webp";
 import asset_terrain_top_grass_b from "./assets/terrain_top_grass_b.webp";
 import asset_terrain_top_grass_c from "./assets/terrain_top_grass_c.webp";
+import asset_terrain_waterfall_01 from "./assets/terrain_waterfall_01.webp";
 
 const WORLD_ASSETS = {
   "building_cathouse_01.webp": asset_building_cathouse_01,
@@ -222,7 +226,9 @@ const WORLD_ASSETS = {
   "prop_fence_wood_y_01.webp": asset_prop_fence_wood_y_01,
   "prop_lamp_garden_01.webp": asset_prop_lamp_garden_01,
   "prop_mailbox_01.webp": asset_prop_mailbox_01,
+  "prop_stairs_wood_01.webp": asset_prop_stairs_wood_01,
   "prop_table_chair_01.webp": asset_prop_table_chair_01,
+  "terrain_cliff_01.webp": asset_terrain_cliff_01,
   "terrain_corner_in.webp": asset_terrain_corner_in,
   "terrain_corner_out.webp": asset_terrain_corner_out,
   "terrain_edge_grass.webp": asset_terrain_edge_grass,
@@ -232,9 +238,11 @@ const WORLD_ASSETS = {
   "terrain_grass_flower_01.webp": asset_terrain_grass_flower_01,
   "terrain_grass_plain_01.webp": asset_terrain_grass_plain_01,
   "terrain_path_stone_01.webp": asset_terrain_path_stone_01,
+  "terrain_slope_01.webp": asset_terrain_slope_01,
   "terrain_top_grass_a.webp": asset_terrain_top_grass_a,
   "terrain_top_grass_b.webp": asset_terrain_top_grass_b,
-  "terrain_top_grass_c.webp": asset_terrain_top_grass_c
+  "terrain_top_grass_c.webp": asset_terrain_top_grass_c,
+  "terrain_waterfall_01.webp": asset_terrain_waterfall_01
 };
 
 import { handleLive } from "./room.js";
