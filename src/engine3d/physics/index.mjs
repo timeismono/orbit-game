@@ -52,6 +52,8 @@ function bodyBox(body) {
  *   （防溺兜底），但接地防护会阻止其继续向水中移动，只能退回岸边。
  */
 function blocksBody(world, x, y, z, body) {
+  // 世界水平边界外按固体处理：有界世界不可走出（垂直方向不限制）
+  if (x < 0 || z < 0 || x >= world.sizeX || z >= world.sizeZ) return true;
   const id = world.get(x, y, z);
   if (isSolid(id)) return true;
   if (isLiquid(id)) return true;

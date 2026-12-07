@@ -543,3 +543,40 @@ Edge 无头浏览器，390×844，两个真实登录：ALL LIFE UI PASSED。底�
   核心业务模块源码与标签版零 diff（git diff 实测）。
 - 提交（orbit-3.0）：07c7d87 分析 → 861179f 拆分与冻结 → d3e208e 骨架 →
   c0b407a 删除与接线 → 6274045 文档 → 流程测试适配与记述更正提交。下一步等第 20.1 阶段任务。
+
+## 第 20.1 阶段：实时 3D 世界引擎与横屏游戏框架（本地完成，未部署）
+
+2026-12-07 完成，分支 orbit-3.0，生产与生产数据库零触碰。
+
+- 引擎：Three.js 0.187.0 自托管（vendor/three，含 three.core.js
+  与 5 个 addons），esbuild 打包 dist/game.js（696KB）与
+  dist/inspect.js（670KB），Worker Text 规则下发；路由 /world
+  （游戏页）、/world/inspect（GLB 检验工具）、/world/engine3d.js、
+  /world/engine3d-inspect.js。构建命令：node tools/build-engine.mjs。
+- 体素世界：32×32×16、7 种注册体素、区块 16³ 合并网格+隐藏面
+  剔除（全世界 ≤8 Mesh）；种子确定性测试世界含平原/三级台地/
+  河流/木桥/建造预留区/石头边界；存档格式 orbit3d-world/v1
+  （种子+编辑增量，revision 乐观锁，localStorage 适配层）；
+  orbit3_ 三表迁移 db/20261207_orbit3_world.sql 仅本地建表验证。
+- 玩法基础：占位几何角色（明确 placeholder）移动/跑/跳/重力/
+  台阶/AABB 碰撞/水域规则 W1/点击寻路（A*+平滑）；动画状态机
+  接口（idle/walk/run/jump，GLB 片段按名匹配，无片段走程序化
+  占位动效）；镜头三模式（跟随默认/俯视/自由，射线避障）。
+- 横屏框架：仅 /world；点击手势触发全屏+方向锁定尝试，失败
+  降级旋转引导（竖屏暂停本人输入），resize 实时适配，退出
+  全量释放回网站。HUD 接真实 /api/world（对方在线状态如实
+  标注未接入），建造等未开放功能明确标注，无假成功。
+- 资产系统：AssetRegistry 集中登记（全字段规格见
+  docs/MODEL-SPEC.md）；占位资产可一键替换，E2E 已用标准
+  测试 GLB 走通「检验工具→注册表替换→控制不受影响」全链。
+- 验收：单元/规则/流程回归全绿（纯逻辑 10 套 + API 流程 7 套）；
+  Playwright 真实 WebGL 验收 44/44（stage20.1/e2e-log.txt、
+  截图 12 张、TEST-REPORT.md、PERF.md；软件渲染口径，FPS
+  10–14 为 SwiftShader 数据，真机待用户验收）。
+- 阶段内修复的真实缺陷：overlay/dbg-panel 的 display 样式覆盖
+  hidden 导致引导层关不掉；世界边界外通行（已按固体处理）；
+  FPS 统计口径粉饰（改真实帧间隔）。
+- 文档：docs/VOXEL-FORMAT.md、docs/MODEL-SPEC.md、
+  docs/ENGINE3D.md 新增；ARCHITECTURE/HANDOFF/COMPAT 已更新。
+- 下一步：等第 20.2 阶段任务（建造玩法等）；20.1 部署与否
+  由用户另行决定（部署需新的临时 API 令牌，旧令牌已吊销）。

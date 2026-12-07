@@ -1,6 +1,36 @@
 # 星轨空间交接说明
 
-## 2026-12-07 第 20.0 阶段补充（先读这一节，现行）
+## 2026-12-07 第 20.1 阶段补充（先读这一节，现行）
+
+第 20.1 阶段（实时 3D 引擎 + 横屏游戏框架）已在本地 `orbit-3.0`
+分支完成，**未部署**；生产仍运行 3.0 骨架版（d7c229e4，/world
+为开发占位页）。部署 20.1 须用户另行授权，且需新的临时
+Cloudflare API 令牌（旧令牌已由用户吊销，走 Secure Vault 录入）。
+
+接手须知：
+
+- 引擎：Three.js 0.187.0 自托管（src/engine3d/vendor/three/，
+  禁 CDN），改引擎源码后必须 `node tools/build-engine.mjs`
+  重新打包（esbuild 在 tools/engine-build/，缺失时先 npm install）。
+- 文档入口：docs/ENGINE3D.md（模块结构/横竖屏/构建）、
+  docs/VOXEL-FORMAT.md（体素格式）、docs/MODEL-SPEC.md（模型
+  接入规范）、stage20.1/TEST-REPORT.md 与 PERF.md（验收证据，
+  软件渲染口径，真机待用户验收）。
+- /world 已是真实游戏入口（本地）：横屏框架、体素世界、角色
+  控制、点击寻路、资产注册表与 GLB 检验工具（/world/inspect）
+  均可用；建造/经济/多人仍未开放，UI 已如实标注。
+- 正式美术资产全部由用户自制并按 MODEL-SPEC 登记替换；引擎内
+  占位几何均标 placeholder，禁止用 AI 生成正式资产。
+- orbit3_ 三表迁移 db/20261207_orbit3_world.sql 只在本地 D1
+  验证过，生产执行须随部署另行授权。
+- 业务回归口径不变：纯逻辑 10 套 + API 流程 7 套；本地 D1 若
+  被清，按 CLEANUP-200-ANALYSIS 记载的顺序重建迁移链，并注意
+  本地注册限流计数（auth_attempts）会让连跑流程出现 429，
+  清本地计数即可。
+
+下文 20.0 及更早章节为历史记录。
+
+## 2026-12-07 第 20.0 阶段补充
 
 项目已重置为 **ORBIT 3.0**：废弃 Canvas 2.5D 等距世界，转向原创实时 3D
 体素沙盒 + 情侣生活模拟。第 20.0 阶段（旧架构清理与工程骨架）已在本地

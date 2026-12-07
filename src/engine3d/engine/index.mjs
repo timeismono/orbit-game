@@ -160,9 +160,11 @@ export class Engine {
   _loop(ts) {
     if (!this.running || this.disposed) return;
     this._raf = requestAnimationFrame(this._boundLoop);
-    let dt = (ts - this._lastTs) / 1000;
+    const rawDt = (ts - this._lastTs) / 1000;
     this._lastTs = ts;
-    if (dt > 0.05) dt = 0.05; // 钳制：切后台回来不跳步
+    // 钳制：切后台回来不跳步；低帧率时靠多子步保持物理稳定，
+    // 模拟速度最多落后真实时间（子步上限决定），不瞬移穿墙。
+    let dt = Math.min(rawDt, 0.1);
     if (dt <= 0) return;
     const frameStart = performance.now();
 
@@ -181,16 +183,16 @@ export class Engine {
         c.setIntent({ x: 0, z: 0, run: false, jump: this.input.jump });
       }
       this.input.jump = false;
-      const sub = dt > 1 / 45 ? 2 : 1;
+      const sub = Math.min(4, Math.max(1, Math.ceil(dt / (1 / 45))));
       for (let i = 0; i < sub; i += 1) c.update(dt / sub);
     }
     this.cameraController.update(dt, c.position);
     if (this.onFrame) this.onFrame(dt);
     if (!this.contextLost) this.renderer.render(this.camera);
 
-    // 统计（0.5s 窗口）
+    // 统计（0.5s 窗口）：用未钳制的真实帧间隔计 FPS，不粉饰低帧率
     this._statFrames += 1;
-    this._statTime += dt;
+    this._statTime += Math.min(rawDt, 1);
     this._statAccum += performance.now() - frameStart;
     if (this._statTime >= 0.5) {
       const info = this.renderer.info();

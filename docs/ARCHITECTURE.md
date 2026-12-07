@@ -6,7 +6,10 @@
 
 2026-12-07 第 20.0 阶段起，项目方向重置为原创实时 3D 体素沙盒 + 情侣生活
 模拟，Canvas 2.5D 等距世界方案废弃。旧实现完整保存在 Git 标签
-`orbit-2.5d-final`；生产环境仍运行该版本（04542fb0），3.0 尚未部署。
+`orbit-2.5d-final`。生产现状（2026-12-07 晚）：3.0 骨架已按用户
+授权部署（4a796bf5，后续 d7c229e4 移除首页两个入口按钮），/world
+线上为「3.0 开发中」占位页；**第 20.1 阶段的真实 3D 引擎仅在
+本地完成，未部署**，部署须另行授权。
 
 现行代码布局（`orbit-3.0` 分支）：
 
@@ -18,12 +21,15 @@
   预览）、`room.js`（CoupleRoom DO 基础设施）、`terrain-rules.mjs`（旧世界
   地形存档的只读校验层，已与渲染解耦）。页面：home/home-mobile/couple/
   profile/admin/page 不变；宠物图集 `pet-atlas.png` 保留。
-- **3D 骨架** `src/engine3d/`：16 个解耦模块（engine、rendering、voxel、
-  terrain、physics、navigation、camera、character、building、interaction、
-  inventory、multiplayer、persistence、simulation、assets、ui），依赖分层
-  单向无环（见 `src/engine3d/index.mjs` 文件头），20.0 只有接口与职责，
-  唯一真实实现是 ui 的 `/world` 开发占位页。渲染后端选型为待决策项，
-  本阶段零新依赖。
+- **3D 引擎** `src/engine3d/`（第 20.1 阶段落地）：渲染后端为
+  **Three.js 0.187.0**（自托管于 `engine3d/vendor/three/`，禁止
+  CDN；经 `tools/build-engine.mjs` 以 esbuild 打包为 dist/game.js
+  与 dist/inspect.js，由 Worker 以 Text 规则下发）。模块映射、
+  横竖屏实现与构建命令见 docs/ENGINE3D.md；体素格式见
+  docs/VOXEL-FORMAT.md；模型接入规范见 docs/MODEL-SPEC.md。
+  路由：`/world`（游戏页）、`/world/inspect`（GLB 检验工具）、
+  `/world/engine3d.js`、`/world/engine3d-inspect.js`。building /
+  inventory / multiplayer / simulation 仍为骨架（后续阶段）。
 - **已删除**：map-engine 引擎、render-iso 投影、world.html 旧世界页、
   src/assets 全部 2.5D 素材、stage17/stage18 证据目录、19 个旧渲染测试。
   清单与依据见 docs/CLEANUP-200-ANALYSIS.md；接口处置见 docs/COMPAT-3.0.md；

@@ -109,6 +109,7 @@ const GAME_CSS = `
   .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
     background: rgba(8, 14, 9, .72); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); z-index: 40;
     padding: 20px; text-align: center; }
+  .overlay[hidden] { display: none; }
   .overlay .card { max-width: 26rem; }
   .overlay h2 { margin: 0 0 .5rem; font-size: 1.3rem; }
   .overlay p { color: #c4d4b8; line-height: 1.7; font-size: .92rem; }
@@ -125,6 +126,7 @@ const GAME_CSS = `
     line-height: 1.65; display: flex; flex-direction: column; pointer-events: none;
     background: rgba(10,16,11,.72); border-radius: 12px; border: 1px solid rgba(255,255,255,.14); }
   .dbg-panel b { color: #ffd98a; }
+  .dbg-panel[hidden] { display: none; }
   @media (prefers-reduced-motion: reduce) { .rotate-icon { animation: none; } }
 `;
 
