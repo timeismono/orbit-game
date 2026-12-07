@@ -183,3 +183,11 @@ Worker 内部：
 - **HUD（17.6）**：world.html 画布全屏；左上家园芯片（statusBar）、右上天气/画质/设置、左右玻璃侧栏、底部动态坞；建造为底部滑动资产栏。backdrop-filter 只用于小面积组件。画质三档（low/mid/full）带粒子与 DPR 上限分级，document.hidden 停绘。
 - **移动健壮性（17.7）**：syncPlacements 作废 mover 前把未完成步行目标存入 resumeGoal，ensureMover 重建后按新网格重新寻路续行；loadScene 清除。修复了布局刷新（对方编辑/农场同步）打断行走的缺陷。
 - **同步**：位置走房间 state 报文（不变）；建造/农场写库后由业务模块 notify 房间 `/build` 广播 revision，对方 refreshBuild 按 revision 重拉。地形修改同路。快照锚定：未主动移动前按快照恢复场景与坐标（placeSelf 的 selfMoved 守卫）。
+
+
+## 第 18.1 阶段架构补充（双模板与升级机制）
+
+- **版本化模板**：世界模板按 mapId 版本化并存——yard-1（16×10，存量）与 yard-2（24×16，18.1 新增）在同一套 world_maps/world_objects/互动点目录里共存，语义同源（terrain-rules 的 parseTerrain/canStep/findTerrainPath 是两图共用的唯一通行语义）。情侣当前模板记在 `couple_spaces.home_map`（默认 'yard-1'）。新绑定情侣由 couple.js 在绑定后置 'yard-2'；world.js 的 `homeMapOf`、room.js 的新玩家默认图与出生点、boot 的初始图选择（`?map` > home_map > 默认）与快照锚定（异图室外锚点让位于 home_map，house-1 锚定不变）都按它取图。
+- **按图推导，不写死坐标**：build.js 的 packs（关键点/农田/出生点）从目标图自身的物体与农田行推导；build-rules 的连通性关键点按 mapId 取对应 pack。coop 目录支持 `<id>@<mapId>` 变体行，`resolveActions` 优先 home_map 变体并对外呈现规范 id。pet 路线表加 `map_id` 列，按图取路线，宠物时刻带 mapId，引擎只在本图显示。
+- **升级机制**：`migrateWorldDoc(doc, fromMap, toMap, ctx)` 是 build-rules.mjs 的纯函数，只产出计划不写库：已放置物在目标图同坐标复判（合法平移、非法退仓并给原因、目录已无此物按退仓处理、他图物品原样透传）；地形编辑逐格复判（与目标模板水面/deck/台阶/斜坡连接/守卫格/阻挡冲突的格放弃并列出 key）；最后对迁移后文档做全图连通性复检，任一关键点失联则整份计划失败。world.js 的 POST /api/world/upgrade 按「存档（couple_world_archive，INSERT OR REPLACE）→ revision 守卫更新 doc → 切 home_map」顺序写入，任一步失败都不留半成品；GET 返回预览（报告只含物品名与原因、地形保留计数与放弃格 key，不含坐标）；回退从存档恢复 doc 与 home_map 并删除存档。revision 乐观锁与 UNTRUSTED 纪律沿用建造既有规则，房间经 /build 广播通知刷新。
+- **引擎**：出生槽位按 id 后缀 `-slot-a`/`-slot-b` 识别（不再写死 yard-1 的 vis id）；标签绘制统一走 `nameVisible()` 门控（建造模式/选中/2.3 格内）；地面纹理哈希选变体；focusStart 聚焦镜头只对 yard-2 启用（新图默认体验），yard-1 维持 fit 全图（老情侣零变化）。world.html 家园面板新增 #upgradeBox（预览摘要、确认、回退），既有测试锚点与 id 全部保留。
