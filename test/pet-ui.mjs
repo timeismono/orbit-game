@@ -74,7 +74,7 @@ async function main() {
     const spot = await page.evaluate(() => {
       const state = window.__orbitMap.petState();
       const rect = document.getElementById("map").getBoundingClientRect();
-      const point = window.__orbitMap.tileToClient(state.x + state.w / 2, state.y + state.h * 0.42);
+      const point = window.__orbitMap.worldToClient(state.x + state.w / 2, state.y + state.h * 0.42);
       return { x: point.x - rect.left, y: point.y - rect.top, width: rect.width, height: rect.height };
     });
     const x = Math.max(2, Math.min(spot.width - 2, spot.x));

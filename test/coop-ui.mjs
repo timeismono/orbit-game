@@ -114,9 +114,15 @@ async function main() {
     }, 10000);
     check("they stand apart", !!apart);
 
+    // 17.7 acceptance adaptation: in iso view, wait until the partner has settled before
+    // computing the tap point, otherwise the tap lands on the ground behind them (walk, not menu).
+    await until(left.page, () => {
+      const remote = window.__orbitMap.netState().remote;
+      return remote && remote.pose === "idle" && Math.abs(remote.x - 8) < 0.35 && Math.abs(remote.y - 5) < 0.35;
+    }, 10000);
     const point = await left.page.evaluate(() => {
       const remote = window.__orbitMap.netState().remote;
-      const at = window.__orbitMap.tileToClient(remote.x + 0.5, remote.y + 0.5);
+      const at = window.__orbitMap.worldToClient(remote.x + 0.5, remote.y + 0.5);
       const box = document.getElementById("map").getBoundingClientRect();
       return { x: at.x - box.left, y: at.y - box.top };
     });
@@ -235,7 +241,7 @@ async function main() {
     const photoPoint = await left.page.evaluate(() => {
       const remote = window.__orbitMap.netState().remote;
       if (!remote) return null;
-      const at = window.__orbitMap.tileToClient(remote.x + 0.5, remote.y + 0.5);
+      const at = window.__orbitMap.worldToClient(remote.x + 0.5, remote.y + 0.5);
       const box = document.getElementById("map").getBoundingClientRect();
       return { x: at.x - box.left, y: at.y - box.top };
     });

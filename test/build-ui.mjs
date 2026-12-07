@@ -67,9 +67,9 @@ async function main() {
     check("preview shown", !!draft && draft.itemId === "road-stone");
     const from = await page.evaluate(() => {
       const current = window.__orbitMap.buildState().draft;
-      return window.__orbitMap.tileToClient(current.x + 0.5, current.y + 0.5);
+      return window.__orbitMap.worldToClient(current.x + 0.5, current.y + 0.5);
     });
-    const to = await page.evaluate(() => window.__orbitMap.tileToClient(4.5, 8.5));
+    const to = await page.evaluate(() => window.__orbitMap.worldToClient(4.5, 8.5));
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
     await page.mouse.move(to.x, to.y, { steps: 10 });
@@ -105,7 +105,7 @@ async function main() {
     await page.locator("#buildToggle").click();
     const roadId = await page.evaluate(() => window.__orbitMap.buildState().placed.find((item) => item.itemId === "road-stone").id);
     await page.evaluate((id) => {
-      const point = window.__orbitMap.tileToClient(4.5, 8.5);
+      const point = window.__orbitMap.worldToClient(4.5, 8.5);
       return point && id;
     }, roadId);
     await page.evaluate((id) => {
@@ -115,7 +115,7 @@ async function main() {
     }, roadId);
     const lifted = await page.evaluate((id) => {
       const canvas = document.getElementById("map");
-      const point = window.__orbitMap.tileToClient(4.2, 8.2);
+      const point = window.__orbitMap.worldToClient(4.2, 8.2);
       canvas.dispatchEvent(new PointerEvent("pointerdown", { clientX: point.x, clientY: point.y, pointerId: 1, bubbles: true }));
       canvas.dispatchEvent(new PointerEvent("pointerup", { clientX: point.x, clientY: point.y, pointerId: 1, bubbles: true }));
       const draft = window.__orbitMap.buildState().draft;
