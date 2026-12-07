@@ -177,7 +177,9 @@ function paintSky(ctx, width, height) {
   const sky = ctx.createLinearGradient(0, 0, 0, height);
   const night = sceneLook.night ? 1 - sceneLook.light : 0;
   sky.addColorStop(0, sceneLook.night ? "#24343c" : sceneLook.sky);
-  sky.addColorStop(1, night > 0.4 ? "#3c342c" : LOOK.cream);
+  // 第 18.2.1 阶段：渐变底端由奶油色改为与场景衔接的柔和草甸绿——围合层
+  // 之外只剩极小余量时，露出的也是"远处的草地"而不是空白底色。
+  sky.addColorStop(1, night > 0.4 ? "#3c342c" : "#9db98a");
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, width, height);
 }
@@ -900,11 +902,24 @@ const ISO_TREES = [
   { id: "plant_tree_oak_01", iwPerCell: 1.6 }
 ];
 
+// 第 18.2.1 阶段：核心植被的季节变体（秋季暖叶/冬季积雪枯枝，由既有
+// 原创图程序化调色生成，实测图入 assets 并登记 manifest）。只在绘制期
+// （isoObjectBox）按 sceneLook.season 替换，不改 isoAssetFor 的基础映射，
+// 规则/集成测试看到的资产 id 不变。春/夏沿用原图。
+export const ISO_SEASON_VARIANTS = {
+  plant_tree_oak_01: { autumn: "plant_tree_oak_01_autumn", winter: "plant_tree_oak_01_winter" },
+  plant_tree_pine_01: { autumn: "plant_tree_pine_01_autumn", winter: "plant_tree_pine_01_winter" },
+  plant_tree_fruit_round_01: { autumn: "plant_tree_fruit_round_01_autumn", winter: "plant_tree_fruit_round_01_winter" },
+  plant_tree_willow_01: { autumn: "plant_tree_willow_01_autumn", winter: "plant_tree_willow_01_winter" },
+  plant_bush_01: { autumn: "plant_bush_01_autumn", winter: "plant_bush_01_winter" }
+};
+
 // 物体 -> iso 图片资产（无映射返回 null，调用方回退原 painter，保证未覆盖物体不消失）。
 export function isoAssetFor(object) {
   if (!object) return null;
   if (object.id === "pet-bell") {
-    return { id: "char_cat_sit_front", href: isoAssetHref("char_cat_sit_front"), iw: 0.9 };
+    // 第 18.2.1 阶段：猫绘制缩放 0.9 → 0.36（原与人物等高；实测内容高约为人物 0.40）。
+    return { id: "char_cat_sit_front", href: isoAssetHref("char_cat_sit_front"), iw: 0.36 };
   }
   const art = object.art || {};
   if (object.layer === "character" && (object.kind === "person" || art.shape === "person")) {
@@ -955,13 +970,15 @@ export function isoFrameFor(object, now) {
   if (!object) return null;
   const t = Number(now) || 0;
   if (object.id === "pet-bell") {
+    // 第 18.2.1 阶段：猫帧统一缩放 0.36（人物 0.9 的 0.4 倍），仅绘制尺寸。
+    const catFrame = (id) => { const f = isoFrameOf(id); f.iw = 0.36; return f; };
     const pose = (object.art && object.art.pose) || "idle";
-    if (pose === "sleep") return isoFrameOf("char_cat_sleep");
-    if (pose === "eat") return isoFrameOf("char_cat_eat");
-    if (pose === "play") return isoFrameOf("char_cat_play");
-    if (pose === "pet") return isoFrameOf("char_cat_pet");
-    if (pose === "walk") return isoFrameOf("char_cat_walk_" + (Math.floor(t / 125) % 4));
-    return isoFrameOf("char_cat_sit_front");
+    if (pose === "sleep") return catFrame("char_cat_sleep");
+    if (pose === "eat") return catFrame("char_cat_eat");
+    if (pose === "play") return catFrame("char_cat_play");
+    if (pose === "pet") return catFrame("char_cat_pet");
+    if (pose === "walk") return catFrame("char_cat_walk_" + (Math.floor(t / 125) % 4));
+    return catFrame("char_cat_sit_front");
   }
   const art = object.art || {};
   if (object.layer === "character" && (object.kind === "person" || art.shape === "person")) {
@@ -1940,13 +1957,27 @@ function paintObject(ctx, object, x, y, w, h) {
 function drawName(ctx, object, x, y, w, h) {
   if (!object.name || ["terrain", "collision", "interaction", "light", "effect", "character"].includes(object.layer)) return;
   if (object.kind === "grass" || object.kind === "stone") return;
+  // 第 18.2.1 阶段：名称改为精致小气泡（深色半透胶囊），取代白色矩形大标签；
+  // 出现条件仍由 nameVisible 门控（建造模式/选中/靠近）。
   ctx.save();
-  ctx.font = "12px \"Songti SC\", serif";
+  ctx.font = "600 11px \"Songti SC\", serif";
   ctx.textAlign = "center";
-  ctx.fillStyle = "rgba(255,250,243,0.88)";
-  ctx.fillRect(x + w / 2 - 28, y + h - 16, 56, 16);
-  ctx.fillStyle = "#5c4636";
-  ctx.fillText(object.name, x + w / 2, y + h - 4);
+  ctx.textBaseline = "middle";
+  const label = String(object.name).slice(0, 8);
+  const bw = Math.max(30, ctx.measureText(label).width + 16);
+  const bh = 17;
+  const bx = x + w / 2 - bw / 2;
+  const by = y + h - bh - 2;
+  ctx.beginPath();
+  if (typeof ctx.roundRect === "function") ctx.roundRect(bx, by, bw, bh, bh / 2);
+  else ctx.rect(bx, by, bw, bh);
+  ctx.fillStyle = "rgba(46,42,36,0.72)";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255,246,230,0.35)";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = "#fff6e6";
+  ctx.fillText(label, x + w / 2, by + bh / 2 + 0.5);
   ctx.restore();
 }
 
@@ -1960,7 +1991,7 @@ export function nextServerSeq(previous, incoming) {
 }
 
 export function createMap(canvas, map, objects, hooks) {
-  const ctx = canvas.getContext("2d");
+  let ctx = canvas.getContext("2d");
   const tile = map.tile || 48;
   let viewMode = resolveViewMode(
     typeof location !== "undefined" ? location.search : "",
@@ -2084,6 +2115,7 @@ export function createMap(canvas, map, objects, hooks) {
   }
   function refreshCoupleTerrain() {
     terrain = coupleTerrainParsed("");
+    invalidateGround();
   }
   function issueFor(item, x, y, rot, ignoreId) {
     const byId = catalogById();
@@ -2150,6 +2182,7 @@ export function createMap(canvas, map, objects, hooks) {
     return connectivityIssue(after, grid, pack, doc.placed || [], byId, layout.id, true, beforeVisited);
   }
   function syncPlacements(quiet) {
+    invalidateGround();
     const kept = [];
     const collisions = [];
     for (const item of state.objects) {
@@ -2410,17 +2443,35 @@ export function createMap(canvas, map, objects, hooks) {
     isoCam.x = (b.minX + b.maxX) / 2;
     isoCam.y = (b.minY + b.maxY) / 2 - head / 2;
   }
+  // 第 18.2.1 阶段：镜头边界 = 含围合层的世界边界（无围合层时退回地图
+  // 边界，行为与旧版一致）。过冲余量收紧到 5%，边缘不再露出大面积空白。
+  function isoWorldBounds() {
+    const A = apronSpec();
+    if (!A) return isoBounds();
+    const pts = [
+      project(-A.w, -A.n, 0), project(layout.cols + A.e, -A.n, 0),
+      project(-A.w, layout.rows + A.s, 0), project(layout.cols + A.e, layout.rows + A.s, 0)
+    ];
+    return {
+      minX: Math.min(pts[0].sx, pts[1].sx, pts[2].sx, pts[3].sx),
+      maxX: Math.max(pts[0].sx, pts[1].sx, pts[2].sx, pts[3].sx),
+      minY: Math.min(pts[0].sy, pts[1].sy, pts[2].sy, pts[3].sy),
+      maxY: Math.max(pts[0].sy, pts[1].sy, pts[2].sy, pts[3].sy)
+    };
+  }
   function isoClamp() {
     const rect = canvas.getBoundingClientRect();
-    const b = isoBounds();
+    const b = isoWorldBounds();
+    const over = apronSpec() ? 0.05 : 0.15;
+    const overY = apronSpec() ? 0.05 : 0.2;
     const vw = (rect.width || 1) / isoCam.zoom;
     const vh = (rect.height || 1) / isoCam.zoom;
     const bw = b.maxX - b.minX;
     const bh = b.maxY - b.minY;
     if (bw <= vw) isoCam.x = (b.minX + b.maxX) / 2;
-    else isoCam.x = Math.min(b.maxX - vw / 2 + bw * 0.15, Math.max(b.minX + vw / 2 - bw * 0.15, isoCam.x));
+    else isoCam.x = Math.min(b.maxX - vw / 2 + bw * over, Math.max(b.minX + vw / 2 - bw * over, isoCam.x));
     if (bh <= vh) isoCam.y = (b.minY + b.maxY) / 2 - LEVEL_H * 2;
-    else isoCam.y = Math.min(b.maxY - vh / 2 + bh * 0.2, Math.max(b.minY + vh / 2 - bh * 0.2, isoCam.y));
+    else isoCam.y = Math.min(b.maxY - vh / 2 + bh * overY, Math.max(b.minY + vh / 2 - bh * overY, isoCam.y));
   }
   function isoScreenPoint(p, rect) {
     return {
@@ -2795,6 +2846,446 @@ export function createMap(canvas, map, objects, hooks) {
   let isoGrassCells = new Set();
   const isoZMemo = new Map();
   let deckRailQueue = [];
+  // ================= 第 18.2.1 阶段：环境围合层 + 静态地块分块预渲染 =================
+  // 围合层是纯绘制层：不进 DB、不进 state.objects、不参与碰撞/寻路/命中。
+  // 可玩区外按地图边缘地形程序化外延（北高地/山林、南河道入湖、东西林带），
+  // 让默认手机视角被自然场景覆盖，而不是悬浮在纯色背景上的一块地块。
+  // 围合规格按当前场景动态判定（同一引擎实例会 loadScene 切场景）：
+  // 室内 house-1 无围合，其余户外地图统一外延。
+  function apronSpec() { return layout.id === "house-1" ? null : { n: 14, s: 10, w: 10, e: 10 }; }
+  let groundRev = 0; // 地面缓存版本号：地形/场景/占位变化时 +1，块缓存随之失效
+  let groundStatic = false; // 分块预渲染中为 true：水纹/岸线/装饰取静态相位
+  let camMode = "explore"; // explore | panorama（全景为临时全览，退出恢复探索镜头）
+  let savedCam = null;
+  function invalidateGround() { groundRev += 1; }
+  // 围合层伪格：由最近的地图边缘格外推。返回与 terrain.cellAt 同形的对象；
+  // 地图内返回 null（用真实格），围合范围外返回 null（不画）。
+  function apronCellAt(gx, gy) {
+    const A = apronSpec();
+    if (!A) return null;
+    if (gx >= 0 && gy >= 0 && gx < layout.cols && gy < layout.rows) return null;
+    if (gx < -A.w || gy < -A.n || gx >= layout.cols + A.e || gy >= layout.rows + A.s) return null;
+    const ex = Math.max(0, Math.min(layout.cols - 1, gx));
+    const ey = Math.max(0, Math.min(layout.rows - 1, gy));
+    const edge = terrain.cellAt(ex, ey);
+    const nd = gy < 0 ? -gy : 0;
+    const sd = gy >= layout.rows ? gy - layout.rows + 1 : 0;
+    const wd = gx < 0 ? -gx : 0;
+    const ed = gx >= layout.cols ? gx - layout.cols + 1 : 0;
+    const d = Math.max(nd, sd, wd, ed);
+    // 高度：北侧逐圈抬升成高地/山体（封顶 3 层）；西北/东北上半部缓升；
+    // 南侧与下半部保持边缘高度（草坡）。
+    let z = edge.z || 0;
+    if (nd > 0) z = Math.min(3, z + Math.floor(nd / 2));
+    else if ((wd > 0 || ed > 0) && gy < layout.rows * 0.55) z = Math.min(2, z + Math.floor(Math.max(wd, ed) / 3));
+    // 水体外延：河道按边缘水格轮廓向外延续（带哈希蜿蜒），南侧汇入小湖。
+    if (edge.t === "water" || edge.pass === "water") {
+      let water = false;
+      if (sd > 0) {
+        const cx = ex + Math.round(Math.sin(sd * 0.85) * 0.9);
+        const ccx = Math.max(0, Math.min(layout.cols - 1, cx));
+        if (terrain.cellAt(ccx, ey).t === "water" && sd <= 6) water = true;
+        // 湖面：以南缘水格中心为圆心的椭圆水域。
+        let lakeCx = 0;
+        let lakeN = 0;
+        for (let x = 0; x < layout.cols; x += 1) {
+          if (terrain.cellAt(x, layout.rows - 1).t === "water") { lakeCx += x; lakeN += 1; }
+        }
+        if (lakeN) {
+          lakeCx = lakeCx / lakeN + 0.5;
+          const lx = (gx + 0.5 - lakeCx) / 4.6;
+          const ly = (gy + 0.5 - (layout.rows + 5.6)) / 2.7;
+          if (lx * lx + ly * ly <= 1) water = true;
+        }
+      } else if (nd > 0) {
+        if (nd <= 4) water = true; // 北侧源头泉池向外延续一小段
+      } else if ((wd > 0 && wd <= 3) || (ed > 0 && ed <= 3)) {
+        water = true;
+      }
+      if (water) return { t: "water", z: edge.z || 0, top: "water", face: "soil", pass: "water", link: "none" };
+    }
+    if ((edge.top === "stone" || edge.t === "road") && d === 1) {
+      return { t: "grass", z, top: "stone", face: "soil", pass: "walk", link: "none" };
+    }
+    if (edge.t === "sand" && d === 1) return { t: "sand", z, top: "sand", face: "soil", pass: "walk", link: "none" };
+    return { t: "grass", z, top: "grass", face: "soil", pass: "walk", link: "none" };
+  }
+  // 统一取格：地图内走真实地形，地图外走围合层；都无则 null。
+  function groundCellAt(gx, gy) {
+    if (gx >= 0 && gy >= 0 && gx < layout.cols && gy < layout.rows) return terrain.cellAt(gx, gy);
+    return apronCellAt(gx, gy);
+  }
+  function groundHeightAt(gx, gy) {
+    const cell = groundCellAt(gx, gy);
+    return cell ? (cell.t === "water" || cell.pass === "water" ? cell.z - 0.35 : cell.z) : 0;
+  }
+  // 水深 BFS（离岸格数，封顶 2）：从给定水格集合计算，绘制层共用。
+  function computeWaterDepth(waterSet) {
+    const depth = new Map();
+    const queue = [];
+    for (const key of waterSet) {
+      const parts = key.split(":");
+      const wx = Number(parts[0]);
+      const wy = Number(parts[1]);
+      let shore = false;
+      for (const [ddx, ddy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+        if (!waterSet.has((wx + ddx) + ":" + (wy + ddy))) { shore = true; break; }
+      }
+      if (shore) { depth.set(key, 0); queue.push(key); }
+    }
+    while (queue.length) {
+      const key = queue.shift();
+      const parts = key.split(":");
+      const wx = Number(parts[0]);
+      const wy = Number(parts[1]);
+      const d = depth.get(key);
+      if (d >= 2) continue;
+      for (const [ddx, ddy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+        const nk = (wx + ddx) + ":" + (wy + ddy);
+        if (waterSet.has(nk) && !depth.has(nk)) { depth.set(nk, d + 1); queue.push(nk); }
+      }
+    }
+    return depth;
+  }
+  let waterDepthMemo = { key: "", depth: new Map() };
+  function memoizedWaterDepth(waterSet) {
+    const key = layout.id + "|" + groundRev + "|" + waterSet.size;
+    if (waterDepthMemo.key !== key) waterDepthMemo = { key, depth: computeWaterDepth(waterSet) };
+    return waterDepthMemo.depth;
+  }
+  // ---- 静态地块分块预渲染：8×8 格一块离屏 canvas，键 = 地图/地面版本/
+  // 天气/画质缩放。帧循环只贴图 + 画动态层（水光、倒影、涟漪、网格）。
+  // 块内绘制临时切换 ctx/isoCam 与三个格集合（水/占用/草），画完恢复。
+  const GROUND_CHUNK = 8;
+  const groundChunks = new Map();
+  function groundScale() {
+    if (sceneLook.simple) return 1;
+    if (lookPref.quality === "low") return 1;
+    if (lookPref.quality === "medium") return 1.5;
+    return 2;
+  }
+  function paintGroundSkirt(toScreen, x0, y0, x1, y1) {
+    // 围合版裙边：以每格自身高度挂土层立面（旧版固定 z=0），出现在扩展
+    // 网格的最外圈（邻格不存在处），即世界边缘的土层厚度。
+    const img = loadIsoImage(isoAssetHref("terrain_face_soil"));
+    const drop = LEVEL_H * 1.6 * isoCam.zoom;
+    for (let gy = y0; gy < y1; gy += 1) {
+      for (let gx = x0; gx < x1; gx += 1) {
+        if (!isoGrassCells.has(gx + ":" + gy)) continue;
+        const cell = groundCellAt(gx, gy);
+        if (!cell) continue;
+        const z = cell.t === "water" || cell.pass === "water" ? cell.z - 0.35 : cell.z;
+        const edges = [];
+        if (!isoGrassCells.has(gx + ":" + (gy + 1))) edges.push([project(gx, gy + 1, z), project(gx + 1, gy + 1, z)]);
+        if (!isoGrassCells.has((gx + 1) + ":" + gy)) edges.push([project(gx + 1, gy, z), project(gx + 1, gy + 1, z)]);
+        for (const edge of edges) {
+          const p1 = toScreen(edge[0]);
+          const p2 = toScreen(edge[1]);
+          ctx.beginPath();
+          ctx.moveTo(p1.sx, p1.sy);
+          ctx.lineTo(p2.sx, p2.sy);
+          ctx.lineTo(p2.sx, p2.sy + drop);
+          ctx.lineTo(p1.sx, p1.sy + drop);
+          ctx.closePath();
+          ctx.fillStyle = "#8a6a48";
+          ctx.fill();
+          if (img) {
+            const base = ctx.getTransform();
+            ctx.save();
+            ctx.clip();
+            ctx.setTransform(base.multiply(new DOMMatrix([p2.sx - p1.sx, p2.sy - p1.sy, 0, drop, p1.sx, p1.sy])));
+            ctx.drawImage(img, 0, 0, 1, 1);
+            ctx.restore();
+          }
+          ctx.fillStyle = "rgba(60,40,20,0.16)";
+          ctx.fill();
+          for (const [f, style] of [[0.42, "rgba(58,36,16,0.20)"], [0.68, "rgba(255,238,205,0.10)"]]) {
+            ctx.beginPath();
+            ctx.moveTo(p1.sx, p1.sy + drop * f);
+            ctx.lineTo(p2.sx, p2.sy + drop * f);
+            ctx.lineTo(p2.sx, p2.sy + drop * (f + 0.09));
+            ctx.lineTo(p1.sx, p1.sy + drop * (f + 0.09));
+            ctx.closePath();
+            ctx.fillStyle = style;
+            ctx.fill();
+          }
+        }
+      }
+    }
+  }
+  function paintGroundFaces(toScreen, x0, y0, x1, y1) {
+    // 围合版高差立面：与 isoDrawFaces 同规则（南/东共享边、高侧挂面），
+    // 取格走 groundCellAt，围合高地与地图内高地共用同一套立面语言。
+    for (let gy = y0; gy < y1; gy += 1) {
+      for (let gx = x0; gx < x1; gx += 1) {
+        const cell = groundCellAt(gx, gy);
+        if (!cell || cell.t === "water" || cell.pass === "water") continue;
+        const h = cell.z;
+        const grassTop = cell.t === "grass" && cell.top !== "stone" && cell.top !== "soil";
+        const south = groundCellAt(gx, gy + 1);
+        if (south) {
+          const hn = south.t === "water" || south.pass === "water" ? south.z - 0.35 : south.z;
+          if (hn < h) {
+            isoFaceQuad(toScreen,
+              toScreen(project(gx, gy + 1, h)), toScreen(project(gx + 1, gy + 1, h)),
+              toScreen(project(gx + 1, gy + 1, hn)), toScreen(project(gx, gy + 1, hn)),
+              h - hn >= 2, grassTop);
+          }
+        }
+        const east = groundCellAt(gx + 1, gy);
+        if (east) {
+          const hn = east.t === "water" || east.pass === "water" ? east.z - 0.35 : east.z;
+          if (hn < h) {
+            isoFaceQuad(toScreen,
+              toScreen(project(gx + 1, gy, h)), toScreen(project(gx + 1, gy + 1, h)),
+              toScreen(project(gx + 1, gy + 1, hn)), toScreen(project(gx + 1, gy, hn)),
+              h - hn >= 2, grassTop);
+          }
+        }
+      }
+    }
+  }
+  function renderGroundChunk(cx, cy) {
+    const S = groundScale();
+    const gx0 = cx * GROUND_CHUNK;
+    const gy0 = cy * GROUND_CHUNK;
+    const corners = [
+      project(gx0, gy0, 0), project(gx0 + GROUND_CHUNK, gy0, 0),
+      project(gx0, gy0 + GROUND_CHUNK, 0), project(gx0 + GROUND_CHUNK, gy0 + GROUND_CHUNK, 0)
+    ];
+    const minX = Math.min(corners[0].sx, corners[1].sx, corners[2].sx, corners[3].sx) - TILE_W * 1.2;
+    const maxX = Math.max(corners[0].sx, corners[1].sx, corners[2].sx, corners[3].sx) + TILE_W * 1.2;
+    const minY = Math.min(corners[0].sy, corners[1].sy, corners[2].sy, corners[3].sy) - (TILE_H * 1.2 + LEVEL_H * 3.6);
+    const maxY = Math.max(corners[0].sy, corners[1].sy, corners[2].sy, corners[3].sy) + (LEVEL_H * 3.6 + TILE_H * 1.2);
+    const w = Math.max(2, Math.ceil((maxX - minX) * S));
+    const h = Math.max(2, Math.ceil((maxY - minY) * S));
+    const cnv = document.createElement("canvas");
+    cnv.width = w;
+    cnv.height = h;
+    const terrainObj = new Map();
+    for (const o of state.objects) if (o.layer === "terrain") terrainObj.set(o.x + ":" + o.y, o);
+    const water = new Set();
+    const grass = new Set();
+    const occ = new Set();
+    for (let gy = gy0 - 1; gy < gy0 + GROUND_CHUNK + 1; gy += 1) {
+      for (let gx = gx0 - 1; gx < gx0 + GROUND_CHUNK + 1; gx += 1) {
+        const cell = groundCellAt(gx, gy);
+        if (!cell) continue;
+        const key = gx + ":" + gy;
+        const tobj = terrainObj.get(key);
+        if (!tobj || tobj.kind !== "wood") grass.add(key);
+        if (cell.t === "water" || cell.pass === "water") water.add(key);
+      }
+    }
+    for (const o of state.objects) {
+      if (o.layer === "water" || (o.art && o.art.shape === "pond")) {
+        for (let cy2 = 0; cy2 < (o.h || 1); cy2 += 1) {
+          for (let cx2 = 0; cx2 < (o.w || 1); cx2 += 1) water.add((o.x + cx2) + ":" + (o.y + cy2));
+        }
+      }
+      if (o.hidden) continue;
+      if (["terrain", "road", "water", "light", "effect", "character", "collision", "interaction"].includes(o.layer)) continue;
+      for (let cy2 = 0; cy2 < (o.h || 1); cy2 += 1) {
+        for (let cx2 = 0; cx2 < (o.w || 1); cx2 += 1) occ.add((o.x + cx2) + ":" + (o.y + cy2));
+      }
+    }
+    const saved = {
+      ctx, camX: isoCam.x, camY: isoCam.y, camZ: isoCam.zoom,
+      water: isoWaterCells, depth: isoWaterDepth, occ: isoOccupiedCells, grass: isoGrassCells, stat: groundStatic
+    };
+    try {
+      ctx = cnv.getContext("2d");
+      isoCam.x = (minX + maxX) / 2;
+      isoCam.y = (minY + maxY) / 2;
+      isoCam.zoom = S;
+      isoWaterCells = water;
+      isoWaterDepth = computeWaterDepth(water);
+      isoOccupiedCells = occ;
+      isoGrassCells = grass;
+      groundStatic = true;
+      const vrect = { width: w, height: h };
+      const toScreen = (p) => isoScreenPoint(p, vrect);
+      // 基底填充：整块先铺一层草甸底色，任何纹理接缝/亚像素间隙都只会
+      // 露出草色而不是背景——白色菱形边框伪影的根除点。
+      ctx.fillStyle = "#639a49";
+      ctx.fillRect(0, 0, w, h);
+      for (let gy = gy0; gy < gy0 + GROUND_CHUNK; gy += 1) {
+        for (let gx = gx0; gx < gx0 + GROUND_CHUNK; gx += 1) {
+          const cell = groundCellAt(gx, gy);
+          if (!cell) continue;
+          const real = terrainObj.get(gx + ":" + gy);
+          const obj = real
+            ? Object.assign({}, real, { envCell: cell })
+            : { id: "apron:" + gx + ":" + gy, layer: "terrain", kind: "grass", name: "", x: gx, y: gy, w: 1, h: 1, art: {}, envCell: cell };
+          isoGroundCell(obj, toScreen, false);
+        }
+      }
+      paintGroundSkirt(toScreen, gx0, gy0, gx0 + GROUND_CHUNK, gy0 + GROUND_CHUNK);
+      paintGroundFaces(toScreen, gx0, gy0, gx0 + GROUND_CHUNK, gy0 + GROUND_CHUNK);
+    } finally {
+      ctx = saved.ctx;
+      isoCam.x = saved.camX;
+      isoCam.y = saved.camY;
+      isoCam.zoom = saved.camZ;
+      isoWaterCells = saved.water;
+      isoWaterDepth = saved.depth;
+      isoOccupiedCells = saved.occ;
+      isoGrassCells = saved.grass;
+      groundStatic = saved.stat;
+    }
+    // 纹理未就绪时先交一版平色地面，待图片到齐后由 drawGroundChunks
+    // 触发整块重烘焙，避免把"没纹理的一帧"永久冻进缓存。
+    const WATCH = ISO_GRASS_TOPS6.concat(["terrain_face_soil", "terrain_edge_grass", "terrain_edge_water", "terrain_path_stone_01", "decor_tuft_01", "decor_flower_01", "decor_pebble_01", "decor_leaf_01"]);
+    const missing = WATCH.filter((id) => !loadIsoImage(isoAssetHref(id)));
+    return { cnv, minX, minY, w: maxX - minX, h: maxY - minY, missing };
+  }
+  function drawGroundChunks(rect, minWX, minWY, maxWX, maxWY) {
+    const S = groundScale();
+    const cx0 = Math.floor(minWX / GROUND_CHUNK);
+    const cx1 = Math.floor(maxWX / GROUND_CHUNK);
+    const cy0 = Math.floor(minWY / GROUND_CHUNK);
+    const cy1 = Math.floor(maxWY / GROUND_CHUNK);
+    const jobs = [];
+    for (let cy = cy0; cy <= cy1; cy += 1) {
+      for (let cx = cx0; cx <= cx1; cx += 1) jobs.push([cx, cy]);
+    }
+    jobs.sort((a, b) => (a[0] + a[1]) - (b[0] + b[1]) || a[1] - b[1]);
+    const keep = new Set();
+    for (const [cx, cy] of jobs) {
+      const key = layout.id + "|" + groundRev + "|" + sceneLook.weather + "|" + S + "|" + cx + ":" + cy;
+      keep.add(key);
+      let entry = groundChunks.get(key);
+      if (!entry || (entry.missing && entry.missing.length && entry.missing.every((id) => loadIsoImage(isoAssetHref(id))))) {
+        entry = renderGroundChunk(cx, cy);
+        groundChunks.set(key, entry);
+      }
+      const dx = (entry.minX - isoCam.x) * isoCam.zoom + rect.width / 2;
+      const dy = (entry.minY - isoCam.y) * isoCam.zoom + rect.height / 2;
+      ctx.drawImage(entry.cnv, dx, dy, entry.w * isoCam.zoom, entry.h * isoCam.zoom);
+    }
+    if (groundChunks.size > 30) {
+      for (const key of groundChunks.keys()) {
+        if (groundChunks.size <= 30) break;
+        if (!keep.has(key)) groundChunks.delete(key);
+      }
+    }
+  }
+  // 建造/调试网格：动态叠加层，只在 showGrid 时画（普通模式永不出现）。
+  function isoGridOverlay(toScreen) {
+    ctx.save();
+    ctx.strokeStyle = "rgba(255,255,255,0.35)";
+    ctx.lineWidth = 1;
+    for (let gy = 0; gy < layout.rows; gy += 1) {
+      for (let gx = 0; gx < layout.cols; gx += 1) {
+        const cell = terrain.cellAt(gx, gy);
+        const z = cell.t === "water" || cell.pass === "water" ? cell.z - 0.35 : cell.z;
+        isoTrace(isoDiamond(toScreen, gx, gy, z));
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+  // ---- 环境精灵：围合林带 + 地图内植被群落（纯视觉，不入 state.objects） ----
+  let envSprites = [];
+  function buildEnvSprites() {
+    envSprites = [];
+    const APRON = apronSpec();
+    if (!APRON) return;
+    const blocked = new Set();
+    for (const o of state.objects) {
+      if (["terrain", "road", "water", "light", "effect", "collision"].includes(o.layer)) continue;
+      for (let cy = 0; cy < (o.h || 1); cy += 1) {
+        for (let cx = 0; cx < (o.w || 1); cx += 1) blocked.add((o.x + cx) + ":" + (o.y + cy));
+      }
+      if (o.interact && o.interact.spot) blocked.add(o.interact.spot.x + ":" + o.interact.spot.y);
+    }
+    const TREES = ["plant_tree_oak_01", "plant_tree_pine_01", "plant_tree_oak_01", "plant_tree_fruit_round_01"];
+    const push = (gx, gy, id, iw, z, cellKey) => {
+      envSprites.push({
+        id: "env:" + envSprites.length, layer: "plant", kind: "env", name: "",
+        x: gx, y: gy, w: 1, h: 1, envZ: z, envCell: cellKey || "",
+        art: { source: "image", href: isoAssetHref(id), iw }, blocks: false
+      });
+    };
+    const treeAt = (gx, gy, z, far) => {
+      const pick = TREES[hash("et" + gx + "," + gy) % TREES.length];
+      const iw = (pick === "plant_tree_pine_01" ? 1.3 : pick === "plant_tree_fruit_round_01" ? 1.5 : 1.6)
+        * (0.85 + (hash("es" + gx + "," + gy) % 50) / 100) * (far || 1);
+      push(gx + 0.1 + (hash("ejx" + gx + "," + gy) % 60) / 100, gy + 0.1 + (hash("ejy" + gx + "," + gy) % 60) / 100, pick, iw, z, "");
+    };
+    // 北侧林带（高地/山林）：两格以外成林，越远越大（景深由尺度与雾化层补足）。
+    for (let gy = -APRON.n + 1; gy <= -1; gy += 1) {
+      for (let gx = -APRON.w; gx < layout.cols + APRON.e; gx += 1) {
+        const cell = apronCellAt(gx, gy);
+        if (!cell || cell.t === "water") continue;
+        const r = hash("env" + gx + "," + gy) % 100;
+        const dist = -gy;
+        if (dist >= 2 && r < 48) treeAt(gx, gy, cell.z, 1 + (dist - 2) * 0.07);
+        else if (r < 62) push(gx + 0.2, gy + 0.2, "plant_bush_01", 0.8 + (hash("eb" + gx + "," + gy) % 40) / 100, cell.z, "");
+      }
+    }
+    // 西/东林带：上半部密、下半部疏。
+    for (const side of [-1, 1]) {
+      for (let gy = -2; gy < layout.rows; gy += 1) {
+        for (let k = 2; k <= (side < 0 ? APRON.w : APRON.e); k += 1) {
+          const gx = side < 0 ? -k : layout.cols + k - 1;
+          const cell = apronCellAt(gx, gy);
+          if (!cell || cell.t === "water") continue;
+          const r = hash("env" + gx + "," + gy) % 100;
+          const density = gy < layout.rows * 0.55 ? 44 : 26;
+          if (r < density) treeAt(gx, gy, cell.z, 1);
+          else if (r < density + 16) push(gx + 0.2, gy + 0.2, "plant_bush_01", 0.75 + (hash("eb" + gx + "," + gy) % 40) / 100, cell.z, "");
+        }
+      }
+    }
+    // 南侧草坡：只放低矮灌木/草簇，不遮挡可玩区；湖岸放草簇（芦苇代用）。
+    for (let gy = layout.rows; gy < layout.rows + APRON.s; gy += 1) {
+      for (let gx = -APRON.w; gx < layout.cols + APRON.e; gx += 1) {
+        const cell = apronCellAt(gx, gy);
+        if (!cell) continue;
+        const r = hash("env" + gx + "," + gy) % 100;
+        if (cell.t === "water") {
+          if (r < 30) push(gx + 0.25, gy + 0.25, "decor_tuft_01", 0.55, cell.z - 0.35, "");
+          continue;
+        }
+        if (gy === layout.rows && r < 34) push(gx + 0.2, gy + 0.2, "plant_bush_01", 0.7 + (hash("eb" + gx + "," + gy) % 35) / 100, cell.z, "");
+        else if (r < 16) push(gx + 0.3, gy + 0.3, "decor_tuft_01", 0.5, cell.z, "");
+      }
+    }
+    // 地图内群落：噪声场成簇（乔木不新增——模板树已定点；这里补灌木/花
+    // 簇/岸边草簇/高地边缘灌木），锚格被情侣放置物占用时绘制时跳过。
+    for (let gy = 0; gy < layout.rows; gy += 1) {
+      for (let gx = 0; gx < layout.cols; gx += 1) {
+        const cell = terrain.cellAt(gx, gy);
+        if (cell.t !== "grass" || cell.top === "stone" || cell.top === "soil") continue;
+        const key = gx + ":" + gy;
+        if (blocked.has(key)) continue;
+        const r = hash("envin" + gx + "," + gy) % 100;
+        const shore = [[0, 1], [0, -1], [1, 0], [-1, 0]].some(([ddx, ddy]) => {
+          const c = groundCellAt(gx + ddx, gy + ddy);
+          return c && (c.t === "water" || c.pass === "water");
+        });
+        if (shore) {
+          if (r < 52) push(gx + 0.2 + (hash("ejx" + gx + "," + gy) % 50) / 100, gy + 0.2 + (hash("ejy" + gx + "," + gy) % 50) / 100, "decor_tuft_01", 0.52, cell.z, key);
+          continue;
+        }
+        const cluster = isoNoise(gx, gy, 2.6, "env");
+        if (cluster > 0.64 && r < 72) {
+          if (r < 30) push(gx + 0.15, gy + 0.15, "plant_bush_01", 0.8 + (hash("eb" + gx + "," + gy) % 35) / 100, cell.z, key);
+          else if (r < 52) push(gx + 0.3, gy + 0.3, "decor_flower_01", 0.55, cell.z, key);
+          else push(gx + 0.3, gy + 0.3, "decor_tuft_01", 0.5, cell.z, key);
+          continue;
+        }
+        if (cell.z >= 1 && r < 20) {
+          const lower = [[0, 1], [0, -1], [1, 0], [-1, 0]].some(([ddx, ddy]) => {
+            const c = groundCellAt(gx + ddx, gy + ddy);
+            return c && c.z < cell.z;
+          });
+          if (lower) push(gx + 0.2, gy + 0.2, "plant_bush_01", 0.75, cell.z, key);
+        }
+      }
+    }
+  }
   // 把方形纹理按格子基向量仿射贴进菱形：菱形是平行四边形，单位正方形可精确
   // 映射，纹理方向与格子方向一致。flipX/flipY/swap 提供镜像与旋转变体。
   function isoCellTexture(img, toScreen, gx, gy, flipX, flipY, swap) {
@@ -2863,12 +3354,35 @@ export function createMap(canvas, map, objects, hooks) {
     ctx.save();
     isoTrace(pts);
     ctx.clip();
-    ctx.globalAlpha = reduced() ? 0.85 : 0.68 + 0.2 * Math.sin(performance.now() / 700 + (object.x * 5 + object.y) * 1.3);
+    // 第 18.2.1 阶段：分块预渲染时 alpha 按格哈希取静态值（0.6–0.9 参差，
+    // 岸线不再是一条等亮度的规则白带）；动态脉动只留在旧的逐帧路径。
+    ctx.globalAlpha = groundStatic
+      ? 0.6 + (hash("sa" + object.x + "," + object.y) % 30) / 100
+      : reduced() ? 0.85 : 0.68 + 0.2 * Math.sin(performance.now() / 700 + (object.x * 5 + object.y) * 1.3);
     if (waterDir === "s") isoCellTextureZ(edge, toScreen, object.x, object.y, cell.z, false, false, false);
     else if (waterDir === "n") isoCellTextureZ(edge, toScreen, object.x, object.y, cell.z, false, true, false);
     else if (waterDir === "e") isoCellTextureZ(edge, toScreen, object.x, object.y, cell.z, false, false, true);
     else isoCellTextureZ(edge, toScreen, object.x, object.y, cell.z, false, true, true);
     ctx.restore();
+    // 湿润岸带：靠水一侧一条不规则深色带（宽度按格哈希变化），压住岸线
+    // 的几何感，让草地是"渐渐湿润着没入水里"而不是硬边相接。
+    if (groundStatic) {
+      const c = { sx: (pts[0].sx + pts[1].sx + pts[2].sx + pts[3].sx) / 4, sy: (pts[0].sy + pts[1].sy + pts[2].sy + pts[3].sy) / 4 };
+      const edgeIdx = waterDir === "s" ? [3, 2] : waterDir === "n" ? [0, 1] : waterDir === "e" ? [1, 2] : [0, 3];
+      const inset = 0.14 + (hash("sb" + object.x + "," + object.y) % 14) / 100;
+      const a = pts[edgeIdx[0]];
+      const b = pts[edgeIdx[1]];
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(a.sx, a.sy);
+      ctx.lineTo(b.sx, b.sy);
+      ctx.lineTo(b.sx + (c.sx - b.sx) * inset, b.sy + (c.sy - b.sy) * inset);
+      ctx.lineTo(a.sx + (c.sx - a.sx) * inset, a.sy + (c.sy - a.sy) * inset);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(64,88,46,0.20)";
+      ctx.fill();
+      ctx.restore();
+    }
   }
   // 第 18.2 阶段：地表装饰层——纯视觉贴花（草簇/小花/碎石/落叶），只落在
   // 可步行草地格上，零碰撞零规则；按格哈希确定性分布（双端一致、刷新不
@@ -2877,7 +3391,7 @@ export function createMap(canvas, map, objects, hooks) {
   const ISO_DECOR = [
     { id: "decor_tuft_01", sway: true }, { id: "decor_tuft_01", sway: true },
     { id: "decor_flower_01", sway: true }, { id: "decor_tuft_01", sway: true },
-    { id: "decor_pebble_01", sway: false }, { id: "decor_leaf_01", sway: false },
+    { id: "decor_flower_01", sway: true }, { id: "decor_leaf_01", sway: false },
     { id: "decor_tuft_01", sway: true }, { id: "decor_flower_01", sway: true },
     { id: "decor_pebble_01", sway: false }, { id: "decor_tuft_01", sway: true }
   ];
@@ -2885,8 +3399,13 @@ export function createMap(canvas, map, objects, hooks) {
     if (layout.id === "house-1") return;
     if (isoOccupiedCells.has(object.x + ":" + object.y)) return;
     if (isoWaterDir(object.x, object.y)) return;
+    // 第 18.2.1 阶段：装饰改成簇状分布——先过噪声簇门（成片出现、成片
+    // 留白），再按画质密度抽样；旧版均匀随机撒点在画面上读作"深色小
+    // 方块"。碎石份额下调且尺寸缩小、落叶减半，草簇/小花为主。
+    const cluster = isoNoise(object.x, object.y, 3.4, "dc");
+    if (cluster < 0.42) return;
     const gate = hash("dg" + object.x + "," + object.y) % 100;
-    const limit = sceneLook.simple ? 13 : sceneLook.particle >= 1 ? 34 : 22;
+    const limit = sceneLook.simple ? 16 : sceneLook.particle >= 1 ? 44 : 30;
     if (gate >= limit) return;
     const pick = ISO_DECOR[hash("dt" + object.x + "," + object.y) % ISO_DECOR.length];
     const img = loadIsoImage(isoAssetHref(pick.id));
@@ -2894,16 +3413,19 @@ export function createMap(canvas, map, objects, hooks) {
     const jx = 0.24 + (hash("jx" + object.x + "," + object.y) % 52) / 100;
     const jy = 0.24 + (hash("jy" + object.x + "," + object.y) % 52) / 100;
     const c = toScreen(project(object.x + jx, object.y + jy, cell.z));
-    const w = TILE_W * isoCam.zoom * (0.3 + (hash("jw" + object.x + "," + object.y) % 18) / 100);
+    const sizeBase = pick.id === "decor_pebble_01" ? 0.2 : pick.id === "decor_leaf_01" ? 0.24 : 0.3;
+    const w = TILE_W * isoCam.zoom * (sizeBase + (hash("jw" + object.x + "," + object.y) % 16) / 100);
     const h = w * (img.naturalHeight / img.naturalWidth);
     let dx = 0;
-    if (pick.sway && !sceneLook.still && !sceneLook.simple) {
+    if (pick.sway && !sceneLook.still && !sceneLook.simple && !groundStatic) {
       dx = Math.sin(performance.now() / 850 + hash("sw" + object.x + "," + object.y) % 7) * 1.6 * isoCam.zoom;
     }
     ctx.drawImage(img, c.sx - w / 2 + dx, c.sy - h + TILE_H * isoCam.zoom * 0.16, w, h);
   }
   function isoGroundCell(object, toScreen, showGrid) {
-    const cell = terrain.cellAt(object.x, object.y);
+    // 第 18.2.1 阶段：取格优先用调用方注入的 envCell（分块渲染时为
+    // groundCellAt 结果，含围合层伪格）；缺省时与旧行为一致走真实地形。
+    const cell = object.envCell || terrain.cellAt(object.x, object.y);
     // 地形水格：水面画在本地形层下方 0.35 层（低于两岸）。
     // 第 18.2 阶段：按离岸距离分深浅（岸边浅、中央深）+ 沿河道流向的
     // 缓慢水纹（方向取自更深的相邻水格），波光保留。动画克制：流速慢、
@@ -2927,8 +3449,9 @@ export function createMap(canvas, map, objects, hooks) {
           const nd = isoWaterDepth.get((object.x + ddx) + ":" + (object.y + ddy));
           if (nd != null && nd > best) { best = nd; fdx = ddx; fdy = ddy; }
         }
-        const still = reduced();
-        const drift = still ? 0.3 : (performance.now() / 2600 + (hash("fl" + object.x + "," + object.y) % 40) / 40) % 1;
+        // 第 18.2.1 阶段：本函数只在分块预渲染中调用，水纹取固定相位
+        // （按格哈希错开）；动态波光由帧循环的水面 FX 层绘制。
+        const drift = (0.5 + (hash("fl" + object.x + "," + object.y) % 40) / 40) % 1;
         ctx.strokeStyle = "rgba(255,255,255,0.16)";
         ctx.lineWidth = Math.max(1, 1.4 * isoCam.zoom);
         for (const off of [-0.22, 0.18]) {
@@ -2939,8 +3462,17 @@ export function createMap(canvas, map, objects, hooks) {
           ctx.ellipse(c.sx, c.sy, TILE_W * 0.13 * isoCam.zoom, TILE_H * 0.055 * isoCam.zoom, 0, 0, Math.PI * 2);
           ctx.stroke();
         }
+        // 浅水水底石块（静态）：只在离岸 0 层、按格哈希疏落。
+        if (depthHere <= 0 && hash("st" + object.x + "," + object.y) % 3 === 0) {
+          ctx.fillStyle = "rgba(88,108,118,0.35)";
+          for (const [sox, soy, sr] of [[0.3, 0.62, 0.10], [0.68, 0.4, 0.07]]) {
+            const c = toScreen(project(object.x + sox, object.y + soy, wz));
+            ctx.beginPath();
+            ctx.ellipse(c.sx, c.sy, TILE_W * sr * isoCam.zoom, TILE_H * sr * isoCam.zoom, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
       }
-      isoWaterShimmer(toScreen, object.x, object.y, wz);
       ctx.restore();
       if (showGrid) {
         isoTrace(pts);
@@ -3094,67 +3626,67 @@ export function createMap(canvas, map, objects, hooks) {
   // 第 17.4 阶段：相邻格高差立面。南向与东向的共享边上，较高格向较低格
   // 挂一面土层立面（仿射贴 terrain_face_soil）；高差 >= 2 层时叠深色作
   // 悬崖色调。地图外围的整体裙边仍由 isoDrawSkirt 负责，这里只管内部高差。
-  function isoDrawFaces(toScreen) {
-    if (!terrain.hasFeatures) return;
+  function isoFaceQuad(toScreen, p1, p2, p3, p4, cliff, grassTop) {
     const img = loadIsoImage(isoAssetHref("terrain_face_soil"));
     const lipImg = loadIsoImage(isoAssetHref("terrain_edge_grass"));
-    function faceQuad(p1, p2, p3, p4, cliff, grassTop) {
-      // p1->p2 为上沿（较高格一侧的边），p4/p3 为下沿。
+    // p1->p2 为上沿（较高格一侧的边），p4/p3 为下沿。
+    ctx.beginPath();
+    ctx.moveTo(p1.sx, p1.sy);
+    ctx.lineTo(p2.sx, p2.sy);
+    ctx.lineTo(p3.sx, p3.sy);
+    ctx.lineTo(p4.sx, p4.sy);
+    ctx.closePath();
+    ctx.fillStyle = cliff ? "#77572f" : "#8a6a48";
+    ctx.fill();
+    if (img) {
+      const base = ctx.getTransform();
+      ctx.save();
+      ctx.clip();
+      ctx.setTransform(base.multiply(new DOMMatrix([
+        p2.sx - p1.sx, p2.sy - p1.sy,
+        p4.sx - p1.sx, p4.sy - p1.sy,
+        p1.sx, p1.sy
+      ])));
+      ctx.drawImage(img, 0, 0, 1, 1);
+      // 第 18.2 阶段：土层分层——纹理空间里两道横向色带（上暗下亮），
+      // 让立面有沉积层理而不是一整块平涂。
+      ctx.fillStyle = "rgba(58,36,16,0.20)";
+      ctx.fillRect(0, 0.40, 1, 0.10);
+      ctx.fillStyle = "rgba(255,238,205,0.10)";
+      ctx.fillRect(0, 0.66, 1, 0.07);
+      ctx.restore();
+    }
+    if (cliff) {
+      ctx.fillStyle = "rgba(52,34,16,0.28)";
+      ctx.fill();
+    }
+    // 第 18.2 阶段：草唇——terrain_edge_grass 条带沿立面上沿贴一段，
+    // 草 fringe 垂过土面，高台边缘不再是硬切线。两面在转角处自然交叠，
+    // 代替整块立体渲染的 corner 件（其比例与逐格仿射管线不合，见 18.2 节）。
+    if (grassTop && lipImg) {
+      const q1 = { sx: p1.sx + (p4.sx - p1.sx) * 0.52, sy: p1.sy + (p4.sy - p1.sy) * 0.52 };
+      const q2 = { sx: p2.sx + (p3.sx - p2.sx) * 0.52, sy: p2.sy + (p3.sy - p2.sy) * 0.52 };
+      const base = ctx.getTransform();
+      ctx.save();
       ctx.beginPath();
       ctx.moveTo(p1.sx, p1.sy);
       ctx.lineTo(p2.sx, p2.sy);
-      ctx.lineTo(p3.sx, p3.sy);
-      ctx.lineTo(p4.sx, p4.sy);
+      ctx.lineTo(q2.sx, q2.sy);
+      ctx.lineTo(q1.sx, q1.sy);
       ctx.closePath();
-      ctx.fillStyle = cliff ? "#77572f" : "#8a6a48";
-      ctx.fill();
-      if (img) {
-        const base = ctx.getTransform();
-        ctx.save();
-        ctx.clip();
-        ctx.setTransform(base.multiply(new DOMMatrix([
-          p2.sx - p1.sx, p2.sy - p1.sy,
-          p4.sx - p1.sx, p4.sy - p1.sy,
-          p1.sx, p1.sy
-        ])));
-        ctx.drawImage(img, 0, 0, 1, 1);
-        // 第 18.2 阶段：土层分层——纹理空间里两道横向色带（上暗下亮），
-        // 让立面有沉积层理而不是一整块平涂。
-        ctx.fillStyle = "rgba(58,36,16,0.20)";
-        ctx.fillRect(0, 0.40, 1, 0.10);
-        ctx.fillStyle = "rgba(255,238,205,0.10)";
-        ctx.fillRect(0, 0.66, 1, 0.07);
-        ctx.restore();
-      }
-      if (cliff) {
-        ctx.fillStyle = "rgba(52,34,16,0.28)";
-        ctx.fill();
-      }
-      // 第 18.2 阶段：草唇——terrain_edge_grass 条带沿立面上沿贴一段，
-      // 草 fringe 垂过土面，高台边缘不再是硬切线。两面在转角处自然交叠，
-      // 代替整块立体渲染的 corner 件（其比例与逐格仿射管线不合，见 18.2 节）。
-      if (grassTop && lipImg) {
-        const q1 = { sx: p1.sx + (p4.sx - p1.sx) * 0.52, sy: p1.sy + (p4.sy - p1.sy) * 0.52 };
-        const q2 = { sx: p2.sx + (p3.sx - p2.sx) * 0.52, sy: p2.sy + (p3.sy - p2.sy) * 0.52 };
-        const base = ctx.getTransform();
-        ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(p1.sx, p1.sy);
-        ctx.lineTo(p2.sx, p2.sy);
-        ctx.lineTo(q2.sx, q2.sy);
-        ctx.lineTo(q1.sx, q1.sy);
-        ctx.closePath();
-        ctx.clip();
-        ctx.setTransform(base.multiply(new DOMMatrix([
-          p2.sx - p1.sx, p2.sy - p1.sy,
-          q1.sx - p1.sx, q1.sy - p1.sy,
-          p1.sx, p1.sy
-        ])));
-        ctx.globalAlpha = 0.95;
-        ctx.drawImage(lipImg, 0, 0, 1, 1);
-        ctx.restore();
-      }
+      ctx.clip();
+      ctx.setTransform(base.multiply(new DOMMatrix([
+        p2.sx - p1.sx, p2.sy - p1.sy,
+        q1.sx - p1.sx, q1.sy - p1.sy,
+        p1.sx, p1.sy
+      ])));
+      ctx.globalAlpha = 0.95;
+      ctx.drawImage(lipImg, 0, 0, 1, 1);
+      ctx.restore();
     }
+  }
+  function isoDrawFaces(toScreen) {
+    if (!terrain.hasFeatures) return;
     for (let y = 0; y < layout.rows; y += 1) {
       for (let x = 0; x < layout.cols; x += 1) {
         const cell = terrain.cellAt(x, y);
@@ -3165,7 +3697,7 @@ export function createMap(canvas, map, objects, hooks) {
         if (y + 1 < layout.rows) {
           const hn = terrain.heightAt(x, y + 1);
           if (hn < h) {
-            faceQuad(
+            isoFaceQuad(toScreen,
               toScreen(project(x, y + 1, h)), toScreen(project(x + 1, y + 1, h)),
               toScreen(project(x + 1, y + 1, hn)), toScreen(project(x, y + 1, hn)),
               h - hn >= 2, grassTop
@@ -3176,7 +3708,7 @@ export function createMap(canvas, map, objects, hooks) {
         if (x + 1 < layout.cols) {
           const hn = terrain.heightAt(x + 1, y);
           if (hn < h) {
-            faceQuad(
+            isoFaceQuad(toScreen,
               toScreen(project(x + 1, y, h)), toScreen(project(x + 1, y + 1, h)),
               toScreen(project(x + 1, y + 1, hn)), toScreen(project(x + 1, y, hn)),
               h - hn >= 2, grassTop
@@ -3359,6 +3891,8 @@ export function createMap(canvas, map, objects, hooks) {
   // 高度抬升；角色按脚下格的有效高度（高地/台阶/桥面插值）并做平滑过渡，
   // 无地形 deck 时回退 17.2 的物体桥面高度（isoDeckZ）。
   function isoRenderZ(object) {
+    // 第 18.2.1 阶段：环境精灵自带锚点高度（围合高地/水面），优先于地形查询。
+    if (object.envZ != null) return object.envZ;
     if (object.layer === "character") {
       const cx = object.x + (object.w || 1) / 2;
       const cy = object.y + (object.h || 1) / 2;
@@ -3377,6 +3911,11 @@ export function createMap(canvas, map, objects, hooks) {
   }
   function isoObjectBox(object, toScreen) {
     let info = (object.layer === "character" ? isoFrameFor(object, performance.now()) : null) || isoAssetFor(object);
+    // 第 18.2.1 阶段：季节变体在绘制期替换（基础映射不变，见 ISO_SEASON_VARIANTS）。
+    if (info && ISO_SEASON_VARIANTS[info.id]) {
+      const variant = ISO_SEASON_VARIANTS[info.id][sceneLook.season];
+      if (variant) info = Object.assign({}, info, { id: variant, href: isoAssetHref(variant) });
+    }
     if (info && object.id === "vis-house") {
       const stageId = HOUSE_STAGE_IDS[build.doc ? build.doc.stage : 0] || HOUSE_STAGE_IDS[0];
       if (stageId !== info.id) info = { id: stageId, href: isoAssetHref(stageId), iw: info.iw };
@@ -3469,6 +4008,21 @@ export function createMap(canvas, map, objects, hooks) {
     ctx.beginPath();
     ctx.ellipse(box.x + box.w / 2, box.y + box.h * 0.97, box.w * 0.3, box.h * 0.05, 0, 0, Math.PI * 2);
     ctx.fill();
+    // 第 18.2.1 阶段：落点水雾——底部一团缓慢呼吸的径向白雾 + 外扩泡沫圈。
+    const mistA = still ? 0.13 : 0.11 + 0.04 * Math.sin(now / 700);
+    const mist = ctx.createRadialGradient(box.x + box.w / 2, box.y + box.h * 0.96, 0, box.x + box.w / 2, box.y + box.h * 0.96, box.w * 0.55);
+    mist.addColorStop(0, "rgba(255,255,255," + mistA.toFixed(3) + ")");
+    mist.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = mist;
+    ctx.beginPath();
+    ctx.ellipse(box.x + box.w / 2, box.y + box.h * 0.96, box.w * 0.55, box.h * 0.16, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const ringPhase = still ? 0.5 : (now / 1400) % 1;
+    ctx.strokeStyle = "rgba(255,255,255," + (0.22 * (1 - ringPhase)).toFixed(3) + ")";
+    ctx.lineWidth = Math.max(1, box.w * 0.012);
+    ctx.beginPath();
+    ctx.ellipse(box.x + box.w / 2, box.y + box.h * 0.97, box.w * (0.2 + ringPhase * 0.3), box.h * (0.03 + ringPhase * 0.05), 0, 0, Math.PI * 2);
+    ctx.stroke();
     ctx.restore();
   }
   function drawIsoObject(object, toScreen, glowId, boxes) {
@@ -3595,6 +4149,62 @@ export function createMap(canvas, map, objects, hooks) {
     if (nameVisible(object)) drawName(ctx, object, box.x, box.y, box.w, box.h);
     ctx.restore();
   }
+  // 第 18.2.1 阶段：水面动态层（帧循环绘制，不进地块缓存）——波光 +
+  // 岸线泡沫微光。只遍历当前可见水格。
+  function isoWaterFx(toScreen) {
+    if (!isoWaterCells.size) return;
+    const still = reduced();
+    for (const key of isoWaterCells) {
+      const parts = key.split(":");
+      const wx = Number(parts[0]);
+      const wy = Number(parts[1]);
+      const cell = groundCellAt(wx, wy);
+      if (!cell) continue;
+      const wz = cell.z - 0.35;
+      isoWaterShimmer(toScreen, wx, wy, wz);
+      // 泡沫微光：只在离岸 0 层（贴岸水格），低透明慢脉动。
+      if ((isoWaterDepth.get(key) || 0) <= 0 && !sceneLook.simple) {
+        const c = toScreen(project(wx + 0.5, wy + 0.5, wz));
+        const pulse = still ? 0.10 : 0.08 + 0.05 * Math.sin(performance.now() / 900 + (wx * 3 + wy * 7));
+        ctx.save();
+        ctx.strokeStyle = "rgba(255,255,255," + pulse.toFixed(3) + ")";
+        ctx.lineWidth = Math.max(1, 1.6 * isoCam.zoom);
+        ctx.beginPath();
+        ctx.ellipse(c.sx, c.sy, TILE_W * 0.34 * isoCam.zoom, TILE_H * 0.3 * isoCam.zoom, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+  // 第 18.2.1 阶段：桥影——桥面在水面上投下沿光源反方向（右下）偏移的
+  // 暗色半透形，只落在真实水格上（与 deck 逻辑一致，不越界上岸）。
+  function isoDeckShadows(toScreen, visible) {
+    for (const object of visible) {
+      if (object.hidden || !isoIsDeck(object)) continue;
+      for (let cy = 0; cy < (object.h || 1); cy += 1) {
+        for (let cx = 0; cx < (object.w || 1); cx += 1) {
+          const gx = object.x + cx;
+          const gy = object.y + cy;
+          if (!isoWaterCells.has(gx + ":" + gy)) continue;
+          const cell = groundCellAt(gx, gy);
+          if (!cell) continue;
+          const wz = cell.z - 0.35;
+          const pts = [
+            project(gx + 0.35, gy + 0.5, wz), project(gx + 1.35, gy + 0.5, wz),
+            project(gx + 1.35, gy + 1.5, wz), project(gx + 0.35, gy + 1.5, wz)
+          ].map((p) => toScreen(p));
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(pts[0].sx, pts[0].sy);
+          for (const p of pts.slice(1)) ctx.lineTo(p.sx, p.sy);
+          ctx.closePath();
+          ctx.fillStyle = "rgba(23,43,66,0.16)";
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+    }
+  }
   function drawIso(started) {
     const rect = canvas.getBoundingClientRect();
     ctx.clearRect(0, 0, rect.width, rect.height);
@@ -3634,28 +4244,7 @@ export function createMap(canvas, map, objects, hooks) {
     }
     // 第 18.2 阶段：水深（离岸格数，封顶 2）供水面深浅分层；占用格供地表
     // 装饰避让。每帧按当前可见物体重算，纯绘制层数据。
-    isoWaterDepth = new Map();
-    {
-      const queue = [];
-      for (const key of isoWaterCells) {
-        const [wx, wy] = key.split(":").map(Number);
-        let shore = false;
-        for (const [ddx, ddy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
-          if (!isoWaterCells.has((wx + ddx) + ":" + (wy + ddy))) { shore = true; break; }
-        }
-        if (shore) { isoWaterDepth.set(key, 0); queue.push(key); }
-      }
-      while (queue.length) {
-        const key = queue.shift();
-        const [wx, wy] = key.split(":").map(Number);
-        const d = isoWaterDepth.get(key);
-        if (d >= 2) continue;
-        for (const [ddx, ddy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
-          const nk = (wx + ddx) + ":" + (wy + ddy);
-          if (isoWaterCells.has(nk) && !isoWaterDepth.has(nk)) { isoWaterDepth.set(nk, d + 1); queue.push(nk); }
-        }
-      }
-    }
+    isoWaterDepth = memoizedWaterDepth(isoWaterCells);
     isoOccupiedCells = new Set();
     for (const object of visible) {
       if (object.hidden) continue;
@@ -3666,14 +4255,23 @@ export function createMap(canvas, map, objects, hooks) {
     }
     for (const object of visible) {
       if (object.layer !== "terrain" || object.hidden) continue;
-      isoGroundCell(object, toScreen, showGrid);
       drawn += 1;
     }
-    isoDrawSkirt(toScreen);
-    isoDrawFaces(toScreen);
+    // 第 18.2.1 阶段：静态地面走分块预渲染（含围合层/裙边/立面/岸线/
+    // 装饰），帧循环只叠加动态水光、桥影与（建造/调试时的）网格层。
+    drawGroundChunks(rect, minWX, minWY, maxWX, maxWY);
+    isoWaterFx(toScreen);
+    isoDeckShadows(toScreen, visible);
+    if (showGrid) isoGridOverlay(toScreen);
     isoDrawReflections(toScreen);
+    const envVisible = envSprites.filter((s) => {
+      if (s.x < minWX - 3 || s.x > maxWX + 3 || s.y < minWY - 3 || s.y > maxWY + 3) return false;
+      if (s.envCell && isoOccupiedCells.has(s.envCell)) return false;
+      return true;
+    });
     const ordered = visible
       .filter((item) => item.layer !== "terrain" && item.layer !== "collision" && item.layer !== "interaction")
+      .concat(envVisible)
       .sort((a, b) => isoDepthOf(a) - isoDepthOf(b) || String(a.id).localeCompare(String(b.id)));
     const boxes = new Map();
     deckRailQueue = [];
@@ -3790,9 +4388,10 @@ export function createMap(canvas, map, objects, hooks) {
   function follow(dt) {
     const actor = localActor();
     if (!followEnabled || userHold || !actor || !mover || mover.motion.state === "idle") return;
+    if (camMode === "panorama") return; // 全景模式下不跟随（临时全览）
     if (viewMode === "iso") {
       const rect = canvas.getBoundingClientRect();
-      const b = isoBounds();
+      const b = isoWorldBounds();
       if ((b.maxX - b.minX) * isoCam.zoom <= rect.width && (b.maxY - b.minY) * isoCam.zoom <= rect.height) return;
       const target = project(actor.x + actor.w / 2, actor.y + actor.h / 2, 0);
       const blend = reduced() ? 1 : Math.min(1, dt * 3);
@@ -4052,23 +4651,57 @@ export function createMap(canvas, map, objects, hooks) {
     zoomAt(event.clientX, event.clientY, event.deltaY < 0 ? 1.08 : 0.92);
   }, { passive: false });
   const pointers = new Map();
-  canvas.addEventListener("pointerdown", (event) => pointers.set(event.pointerId, { x: event.clientX, y: event.clientY }));
+  // 第 18.2.1 阶段：捏合缩放锚定——手势开始时捕获捏合中心对应的投影
+  // 锚点与起始距离/缩放，移动时按比例设缩放并反解相机位置，使锚点
+  // 始终压在当前捏合中心下（旧版逐事件以移动中的中点重算锚点，中心漂移）。
+  let pinchState = null;
+  canvas.addEventListener("pointerdown", (event) => {
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      pinchState = { d: Math.hypot(a.x - b.x, a.y - b.y), zoom: isoCam.zoom, flatZoom: state.camera.zoom, anchor: null };
+      if (viewMode === "iso") {
+        const wp = isoWorldAt(mid.x, mid.y);
+        pinchState.anchor = project(wp.x, wp.y, 0);
+      }
+    }
+  });
   canvas.addEventListener("pointerup", (event) => {
     pointers.delete(event.pointerId);
+    if (pointers.size < 2) pinchState = null;
     if (pointers.size === 0) gesture = "";
   });
-  canvas.addEventListener("pointercancel", (event) => pointers.delete(event.pointerId));
+  canvas.addEventListener("pointercancel", (event) => {
+    pointers.delete(event.pointerId);
+    if (pointers.size < 2) pinchState = null;
+  });
   canvas.addEventListener("pointermove", (event) => {
     if (!pointers.has(event.pointerId) || pointers.size < 2) return;
-    const previous = [...pointers.values()];
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     const next = [...pointers.values()];
-    const before = Math.hypot(previous[0].x - previous[1].x, previous[0].y - previous[1].y);
     const after = Math.hypot(next[0].x - next[1].x, next[0].y - next[1].y);
     gesture = "pinch";
     drag = null;
     userHold = true;
-    if (before > 0 && Math.abs(after - before) > 2) zoomAt((next[0].x + next[1].x) / 2, (next[0].y + next[1].y) / 2, after / before);
+    if (!pinchState || !(pinchState.d > 0) || !(after > 0)) return;
+    const mid = { x: (next[0].x + next[1].x) / 2, y: (next[0].y + next[1].y) / 2 };
+    if (viewMode === "iso" && pinchState.anchor) {
+      const rect = canvas.getBoundingClientRect();
+      isoCam.zoom = Math.min(2.6, Math.max(0.3, pinchState.zoom * after / pinchState.d));
+      isoCam.x = pinchState.anchor.sx - (mid.x - rect.left - rect.width / 2) / isoCam.zoom;
+      isoCam.y = pinchState.anchor.sy - (mid.y - rect.top - rect.height / 2) / isoCam.zoom;
+      isoClamp();
+      draw();
+      return;
+    }
+    // 平面模式保持原有增量缩放（zoomAt 内部按中心点对齐）。
+    const before = pinchState.d;
+    if (Math.abs(after - before) > 2) {
+      zoomAt(mid.x, mid.y, after / before);
+      pinchState.d = after;
+      pinchState.zoom = isoCam.zoom;
+    }
   });
   function zoomAt(clientX, clientY, factor) {
     const rect = canvas.getBoundingClientRect();
@@ -4296,12 +4929,14 @@ export function createMap(canvas, map, objects, hooks) {
     applyRemote(lastRemote);
     lastReportKey = "";
     syncPlacements();
+    buildEnvSprites();
     fit();
     focusStart();
     publish([]);
     if (hooks && hooks.onMap) hooks.onMap(layout, state.objects);
     draw();
   }
+  buildEnvSprites();
   fit();
   focusStart();
   resize();
@@ -4311,6 +4946,54 @@ export function createMap(canvas, map, objects, hooks) {
     focus,
     zoomBy(factor) { zoomAt(canvas.getBoundingClientRect().left + canvas.clientWidth / 2, canvas.getBoundingClientRect().top + canvas.clientHeight / 2, factor); },
     reset() { fit(); draw(); },
+    // 第 18.2.1 阶段：镜头模式——explore（局部探索，默认）/ panorama
+    // （家园全景：临时 fit 全览，退出时恢复进入前的探索镜头）。
+    camMode() { return camMode; },
+    setCamMode(next) {
+      const target = next === "panorama" ? "panorama" : "explore";
+      if (target === camMode) return;
+      if (target === "panorama") {
+        savedCam = {
+          iso: { x: isoCam.x, y: isoCam.y, zoom: isoCam.zoom },
+          flat: { x: state.camera.x, y: state.camera.y, zoom: state.camera.zoom }
+        };
+        camMode = "panorama";
+        fit();
+      } else {
+        camMode = "explore";
+        if (savedCam) {
+          isoCam.x = savedCam.iso.x;
+          isoCam.y = savedCam.iso.y;
+          isoCam.zoom = savedCam.iso.zoom;
+          state.camera.x = savedCam.flat.x;
+          state.camera.y = savedCam.flat.y;
+          state.camera.zoom = savedCam.flat.zoom;
+          savedCam = null;
+          if (viewMode === "iso") isoClamp(); else clamp();
+        }
+      }
+      draw();
+    },
+    // 快速回到人物：yard-2 用 focusStart 的定版取景；其它地图只把镜头
+    // 中心平移到人物（不改缩放、不改 fit 语义，老世界行为不变）。
+    focusHome() {
+      const actor = localActor();
+      if (!actor) { draw(); return; }
+      if (layout.id === "yard-2") { focusStart(); draw(); return; }
+      if (viewMode === "iso") {
+        const center = project(actor.x + 0.5, actor.y + 0.5, 0);
+        isoCam.x = center.sx;
+        isoCam.y = center.sy;
+        isoClamp();
+      } else {
+        const rect = canvas.getBoundingClientRect();
+        const view = viewOf(state.camera, rect.width, rect.height, tile);
+        state.camera.x = actor.x + 0.5 - view.w / 2;
+        state.camera.y = actor.y + 0.5 - view.h / 2;
+        clamp();
+      }
+      draw();
+    },
     viewMode() { return viewMode; },
     setFollowEnabled(on) {
       followEnabled = !!on;

@@ -145,6 +145,16 @@ import asset_plant_tree_oak_01 from "./assets/plant_tree_oak_01.webp";
 import asset_plant_bush_01 from "./assets/plant_bush_01.webp";
 import asset_prop_rock_01 from "./assets/prop_rock_01.webp";
 import asset_terrain_waterfall_01 from "./assets/terrain_waterfall_01.webp";
+import asset_plant_tree_oak_01_autumn from "./assets/plant_tree_oak_01_autumn.webp";
+import asset_plant_tree_oak_01_winter from "./assets/plant_tree_oak_01_winter.webp";
+import asset_plant_tree_pine_01_autumn from "./assets/plant_tree_pine_01_autumn.webp";
+import asset_plant_tree_pine_01_winter from "./assets/plant_tree_pine_01_winter.webp";
+import asset_plant_tree_fruit_round_01_autumn from "./assets/plant_tree_fruit_round_01_autumn.webp";
+import asset_plant_tree_fruit_round_01_winter from "./assets/plant_tree_fruit_round_01_winter.webp";
+import asset_plant_tree_willow_01_autumn from "./assets/plant_tree_willow_01_autumn.webp";
+import asset_plant_tree_willow_01_winter from "./assets/plant_tree_willow_01_winter.webp";
+import asset_plant_bush_01_autumn from "./assets/plant_bush_01_autumn.webp";
+import asset_plant_bush_01_winter from "./assets/plant_bush_01_winter.webp";
 
 const WORLD_ASSETS = {
   "building_cathouse_01.webp": asset_building_cathouse_01,
@@ -276,7 +286,17 @@ const WORLD_ASSETS = {
   "plant_tree_oak_01.webp": asset_plant_tree_oak_01,
   "plant_bush_01.webp": asset_plant_bush_01,
   "prop_rock_01.webp": asset_prop_rock_01,
-  "terrain_waterfall_01.webp": asset_terrain_waterfall_01
+  "terrain_waterfall_01.webp": asset_terrain_waterfall_01,
+  "plant_tree_oak_01_autumn.webp": asset_plant_tree_oak_01_autumn,
+  "plant_tree_oak_01_winter.webp": asset_plant_tree_oak_01_winter,
+  "plant_tree_pine_01_autumn.webp": asset_plant_tree_pine_01_autumn,
+  "plant_tree_pine_01_winter.webp": asset_plant_tree_pine_01_winter,
+  "plant_tree_fruit_round_01_autumn.webp": asset_plant_tree_fruit_round_01_autumn,
+  "plant_tree_fruit_round_01_winter.webp": asset_plant_tree_fruit_round_01_winter,
+  "plant_tree_willow_01_autumn.webp": asset_plant_tree_willow_01_autumn,
+  "plant_tree_willow_01_winter.webp": asset_plant_tree_willow_01_winter,
+  "plant_bush_01_autumn.webp": asset_plant_bush_01_autumn,
+  "plant_bush_01_winter.webp": asset_plant_bush_01_winter
 };
 
 import { handleLive } from "./room.js";
