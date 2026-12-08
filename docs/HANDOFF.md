@@ -354,3 +354,17 @@ npx --yes wrangler@4 d1 export waimai-db --remote --output 备份路径.sql
 - 待用户裁决：男孩 LOD0 用 31k 还是 45k 候选 B；女孩
   LOD2 例外是否接受；缺失动画补做清单见
   `stage20.2c/MODEL-REPORT-V2.md` §5。
+- **rev2 修订（2026-12-08，本地完成，未部署）**：用户已
+  裁决改用其自制低面模型，上段两项待裁决**作废**。男孩/
+  女孩运行资产已换为用户低模版（LOD0 48,166 / 48,366 原始
+  拓扑，登记「用户自制正式资产例外」；LOD1 24,000、
+  LOD2 12,000 / 11,999），注册表 version 2.1.0；20.2C
+  减面版改名 `char-{boy,girl}-v2dec*.glb` 转归档。原件
+  只读存档于 `~/workspace/orbit-model-lowpoly/`（哈希见
+  MODEL-REPORT-V2 §7.1），加工区在
+  `~/workspace/orbit-model-v2/work/rev2/`，产物源在
+  `~/workspace/orbit-model-v2/out-rev2/`。验收：全量回归
+  全绿（stage202c 106 项 + 流程 195 项）+ E2E 35/35，
+  证据在 `stage20.2c/rev2/`。**本修订未生成新交接包，
+  将包含在下一交接包中**；生产仍为 20.2B（5c878ffa），
+  部署（含 CSP blob: 修复与新 GLB）仍需用户单独授权。
