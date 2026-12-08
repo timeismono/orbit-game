@@ -3,9 +3,17 @@
 ## 2026-12-07 第 20.2B 阶段补充（先读这一节，现行）
 
 第 20.2B 阶段（正式角色资产、动画系统与场景资产框架）已在
-本地 `orbit-3.0` 分支完成，**未部署**；生产为 20.2A 版
-（3c4c037d，2026-12-07 上线）。部署 20.2B 须用户另行授权
-且需新的临时 Cloudflare API 令牌（走 Secure Vault 录入）。
+本地 `orbit-3.0` 分支完成，并于 **2026-12-08 经用户授权部署
+上线**：生产 Worker `orbit-auth` 当前版本
+`5c878ffa-396c-4fbd-aa55-e8ad4c7897b9`（2026-12-08 08:09 CST，
+100% 流量）；回滚目标为 20.2A 版 `3c4c037d`。本次部署无
+数据库变更；部署前备份
+`~/workspace/orbit-backups/prod-pre-deploy-20261208-202b.sql`。
+GLB 分发除 Worker 内 `/assets3d/*` 白名单外，还依赖 zone
+路由 `tiantianhuzhu.top/assets3d*` 与 `www.../assets3d*`
+（2026-12-08 部署时经 API 补加，wrangler.toml 已同步），
+回滚代码时勿删这两条路由。部署细节与逐项线上验证结果见
+DEVELOPMENT_STATUS 第 20.2B 节部署注记。
 
 接手须知：
 

@@ -67,6 +67,16 @@ zone_name = "tiantianhuzhu.top"
 pattern = "www.tiantianhuzhu.top/world*"
 zone_name = "tiantianhuzhu.top"
 
+# 20.2B：正式角色 GLB 分发路径 /assets3d/*（2026-12-08 部署时
+# 经 API 补加到 zone 并同步回本文件；回滚代码时勿删）
+[[routes]]
+pattern = "tiantianhuzhu.top/assets3d*"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "www.tiantianhuzhu.top/assets3d*"
+zone_name = "tiantianhuzhu.top"
+
 [[routes]]
 pattern = "tiantianhuzhu.top/api/world*"
 zone_name = "tiantianhuzhu.top"
