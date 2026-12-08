@@ -29,6 +29,7 @@
 | 11 | **多端同步仍是 2D 格子** | `src/room.js` 与 master 逐字节相同，实时同步仍传 mapId + x/y + pose/facing；3D 位置与建造事件没有同步通道 |
 | 12 | **服务端持久化未接入** | `orbit3_worlds` / `orbit3_chunks` / `orbit3_entities` 三张表只在本地 D1 验证过，`LocalWorldStore` 仍是 localStorage |
 | 13 | **`GET /api/world/map` 仍返回 2.5D 格子** | 只读面，无页面消费，属于遗留 |
+| 14 | **快捷栏列出了不可建造方块** | 快捷栏渲染全部非 `previewOnly` 方块（含水场），点击不可建造的方块会提示"暂不可建造"（行为诚实、不会假报），但视觉上未置灰。可后续把不可建造槽位标灰或过滤 |
 
 ---
 
