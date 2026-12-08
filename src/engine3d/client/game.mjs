@@ -138,6 +138,12 @@ async function enterWorld() {
           $("btnBuild").classList.toggle("on", !!payload.enabled);
           $("hotbar").style.opacity = payload.enabled ? "1" : ".72";
         }
+        // 20.3B：操作状态机 / 视角
+        if (type === "op-mode") hud.setOpMode(payload.mode);
+        if (type === "view-mode") {
+          hud.setViewMode(payload.viewMode);
+          hud.setCrosshair(payload.viewMode === "first");
+        }
       },
       onFrame: (dt) => { if (input) input.updateFreeCamera(dt); }
     });
@@ -172,7 +178,18 @@ async function enterWorld() {
   $("btnInteract").addEventListener("click", () => engine.interactAhead());
   $("btnBuild").addEventListener("click", () => {
     const on = engine.toggleBuildMode();
-    hud.toast(on ? "已进入建造模式：拖动方块表面放置，拖空白处转镜头" : "已退出建造模式", "info");
+    hud.toast(on ? "已进入建造模式：点按方块表面放置，拖动只转镜头" : "已退出建造模式", "info");
+  });
+  // 20.3B：拆除模式（长按方块才拆，单击不拆）
+  $("btnDemolish").addEventListener("click", () => {
+    if (!engine.build.enabled) engine.setBuildMode(true);
+    engine.setBuildTool("remove");
+    hud.toast("拆除模式：长按方块才能拆除", "info");
+  });
+  // 20.3B：第一 / 第三人称切换
+  $("btnViewMode").addEventListener("click", () => {
+    const mode = engine.toggleViewMode();
+    hud.toast(mode === "first" ? "已切换到第一人称" : "已切换到第三人称", "info", 1400);
   });
   for (const btn of document.querySelectorAll("#buildPanel [data-tool]")) {
     btn.addEventListener("click", () => {
@@ -190,6 +207,9 @@ async function enterWorld() {
   $("btnSettings").addEventListener("click", () => {
     const panel = $("settingsPanel");
     panel.hidden = !panel.hidden;
+    // 20.3B：遮罩面板打开时进入 UI_MODAL（世界输入被吞掉，防止误触）
+    if (panel.hidden) engine.modes.closeModal("settings");
+    else engine.modes.openModal("settings");
   });
   for (const btn of document.querySelectorAll("#qualityRow [data-quality]")) {
     if (btn.dataset.quality === engine.quality) btn.classList.add("on");
@@ -246,6 +266,7 @@ function buildHotbar(hud, engine) {
   for (const id of BLOCK_IDS) {
     const def = blockDef(id);
     if (def.previewOnly) continue; // 预览形态只在验收场景展示台陈列
+    if (def.indestructible === true) continue; // 20.3B：基岩不可建造，不进快捷栏
     const slot = document.createElement("div");
     slot.className = "slot";
     slot.style.background = colors[def.id] || "#888";

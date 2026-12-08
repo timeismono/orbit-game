@@ -19,14 +19,25 @@ export const MODULE = Object.freeze({
 });
 
 export {
-  BUILD_PROTOCOL_VERSION, BUILD_CMD, BUILD_CMD_TYPES, FACE_NORMALS,
+  BUILD_PROTOCOL_VERSION, LEGACY_PROTOCOL_VERSIONS, SUPPORTED_PROTOCOL_VERSIONS,
+  isSupportedProtocol,
+  BUILD_CMD, BUILD_CMD_TYPES, FACE_NORMALS,
   normalizeFace, normalizeRot, nextOpId, createBuildCommand,
   serializeCommand, commandHash, parseCommand, CommandLedger,
   validateBuildCommand, conflictResponse
 } from "./protocol.mjs";
 export {
-  FACE_DIRS, NEIGHBORS, buildableBlockIds, isBuildableBlock,
-  targetCellFromHit, hasSupport, canPlace, canRemove, cascadeRemoval,
+  FACE_DIRS, NEIGHBORS, SUPPORT_DIRS, ATTACH_DIRS, BUILD_MESSAGES,
+  buildableBlockIds, isBuildableBlock, isIndestructibleBlock,
+  registerIndestructible, unregisterIndestructible,
+  targetCellFromHit, hasSupport, hasNeighborSupport,
+  cellCenter, distanceToCell, withinReach, raycastIgnore, isOccluded,
+  bedrockLayerThickness,
+  canPlace, canRemove, cascadeRemoval,
   actorCells, actorOverlapsCell
 } from "./rules.mjs";
+export {
+  DEMOLISH_REASONS, DemolitionTracker, removalProgress,
+  removalSecondsForBlock, isUnbreakableBlock
+} from "./demolition.mjs";
 export { BuildSession, BUILD_TOOL } from "./session.mjs";

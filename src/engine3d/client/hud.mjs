@@ -28,6 +28,11 @@ export class GameHud {
     this.coupleEl = root.querySelector("#hudCouple");
     this.toastEl = root.querySelector("#hudToast");
     this.modeEl = root.querySelector("#hudMode");
+    this.opModeEl = root.querySelector("#hudOpMode");
+    this.crosshairEl = root.querySelector("#crosshair");
+    this.viewBtn = root.querySelector("#btnViewMode");
+    this.buildBtn = root.querySelector("#btnBuild");
+    this.demolishBtn = root.querySelector("#btnDemolish");
     this._toastTimer = 0;
   }
 
@@ -56,6 +61,35 @@ export class GameHud {
 
   setModeLabel(text) {
     if (this.modeEl) this.modeEl.textContent = text;
+  }
+
+  /**
+   * 操作状态机（NORMAL / BUILD / DEMOLISH / INTERACT / UI_MODAL）的
+   * HUD 反馈：三态互斥，建造与拆除按钮的选中态互斥，遮罩态下两者都熄灭。
+   */
+  setOpMode(mode) {
+    const label = {
+      normal: "探索",
+      build: "建造模式",
+      demolish: "拆除模式",
+      interact: "交互模式",
+      "ui-modal": "面板打开"
+    }[mode] || "探索";
+    if (this.opModeEl) this.opModeEl.textContent = label;
+    if (this.buildBtn) this.buildBtn.classList.toggle("on", mode === "build");
+    if (this.demolishBtn) this.demolishBtn.classList.toggle("on", mode === "demolish");
+  }
+
+  /** 视角（第一 / 第三人称）切换反馈：按钮文案随状态改变，并同步准星显隐。 */
+  setViewMode(viewMode) {
+    const first = viewMode === "first";
+    if (this.viewBtn) this.viewBtn.textContent = first ? "第三人称" : "第一人称";
+    this.setCrosshair(first);
+  }
+
+  /** 第一人称时显示屏幕中心准星（辅助选取方块）。 */
+  setCrosshair(visible) {
+    if (this.crosshairEl) this.crosshairEl.classList.toggle("on", !!visible);
   }
 
   toast(text, kind = "info", ms = 2600) {

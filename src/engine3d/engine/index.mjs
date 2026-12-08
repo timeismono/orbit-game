@@ -28,11 +28,17 @@ import { pickBlock, interact } from "../interaction/index.mjs";
 import { raycast } from "../physics/index.mjs";
 import { blockDef } from "../voxel/index.mjs";
 import { BLOCK } from "../voxel/blocks.mjs";
+import { migrateBedrockLayer } from "../voxel/bedrock.mjs";
+import { resolveVoidFall } from "../voxel/void-guard.mjs";
 import { createLocalStore } from "../persistence/index.mjs";
 import { BuildSession, BUILD_TOOL } from "../building/session.mjs";
 import { BuildPreview } from "../building/preview.mjs";
-import { targetCellFromHit, canPlace, canRemove } from "../building/rules.mjs";
+import { targetCellFromHit, canPlace, canRemove, BUILD_MESSAGES } from "../building/rules.mjs";
 import { pickBuildTarget } from "../building/picker.mjs";
+import { DemolitionTracker, DEMOLISH_REASONS, removalSecondsForBlock } from "../building/demolition.mjs";
+import { DemolitionEffects } from "../building/effects.mjs";
+import { OperationModes, OPERATION_MODE } from "./modes.mjs";
+import { TUNING } from "../config/tuning.mjs";
 
 export const MODULE = Object.freeze({
   name: "engine",
@@ -43,7 +49,7 @@ export const MODULE = Object.freeze({
 export const ENGINE_EVENTS = Object.freeze([
   "boot", "tick", "resize", "shutdown",
   "toast", "path", "quality", "camera-mode", "context-lost", "context-restored",
-  "build", "build-mode"
+  "build", "build-mode", "op-mode", "view-mode", "demolition"
 ]);
 
 export class Engine {
@@ -95,8 +101,30 @@ export class Engine {
       chunkRebuilds: 0,
       lastChunkRebuilds: 0
     };
-    /** 20.2C LOD 跟踪：controller -> {assetId, level, candidate, since, busy} */
+    /** 20.3B LOD 跟踪：controller -> {assetId, level, candidate, since, busy} */
     this.lodState = new Map();
+    /**
+     * 20.3B 操作状态机：建造 / 拆除 / 交互 / 遮罩互斥。
+     * 引擎是状态机的持有者；客户端只读状态并转发输入。
+     */
+    this.modes = new OperationModes({
+      onChange: (mode, prev, reason) => this._onModeChange(mode, prev, reason),
+      onExitBuild: (reason) => this._exitBuildState(reason)
+    });
+    /** 20.3B 视角：third（第三人称）/ first（第一人称） */
+    this.viewMode = TUNING.camera.defaultViewMode || "third";
+    /**
+     * 20.3B 拆除进度（长按）：状态在 DemolitionTracker 内，
+     * 这里只保留引擎侧快照与特效句柄。
+     */
+    this.demolition = {
+      tracker: null,
+      effects: null,
+      active: false,
+      progress: 0,
+      target: null,
+      reason: null
+    };
     this._lodTimer = 0;
     this._lastTs = 0;
     this._statAccum = 0;
@@ -138,6 +166,11 @@ export class Engine {
     this.worldSeed = seed;
     this.world = this._generateWorld(seed);
     if (doc) this.world.applyEdits(doc);
+    // 20.3B：基岩层补齐（旧存档 y=0 被挖穿的洞恢复基岩；玩家自建的实体方块保留；
+    // 补齐走 world.set(..., false)，不写进 world.edits，存档不膨胀）
+    migrateBedrockLayer(this.world, this.world.edits, {
+      preserveExisting: TUNING.bedrock.preserveExistingOnMigration
+    });
     this.spawnCol = this.world.spawnPoint || SPAWN;
     this.renderer = new GameRenderer(this.canvas, { quality: this.quality });
     // 图集先行：加载结果决定 mesher 的 textured/flat 模式
@@ -153,6 +186,11 @@ export class Engine {
     await this._spawnCharacter(this.characterAssetId);
     await this._spawnCompanions();
     this._initBuilding();
+    this._initDemolition();
+    // 20.3B：第一人称时隐藏本地角色模型（引擎负责把模型根交给相机）
+    if (this.cameraController && this.character && this.character.modelRoot) {
+      this.cameraController.setLocalCharacterRoot(this.character.modelRoot);
+    }
     this.canvas.addEventListener("webglcontextlost", this._onContextLost);
     this.canvas.addEventListener("webglcontextrestored", this._onContextRestored);
     document.addEventListener("visibilitychange", this._onVisibility);
@@ -315,9 +353,223 @@ export class Engine {
     this.build.tool = BUILD_TOOL.PLACE;
   }
 
-  /** 参与建造占位检测的角色（玩家 / 女孩 / 猫咪）。 */
+  /**
+   * 参与建造占位检测的角色（玩家 / 女孩）。
+   * 猫咪**不参与**：它体积小、一直在玩家身边闲逛跟随，若参与占位判定，
+   * 玩家在身侧建造时会随机撞上「该位置被角色占据」却看不到原因。
+   */
   _buildActors() {
-    return [this.character, this.girl, this.cat].filter((a) => a && a.body);
+    return [this.character, this.girl].filter((a) => a && a.body);
+  }
+
+  // ==========================================================
+  // 20.3B 操作状态机 / 拆除进度 / 视角
+  // ==========================================================
+
+  /** 装配拆除进度跟踪器与表现层（碎屑 / 音效 / 触觉）。 */
+  _initDemolition() {
+    const hooks = {
+      onComplete: (cell, blockId) => this._onDemolitionComplete(cell, blockId),
+      onCancel: (reason, cell) => this._onDemolitionCancel(reason, cell),
+      onProgress: (progress, cell) => this._onDemolitionProgress(progress, cell)
+    };
+    // 优先用会话自带的跟踪器（与世界版本号 / 角色位置绑定）
+    this.demolition.tracker = (this.build.session
+      && typeof this.build.session.createDemolitionTracker === "function")
+      ? this.build.session.createDemolitionTracker(hooks)
+      : new DemolitionTracker({
+        getRevision: () => (this.build.session ? this.build.session.revision : 0),
+        getActorPosition: () => (this.character ? { ...this.character.position } : null),
+        ...hooks
+      });
+    this.demolition.effects = new DemolitionEffects({
+      scene: this.renderer ? this.renderer.scene : null,
+      camera: this.camera
+    });
+  }
+
+  /** 模式切换：统一广播给 UI，并同步建造面板可见性。 */
+  _onModeChange(mode, prev, reason) {
+    const building = mode === OPERATION_MODE.BUILD || mode === OPERATION_MODE.DEMOLISH;
+    this.build.enabled = building;
+    if (this.build.preview) {
+      this.build.preview.setGridVisible(building, this.character ? this.character.position : null);
+      if (!building) this.build.preview.hide();
+    }
+    this.emit("op-mode", { mode, prev, reason });
+    this.emit("build-mode", {
+      enabled: building,
+      tool: this.build.tool,
+      blockId: this.build.blockId,
+      rot: this.build.rot,
+      mode
+    });
+  }
+
+  /**
+   * 离开建造类模式：清除放置框 / 目标描边 / 未完成的拆除进度。
+   * （规格第九节第 4 条）
+   */
+  _exitBuildState(reason) {
+    this.build.lastPaintCell = null;
+    this.build.ignoreCells.clear();
+    if (this.build.preview) {
+      this.build.preview.hide();
+      if (typeof this.build.preview.reset === "function") this.build.preview.reset();
+    }
+    this.cancelDemolish(reason === "enter-demolish" ? DEMOLISH_REASONS.MODE_EXIT : DEMOLISH_REASONS.MODE_EXIT);
+  }
+
+  /**
+   * 清除建造预览（指针离开画布 / 窗口失焦时调用）。
+   * 规格第六节：「无合法命中立即隐藏」「退建造立即清除」——
+   * 指针移出画布后画布不再收到 pointermove，预览会残留，必须显式清掉。
+   */
+  clearBuildPreview() {
+    if (!this.build) return;
+    this.build.lastPaintCell = null;
+    if (this.build.preview) {
+      this.build.preview.hide();
+      if (typeof this.build.preview.reset === "function") this.build.preview.reset();
+    }
+  }
+
+  // ---------------- 拆除进度 ----------------
+
+  /**
+   * 开始一次拆除长按（拆除模式下按住目标方块）。
+   * @param {{x:number,y:number,z:number}} cell
+   * @returns {{ok:boolean, reason?:string, code?:string}}
+   */
+  beginDemolishHold(cell) {
+    if (!this.modes.isDemolish || !this.demolition.tracker) {
+      return { ok: false, reason: "不在拆除模式", code: "NOT_DEMOLISH" };
+    }
+    if (!cell) return { ok: false, reason: "没有命中方块", code: "NO_TARGET" };
+    const blockId = this.world.get(cell.x, cell.y, cell.z);
+    if (!blockId) return { ok: false, reason: "该格没有方块", code: "EMPTY" };
+    const check = canRemove(this.world, cell, {
+      origin: this.character ? this.character.position : null,
+      maxDistance: TUNING.range.remove,
+      requireLineOfSight: TUNING.range.requireLineOfSightForRemove
+    });
+    if (!check.ok) {
+      this.build.lastError = { op: "remove", code: check.code || "", reason: check.reason || "", cell: { ...cell } };
+      this.emit("toast", { text: check.reason || "无法拆除", kind: "warn" });
+      return { ok: false, reason: check.reason, code: check.code };
+    }
+    const seconds = (this.build.session && typeof this.build.session.demolitionSecondsForCell === "function")
+      ? this.build.session.demolitionSecondsForCell(cell)
+      : removalSecondsForBlock(blockId);
+    const started = this.demolition.tracker.begin(cell, blockId, seconds);
+    if (!started) {
+      const reason2 = this.demolition.tracker.lastReason;
+      if (reason2 === DEMOLISH_REASONS.INDESTRUCTIBLE) {
+        this.emit("toast", { text: "基岩无法破坏", kind: "warn" });
+      }
+      return { ok: false, reason: reason2, code: "INDESTRUCTIBLE" };
+    }
+    this.demolition.active = true;
+    this.demolition.progress = 0;
+    this.demolition.target = { ...cell };
+    return { ok: true, seconds };
+  }
+
+  /** 结束拆除长按（抬手 / 取消 / 目标切换）。 */
+  endDemolishHold(reason = DEMOLISH_REASONS.RELEASE) {
+    if (!this.demolition.tracker) return false;
+    const canceled = this.demolition.tracker.cancel(reason);
+    if (!this.demolition.tracker.isActive) {
+      this.demolition.active = false;
+      this.demolition.progress = 0;
+      this.demolition.target = null;
+    }
+    return canceled;
+  }
+
+  /** 取消当前拆除（引擎内部统一入口）。 */
+  cancelDemolish(reason = DEMOLISH_REASONS.MODE_EXIT) {
+    return this.endDemolishHold(reason);
+  }
+
+  _onDemolitionProgress(progress, cell) {
+    this.demolition.progress = progress;
+    const target = cell || this.demolition.target;
+    if (this.build.preview && typeof this.build.preview.showDemolition === "function") {
+      this.build.preview.showDemolition(target, progress);
+    }
+    this.emit("demolition", {
+      active: this.demolition.tracker ? this.demolition.tracker.isActive : false,
+      progress,
+      target
+    });
+  }
+
+  _onDemolitionCancel(reason, cell) {
+    this.demolition.active = false;
+    this.demolition.progress = 0;
+    this.demolition.target = null;
+    this.demolition.reason = reason;
+    if (this.build.preview && typeof this.build.preview.showDemolition === "function") {
+      // 20.3B：取消/完成时整体复位（showDemolition(cell,0) 会留下空环）
+      this.build.preview.reset();
+    }
+    this.emit("demolition", { active: false, progress: 0, target: null, reason });
+  }
+
+  _onDemolitionComplete(cell, blockId) {
+    this.demolition.active = false;
+    this.demolition.progress = 0;
+    this.demolition.target = null;
+    this.demolition.reason = DEMOLISH_REASONS.COMPLETED;
+    if (this.build.preview && typeof this.build.preview.showDemolition === "function") {
+      this.build.preview.reset();
+    }
+    // 真正拆除走会话（统一校验 + 撤销栈 + 增量重建）
+    const res = this.build.session
+      ? this.build.session.remove({ cell })
+      : { ok: false, reason: "建造会话未就绪" };
+    if (!res.ok) {
+      this.emit("toast", { text: res.reason || "无法拆除", kind: "warn" });
+      return;
+    }
+    this.build.ignoreCells.delete(`${cell.x},${cell.y},${cell.z}`);
+    // 碎屑 / 音效 / 触觉
+    if (this.demolition.effects && typeof this.demolition.effects.burst === "function") {
+      this.demolition.effects.burst(cell, blockId);
+    }
+  }
+
+  // ---------------- 视角 ----------------
+
+  /** 设置视角（first / third）。 */
+  setViewMode(mode, options = {}) {
+    if (!this.cameraController || typeof this.cameraController.setViewMode !== "function") return false;
+    const ok = this.cameraController.setViewMode(mode, options);
+    if (!ok) return false;
+    this.viewMode = this.cameraController.viewMode;
+    this.emit("view-mode", { viewMode: this.viewMode });
+    return true;
+  }
+
+  /** 切换视角。 */
+  toggleViewMode() {
+    if (!this.cameraController || typeof this.cameraController.toggleViewMode !== "function") return this.viewMode;
+    this.cameraController.toggleViewMode();
+    this.viewMode = this.cameraController.viewMode;
+    this.emit("view-mode", { viewMode: this.viewMode });
+    return this.viewMode;
+  }
+
+  /** 退出所有操作模式回到 NORMAL（清建造预览 / 描边 / 未完成的拆除）。 */
+  exitToNormal(reason = "api") {
+    if (!this.modes) return false;
+    return this.modes.exitToNormal(reason);
+  }
+
+  /** 读取当前操作模式（normal / build / demolish / interact / ui-modal）。 */
+  get operationMode() {
+    return this.modes ? this.modes.mode : null;
   }
 
   /**
@@ -354,16 +606,13 @@ export class Engine {
   /** 开关建造模式（网格与幽灵预览仅在建造模式出现）。 */
   setBuildMode(on) {
     const enabled = !!on;
-    this.build.enabled = enabled;
     this.build.lastPaintCell = null;
-    if (this.build.preview) {
-      this.build.preview.setGridVisible(enabled, this.character ? this.character.position : null);
-      if (!enabled) this.build.preview.hide();
+    if (enabled) {
+      this.modes.enterBuild("set-build-mode");
+    } else {
+      this.modes.exitToNormal("set-build-mode");
     }
-    this.emit("build-mode", {
-      enabled, tool: this.build.tool, blockId: this.build.blockId, rot: this.build.rot
-    });
-    return enabled;
+    return this.modes.isBuilding;
   }
 
   toggleBuildMode() { return this.setBuildMode(!this.build.enabled); }
@@ -373,9 +622,13 @@ export class Engine {
     if (!this.build.session || !this.build.session.setTool(tool)) return false;
     this.build.tool = this.build.session.tool;
     this.build.lastPaintCell = null;
+    // 20.3B：工具切换即模式切换（拆除 / 放置互斥，状态机负责清理）
+    if (tool === BUILD_TOOL.REMOVE) this.modes.enterDemolish("set-build-tool");
+    else if (tool === BUILD_TOOL.PLACE) this.modes.enterBuild("set-build-tool");
     this.emit("build-mode", {
       enabled: this.build.enabled, tool: this.build.tool,
-      blockId: this.build.blockId, rot: this.build.rot
+      blockId: this.build.blockId, rot: this.build.rot,
+      mode: this.modes.mode
     });
     return true;
   }
@@ -431,6 +684,10 @@ export class Engine {
       redoDepth: s ? s.redoStack.length : 0,
       chunkRebuilds: this.build.chunkRebuilds || 0,
       lastChunkRebuilds: this.build.lastChunkRebuilds || 0,
+      previewVisible: !!(this.build.preview
+        && (this.build.preview.visible
+          ?? (this.build.preview.group ? this.build.preview.group.visible : false))),
+      lastError: this.build.lastError || null,
       stats: s ? { ...s.stats } : null
     };
   }
@@ -441,24 +698,37 @@ export class Engine {
    */
   updateBuildPreview(ndc) {
     if (!this.build.enabled || !this.build.preview) return null;
+    if (!this.modes.acceptsBuildInput()) { this.build.preview.hide(); return null; }
+    // 20.3B：拆除进行中不动放置预览（否则 show() 会清掉进度环导致闪烁）
+    if (this.demolition.tracker && this.demolition.tracker.isActive) return null;
     const hit = pickBuildTarget(this.world, this.camera, ndc, { ignore: this.build.ignoreCells });
     if (!hit) { this.build.preview.hide(); return null; }
     const tool = this.build.tool;
     let cell = null;
     let check = null;
+    const origin = this.character ? this.character.position : null;
     if (tool === BUILD_TOOL.REMOVE || tool === BUILD_TOOL.ROTATE) {
       cell = { x: hit.block.x, y: hit.block.y, z: hit.block.z };
       check = tool === BUILD_TOOL.REMOVE
-        ? canRemove(this.world, cell)
+        ? canRemove(this.world, cell, {
+          origin,
+          maxDistance: TUNING.range.remove,
+          requireLineOfSight: TUNING.range.requireLineOfSightForRemove
+        })
         : { ok: this.world.get(cell.x, cell.y, cell.z) !== 0, reason: "该格没有方块" };
     } else {
       cell = targetCellFromHit(hit);
       if (!cell) { this.build.preview.hide(); return null; }
-      check = canPlace(this.world, cell, this.build.blockId, { actors: this._buildActors() });
+      check = canPlace(this.world, cell, this.build.blockId, {
+        actors: this._buildActors(),
+        origin,
+        maxDistance: TUNING.range.place,
+        requireLineOfSight: TUNING.range.requireLineOfSightForPlace
+      });
     }
     this.build.preview.show(cell, !!check.ok, this.build.rot);
     this.build.preview.setFace(hit.face, hit.block);
-    return { cell, valid: !!check.ok, reason: check.reason || null, tool, hit };
+    return { cell, valid: !!check.ok, reason: check.reason || null, code: check.code || null, tool, hit };
   }
 
   /** 探测建造命中（不含副作用，供输入层判断「涂抹」还是「转镜头」）。 */
@@ -492,20 +762,21 @@ export class Engine {
     if (!this.build.enabled || !this.build.session) {
       return { ok: false, reason: "建造模式未开启" };
     }
+    if (!this.modes.acceptsBuildInput()) {
+      return { ok: false, reason: "当前状态不接受建造输入", code: "MODE_BLOCKED" };
+    }
     const hit = pickBuildTarget(this.world, this.camera, ndc, { ignore: this.build.ignoreCells });
     if (!hit) return { ok: false, reason: "没有命中世界" };
     const session = this.build.session;
     const tool = this.build.tool;
 
     if (tool === BUILD_TOOL.REMOVE) {
+      // 20.3B：拆除必须长按走进度，单击不拆（规格第六节）
       const cell = { x: hit.block.x, y: hit.block.y, z: hit.block.z };
-      if (continuous && this._sameCell(this.build.lastPaintCell, cell)) {
-        return { ok: true, skipped: true };
+      const res = this.beginDemolishHold(cell);
+      if (!res.ok && res.reason !== "已在拆除该方块") {
+        this.emit("toast", { text: this._buildErrorText(res), kind: "warn" });
       }
-      this.build.lastPaintCell = cell;
-      const res = session.remove({ cell });
-      if (res.ok) this.build.ignoreCells.delete(`${cell.x},${cell.y},${cell.z}`);
-      else this.emit("toast", { text: res.reason || "无法拆除", kind: "warn" });
       return res;
     }
 
@@ -526,13 +797,42 @@ export class Engine {
       cell, face: hit.face, blockId: this.build.blockId
     });
     if (res.ok) {
+      this.build.lastError = null;
       // 本次手势内忽略刚放下的方块：拖动时继续贴着原表面铺，
       // 不会变成「越叠越高的塔」。
-      this.build.ignoreCells.add(`${cell.x},${cell.y},${cell.z}`);
+      // 注意：只有「连续涂抹」才需要忽略；单次点按后如果还留着忽略格，
+      // 下一次射线会穿过刚放下的方块（叠层/屋顶/立柱全部点不上去）。
+      if (continuous) this.build.ignoreCells.add(`${cell.x},${cell.y},${cell.z}`);
+      // 20.3B：放置成功后立刻重算目标（规格第七节）
+      this.updateBuildPreview(ndc);
     } else {
-      this.emit("toast", { text: res.reason || "无法放置", kind: "warn" });
+      this.build.lastError = { op: "place", code: res.code || "", reason: res.reason || "", cell: { ...cell } };
+      this.emit("toast", { text: this._buildErrorText(res), kind: "warn" });
     }
     return res;
+  }
+
+  /** 建造失败的统一文案（按 code 分流，规格第四节「超出范围时显示明确反馈」）。 */
+  _buildErrorText(res) {
+    if (!res) return "操作失败";
+    const code = res.code || "";
+    const M = TUNING.range.messages || {};
+    if (code === "OUT_OF_REACH") {
+      return this.build.tool === BUILD_TOOL.REMOVE ? (M.removeTooFar || "距离太远，无法拆除")
+        : (M.placeTooFar || "距离太远，无法放置");
+    }
+    if (code === "OCCLUDED") return M.occluded || "目标被遮挡";
+    if (code === "INDESTRUCTIBLE") return BUILD_MESSAGES.indestructible;
+    if (code === "PROTECTED") return BUILD_MESSAGES.protectedCell;
+    if (code === "NO_SUPPORT") return BUILD_MESSAGES.noSupport;
+    if (code === "ACTOR_OCCUPIED") return BUILD_MESSAGES.actorOccupied;
+    if (code === "OCCUPIED") return BUILD_MESSAGES.occupied;
+    if (code === "OUT_OF_BOUNDS") return BUILD_MESSAGES.outOfBounds;
+    if (code === "BLOCK_NOT_BUILDABLE") return BUILD_MESSAGES.blockNotBuildable;
+    if (code === "EMPTY_CELL") return BUILD_MESSAGES.emptyCell;
+    if (code === "LIQUID") return BUILD_MESSAGES.liquid;
+    if (code === "NOT_SOLID") return BUILD_MESSAGES.notSolid;
+    return res.reason || "操作失败";
   }
 
   /** 替换角色模型（资产替换演示/正式 GLB 接入共用同一路径）。 */
@@ -568,6 +868,32 @@ export class Engine {
     this._pauseLoop();
   }
 
+  /**
+   * 20.3B 虚空保护：角色异常跌出地图（y < killPlaneY）时，
+   * 恢复到最近的合法站立点，找不到则回出生点（不清存档）。
+   */
+  _guardVoidFall(c) {
+    if (!c || !c.body || !this.world) return;
+    const killPlane = TUNING.voidGuard.killPlaneY;
+    if (c.position.y >= killPlane) return;
+    const spawn = this.world.spawnPoint || this.spawnCol || SPAWN;
+    const v = resolveVoidFall(this.world, c.body, {
+      killPlaneY: killPlane,
+      searchUpTo: TUNING.voidGuard.searchUpTo,
+      fallbackToSpawn: TUNING.voidGuard.fallbackToSpawn,
+      spawnPoint: spawn
+    });
+    if (!v || !v.position) {
+      this.emit("toast", { text: "角色掉出了世界，暂时无法安全送回", kind: "warn" });
+      return;
+    }
+    c.teleport(v.position.x, v.position.y, v.position.z);
+    this.emit("toast", {
+      text: v.action === "respawn" ? "角色掉出了世界，已回到出生点" : "角色掉出了世界，已被安全送回",
+      kind: "warn"
+    });
+  }
+
   _loop(ts) {
     if (!this.running || this.disposed) return;
     this._raf = requestAnimationFrame(this._boundLoop);
@@ -582,6 +908,8 @@ export class Engine {
     const c = this.character;
     if (this.inputEnabled && !this.contextLost) {
       const { moveX, moveZ } = this.input;
+      // 跳跃是一次性脉冲：男孩与女孩共用同一份输入（规格第十节「男女表现一致」）
+      const jumpPressed = !!this.input.jump;
       if (moveX !== 0 || moveZ !== 0) {
         const theta = this.cameraController.headingYaw;
         const sin = Math.sin(theta), cos = Math.cos(theta);
@@ -589,15 +917,19 @@ export class Engine {
         const fwd = -moveZ, rgt = moveX;
         const wx = sin * fwd + (-cos) * rgt;
         const wz = cos * fwd + sin * rgt;
-        c.setIntent({ x: wx, z: wz, run: this.input.run, jump: this.input.jump });
+        c.setIntent({ x: wx, z: wz, run: this.input.run, jump: jumpPressed });
       } else {
-        c.setIntent({ x: 0, z: 0, run: false, jump: this.input.jump });
+        c.setIntent({ x: 0, z: 0, run: false, jump: jumpPressed });
       }
       this.input.jump = false;
       const sub = Math.min(4, Math.max(1, Math.ceil(dt / (1 / 45))));
       for (let i = 0; i < sub; i += 1) c.update(dt / sub);
       // 本地实体同子步推进（女孩待机/物理 settle；猫咪行为）
       if (this.girl) {
+        // 女孩不走动，但共享跳跃输入 → 与男孩同一条跳跃/动画通路
+        if (typeof this.girl.setIntent === "function") {
+          this.girl.setIntent({ x: 0, z: 0, run: false, jump: jumpPressed });
+        }
         for (let i = 0; i < sub; i += 1) this.girl.update(dt / sub);
         const gp = this.girl.position;
         if (Math.hypot(gp.x - c.position.x, gp.z - c.position.z) < 4.5) {
@@ -610,6 +942,19 @@ export class Engine {
     }
     this.cameraController.update(dt, c.position);
     this._updateLod(dt);
+    // 20.3B：会话绑定角色位置（距离 / 遮挡判定的权威来源）
+    if (this.build && this.build.session && typeof this.build.session.setActorOrigin === "function") {
+      this.build.session.setActorOrigin(c.position);
+    }
+    // 20.3B：拆除进度推进（长按 → 进度 → 完成拆除）
+    if (this.demolition.tracker && this.demolition.tracker.isActive) {
+      this.demolition.tracker.tick(dt);
+    }
+    if (this.demolition.effects && typeof this.demolition.effects.update === "function") {
+      this.demolition.effects.update(dt);
+    }
+    // 20.3B：虚空保护（跌出地图 → 安全恢复到最近合法站立点 / 出生点）
+    this._guardVoidFall(c);
     // 20.3A：只重建被改动的区块（增量），不做全量重建
     if (this.renderer && this.renderer.refreshDirtyChunks) {
       const rebuilt = this.renderer.refreshDirtyChunks(this.world) || 0;
@@ -684,6 +1029,10 @@ export class Engine {
     }
     // 20.3A：建造模式下点按不驱动角色寻路（避免建造与移动冲突）
     if (this.build && this.build.enabled) {
+      // 20.3B：拆除模式必须长按，单击不拆
+      if (this.modes.isDemolish) {
+        return { ok: false, reason: "拆除需长按方块", code: "HOLD_REQUIRED" };
+      }
       return this.handleBuildAction(ndc, { continuous: false });
     }
     const hit = pickBlock(this.world, this.camera, ndc);
@@ -701,18 +1050,23 @@ export class Engine {
 
   /** 交互按钮：查看角色正前方最近的方块（真实注册表信息）。 */
   interactAhead() {
+    // 20.3B：交互与建造/拆除互斥（规格第九节第 3 条）
+    this.modes.enterInteract("interact-ahead");
     const p = this.character.position;
     const dir = { x: Math.sin(this.character.facing), y: 0, z: Math.cos(this.character.facing) };
     const hit = raycast(this.world,
       { x: p.x, y: p.y + 1.2, z: p.z },
-      dir, 3.2, { hitLiquid: true });
+      dir, TUNING.range.interact, { hitLiquid: true });
     if (!hit) {
       this.emit("toast", { text: "前方没有可查看的方块", kind: "info" });
+      this.modes.exitToNormal("interact-done");
       return { ok: false, reason: "no-target" };
     }
     const out = interact(this.character,
       { x: hit.x, y: hit.y, z: hit.z, def: blockDef(hit.blockId) }, "inspect");
     if (out.ok) this.emit("toast", { text: out.message, kind: "info" });
+    // 本期交互为瞬时反馈，结束后回到普通探索
+    this.modes.exitToNormal("interact-done");
     return out;
   }
 
@@ -812,6 +1166,12 @@ export class Engine {
       onGround: controller.body.onGround,
       animState: controller.anim ? controller.anim.state : null,
       animMode: controller.anim ? controller.anim.mode : null,
+      jumpPhase: controller.jumpPhase || null,
+      jump: controller.jump ? {
+        airborne: !!controller.jump.airborne,
+        height: Math.round((controller.jump.height || 0) * 1000) / 1000,
+        peakHeight: Math.round((controller.jump.peakHeight || 0) * 1000) / 1000
+      } : null,
       placeholder: !!controller.modelPlaceholder,
       fallback: !!controller.modelFallback
     } : null;
@@ -830,8 +1190,20 @@ export class Engine {
       worldId: this.worldId,
       material: this.renderer ? this.renderer.materialStatus() : null,
       cameraMode: this.cameraController ? this.cameraController.mode : null,
+      viewMode: this.viewMode,
+      opMode: this.modes ? this.modes.mode : null,
+      demolition: {
+        active: !!(this.demolition.tracker && this.demolition.tracker.isActive),
+        progress: this.demolition.tracker ? this.demolition.tracker.progress : 0,
+        target: this.demolition.tracker ? this.demolition.tracker.target : null,
+        reason: this.demolition.reason || null
+      },
       camera: this.cameraController ? {
+        mode: this.cameraController.mode || null,
         pitch: Math.round(this.cameraController.pitch * 1000) / 1000,
+        yaw: Math.round((this.cameraController.yaw ?? 0) * 1000) / 1000,
+        overheadYaw: Math.round((this.cameraController.overheadYaw ?? 0) * 1000) / 1000,
+        overheadTilt: Math.round((this.cameraController.overheadTilt ?? 0) * 1000) / 1000,
         distance: Math.round(this.cameraController.distance * 10) / 10
       } : null,
       character: p ? {
@@ -840,6 +1212,12 @@ export class Engine {
         inWater: this.character.body.inWater,
         animState: this.character.anim ? this.character.anim.state : null,
         animMode: this.character.anim ? this.character.anim.mode : null,
+        jumpPhase: this.character.jumpPhase || null,
+        jump: this.character.jump ? {
+          airborne: !!this.character.jump.airborne,
+          height: Math.round((this.character.jump.height || 0) * 1000) / 1000,
+          peakHeight: Math.round((this.character.jump.peakHeight || 0) * 1000) / 1000
+        } : null,
         speed: Math.round(this.character.speed2d * 10) / 10,
         lastLanding: this.character.lastLanding
       } : null,
@@ -865,6 +1243,13 @@ export class Engine {
     if (this.girl) this.girl.dispose();
     if (this.pet) this.pet.dispose();
     if (this.build && this.build.preview) this.build.preview.dispose();
+    if (this.demolition && this.demolition.tracker) {
+      this.demolition.tracker.reset();
+    }
+    if (this.demolition && this.demolition.effects
+      && typeof this.demolition.effects.dispose === "function") {
+      this.demolition.effects.dispose();
+    }
     if (this.renderer) this.renderer.dispose();
     if (this.assets) this.assets.dispose();
     this.emit("shutdown", {});

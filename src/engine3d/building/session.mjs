@@ -16,6 +16,8 @@ import {
 import {
   buildableBlockIds, canPlace, canRemove, cascadeRemoval, isBuildableBlock
 } from "./rules.mjs";
+import { DemolitionTracker, removalSecondsForBlock } from "./demolition.mjs";
+import { TUNING } from "../config/tuning.mjs";
 import { BLOCK } from "../voxel/blocks.mjs";
 
 /** 建造工具。 */
@@ -33,6 +35,8 @@ export class BuildSession {
    * @param {Function} [opts.getActors] 返回参与占位检测的角色控制器数组
    * @param {Function} [opts.onCommand] 命令出口（本地/远端命令都会回调）
    * @param {Function} [opts.onChange] 落地回调 ({cells, chunks, command})
+   * @param {{x:number,y:number,z:number}} [opts.actorOrigin] 本地玩家脚底位置
+   *   （距离判定的基准；未设置 → 跳过距离/遮挡判定，保持旧行为）
    */
   constructor({
     world,
@@ -40,7 +44,8 @@ export class BuildSession {
     getActors = () => [],
     onCommand = null,
     onChange = null,
-    allowedBlocks = null
+    allowedBlocks = null,
+    actorOrigin = null
   } = {}) {
     this.world = world;
     this.actorId = actorId;
@@ -48,6 +53,8 @@ export class BuildSession {
     this.onCommand = onCommand;
     this.onChange = onChange;
     this.allowedBlocks = allowedBlocks || buildableBlockIds();
+    /** 本地玩家脚底位置（距离/遮挡判定基准）；null = 不做距离判定。 */
+    this.actorOrigin = actorOrigin ? { ...actorOrigin } : null;
 
     this.revision = 0;
     this.tool = BUILD_TOOL.PLACE;
@@ -82,16 +89,52 @@ export class BuildSession {
   }
 
   /**
+   * 更新本地玩家脚底位置（距离/遮挡判定的基准）。
+   * 引擎每帧或每次操作前调用；传 null 表示「未接线」→ 跳过距离判定。
+   * @param {{x:number,y:number,z:number}|null} origin
+   */
+  setActorOrigin(origin) {
+    this.actorOrigin = origin
+      ? { x: Number(origin.x) || 0, y: Number(origin.y) || 0, z: Number(origin.z) || 0 }
+      : null;
+    return this.actorOrigin;
+  }
+
+  /** 当前本地玩家位置（可能为 null）。 */
+  getActorOrigin() {
+    return this.actorOrigin ? { ...this.actorOrigin } : null;
+  }
+
+  /**
+   * 组装规则层 opts。
+   * @param {"place"|"remove"} kind
+   */
+  _ruleOpts(kind) {
+    const isPlace = kind === "place";
+    const opts = {
+      actors: this.getActors(),
+      maxDistance: isPlace ? TUNING.range.place : TUNING.range.remove,
+      requireLineOfSight: isPlace
+        ? TUNING.range.requireLineOfSightForPlace
+        : TUNING.range.requireLineOfSightForRemove,
+      verticalWeight: TUNING.range.verticalWeight
+    };
+    // 未设置本地玩家位置 → 不传 origin → 规则层跳过距离/遮挡判定（降级兼容）
+    if (this.actorOrigin) opts.origin = { ...this.actorOrigin };
+    return opts;
+  }
+
+  /**
    * 预演：给定目标格，判断放置是否合法（不落地）。
    * @returns {{ok:boolean, reason?:string, code?:string}}
    */
   previewPlace(cell, blockId = this.blockId) {
-    return canPlace(this.world, cell, blockId, { actors: this.getActors() });
+    return canPlace(this.world, cell, blockId, this._ruleOpts("place"));
   }
 
   /** 预演：判断拆除是否合法。 */
   previewRemove(cell) {
-    return canRemove(this.world, cell);
+    return canRemove(this.world, cell, this._ruleOpts("remove"));
   }
 
   /**
@@ -100,7 +143,7 @@ export class BuildSession {
    */
   place({ cell, face = null, blockId = this.blockId, opId = null, rot = this.rot } = {}) {
     if (!cell) return { ok: false, reason: "无效目标格", code: "INVALID" };
-    const check = canPlace(this.world, cell, blockId, { actors: this.getActors() });
+    const check = canPlace(this.world, cell, blockId, this._ruleOpts("place"));
     if (!check.ok) return check;
     const cmd = createBuildCommand({
       type: BUILD_CMD.PLACE,
@@ -123,10 +166,11 @@ export class BuildSession {
    */
   remove({ cell, opId = null } = {}) {
     if (!cell) return { ok: false, reason: "无效目标格", code: "INVALID" };
-    const check = canRemove(this.world, cell);
+    const check = canRemove(this.world, cell, this._ruleOpts("remove"));
     if (!check.ok) return check;
     const current = this.world.get(cell.x, cell.y, cell.z);
-    const chain = cascadeRemoval(this.world, cell);
+    // 级联清单不受距离限制（否则拆柱子时级联会卡住），但排除不可破坏方块
+    const chain = cascadeRemoval(this.world, cell, TUNING.demolition.cascadeLimit);
     // affected 的 id = 被拆除前的方块 id（撤销时据此还原）
     const affected = chain.map((c) => ({
       x: c.x, y: c.y, z: c.z, id: this.world.get(c.x, c.y, c.z)
@@ -173,6 +217,51 @@ export class BuildSession {
   }
 
   /**
+   * 某格的拆除耗时（秒）；不可破坏返回 Infinity。
+   * @param {{x:number,y:number,z:number}} cell
+   */
+  demolitionSecondsForCell(cell) {
+    if (!cell) return TUNING.demolition.unbreakable;
+    return removalSecondsForBlock(this.world.get(cell.x, cell.y, cell.z));
+  }
+
+  /**
+   * 创建与本会话绑定的拆除进度跟踪器。
+   * 引擎用法：pointerdown → tracker.begin(cell, blockId, session.demolitionSecondsForCell(cell))
+   *          每帧 → tracker.tick(dt)；完成后回调里调用 session.remove({cell})。
+   * @param {object} [hooks] {onComplete, onCancel, onProgress}
+   */
+  createDemolitionTracker(hooks = {}) {
+    return new DemolitionTracker({
+      getRevision: () => this.revision,
+      getActorPosition: () => this.actorOrigin,
+      maxDistance: TUNING.range.remove,
+      verticalWeight: TUNING.range.verticalWeight,
+      ...hooks
+    });
+  }
+
+  /**
+   * 协议校验上下文（服务端与本地同口径）。
+   * 未设置本地玩家位置时不传 actorPosition → 跳过距离/遮挡判定。
+   */
+  _protocolCtx(type) {
+    const isPlace = type === BUILD_CMD.PLACE;
+    const ctx = {
+      world: this.world,
+      allowedBlocks: this.allowedBlocks,
+      revision: this.revision,
+      maxDistance: isPlace ? TUNING.range.place : TUNING.range.remove,
+      requireLineOfSight: isPlace
+        ? TUNING.range.requireLineOfSightForPlace
+        : TUNING.range.requireLineOfSightForRemove,
+      verticalWeight: TUNING.range.verticalWeight
+    };
+    if (this.actorOrigin) ctx.actorPosition = { ...this.actorOrigin };
+    return ctx;
+  }
+
+  /**
    * 应用一条本地命令（校验 -> 幂等 -> 落地 -> 记账）。
    */
   _applyLocal(draft) {
@@ -184,11 +273,7 @@ export class BuildSession {
     if (verdict === "conflict") {
       return { ok: false, reason: "opId 冲突（载荷不一致）", code: "OP_CONFLICT" };
     }
-    const validation = validateBuildCommand(draft, {
-      world: this.world,
-      allowedBlocks: this.allowedBlocks,
-      revision: this.revision
-    });
+    const validation = validateBuildCommand(draft, this._protocolCtx(draft.type));
     if (!validation.ok) return validation;
 
     const action = this._resolveAction(draft);
@@ -239,11 +324,7 @@ export class BuildSession {
     if (verdict === "conflict") {
       return { ok: false, reason: "opId 冲突（载荷不一致）", code: "OP_CONFLICT" };
     }
-    const validation = validateBuildCommand(cmd, {
-      world: this.world,
-      allowedBlocks: this.allowedBlocks,
-      revision: this.revision
-    });
+    const validation = validateBuildCommand(cmd, this._protocolCtx(cmd.type));
     if (!validation.ok) return validation;
 
     const action = this._resolveAction(cmd, { remote: true });

@@ -11,6 +11,8 @@
 import * as THREE from "three";
 import { raycast } from "../physics/index.mjs";
 import { blockDef } from "../voxel/index.mjs";
+import { distanceToCell } from "../building/rules.mjs";
+import { TUNING } from "../config/tuning.mjs";
 
 export const MODULE = Object.freeze({
   name: "interaction",
@@ -48,20 +50,73 @@ export function pickBlock(world, camera, ndc) {
 }
 
 /**
+ * 交互距离判定（20.3B）：近距离动作必须够得着。
+ * 规则与建造一致：距离以「角色脚底位置」为基准，垂直分量按
+ * TUNING.range.verticalWeight 加权。
+ *
+ * @param {object} actor 角色控制器（需带 position / group.position）
+ * @param {object} target 目标（block + point）
+ * @param {object} [opts]
+ * @param {number|null} [opts.maxDistance] 距离上限；默认 null = 不判定
+ * @param {number} [opts.verticalWeight] 垂直权重，默认 TUNING.range.verticalWeight
+ * @returns {{ok:boolean, reason?:string, code?:string, distance?:number}}
+ */
+export function checkInteractReach(actor, target, opts = {}) {
+  const maxDistance = Number.isFinite(opts.maxDistance) ? opts.maxDistance : null;
+  if (maxDistance === null) return { ok: true };
+  const origin = actorPosition(actor);
+  if (!origin || !target) return { ok: true };   // 拿不到位置 → 不判定（降级）
+  const cell = target.block
+    ? { x: target.block.x, y: target.block.y, z: target.block.z }
+    : target;
+  const verticalWeight = Number.isFinite(opts.verticalWeight)
+    ? opts.verticalWeight : TUNING.range.verticalWeight;
+  const distance = distanceToCell(origin, cell, verticalWeight);
+  if (distance > maxDistance) {
+    return {
+      ok: false,
+      reason: TUNING.range.messages.interactTooFar,
+      code: "OUT_OF_REACH",
+      distance
+    };
+  }
+  return { ok: true, distance };
+}
+
+/** 取角色脚底位置（兼容 position / group.position / {x,y,z}）。 */
+export function actorPosition(actor) {
+  if (!actor) return null;
+  const p = actor.position || (actor.group && actor.group.position) || actor.root || null;
+  if (!p) return null;
+  const x = Number(p.x), y = Number(p.y), z = Number(p.z);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return null;
+  return { x, y, z };
+}
+
+/**
  * 执行一次交互（20.1 动作集）：
  * - "inspect"：查看角色面前/指定方块，返回方块信息（真实数据，
  *   来自注册表与世界状态，不是假提示）。
  * 其余动作在后续阶段随系统开放，未开放时明确返回未开放状态。
+ *
+ * @param {object} actor 角色控制器
+ * @param {object} target 目标
+ * @param {string} action 动作名
+ * @param {object} [opts] {maxDistance, verticalWeight}；不传 maxDistance
+ *   = 不做距离判定（保持旧行为，由调用方显式开启）。
  */
-export function interact(actor, target, action) {
+export function interact(actor, target, action, opts = {}) {
   if (action === "inspect") {
-    if (!target || !target.def) return { ok: false, reason: "没有可查看的目标" };
+    if (!target || !target.def) return { ok: false, reason: "没有可查看的目标", code: "NO_TARGET" };
+    const reach = checkInteractReach(actor, target, opts);
+    if (!reach.ok) return reach;
     return {
       ok: true,
       action,
+      distance: reach.distance,
       message: `${target.def.name}（${target.x}, ${target.y}, ${target.z}）` +
         (target.def.liquid ? " · 水域不可进入" : target.def.solid ? " · 实体方块" : "")
     };
   }
-  return { ok: false, reason: `动作「${action}」尚未开放`, notOpen: true };
+  return { ok: false, reason: `动作「${action}」尚未开放`, notOpen: true, code: "NOT_OPEN" };
 }

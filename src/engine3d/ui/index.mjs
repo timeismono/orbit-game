@@ -88,7 +88,8 @@ const GAME_CSS = `
   #joyKnob { width: 54px; height: 54px; border-radius: 50%; background: rgba(255,255,255,.35);
     border: 1.5px solid rgba(255,255,255,.5); pointer-events: none; }
   #hudActions { position: absolute; right: calc(16px + env(safe-area-inset-right));
-    bottom: calc(20px + env(safe-area-inset-bottom)); display: flex; align-items: flex-end; gap: 10px; }
+    bottom: calc(20px + env(safe-area-inset-bottom)); display: flex; align-items: flex-end; gap: 10px;
+    z-index: 30; }
   /* 窄屏 / 矮屏：右下角操作键与居中快捷栏会撞在一起（快捷栏右端会盖住「建造」键），
      把操作键整体抬到快捷栏上方一行，横屏手机与窄桌面都留出可点区域。 */
   @media (max-width: 1100px), (max-height: 470px) {
@@ -103,6 +104,20 @@ const GAME_CSS = `
     background: rgba(20,32,22,.55); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
     color: #eef5e6; font-size: .8rem; cursor: pointer; position: relative; }
   .act-btn.big { width: 72px; height: 72px; font-size: .92rem; }
+  /* 操作模式高亮：建造 / 拆除 / 探索 三态互斥时给出明确视觉反馈 */
+  .act-btn.on, .hud-btn.on { background: rgba(240,184,92,.85); color: #3a2a10;
+    border-color: transparent; font-weight: 700; }
+  #hudOpMode { position: absolute; top: calc(44px + env(safe-area-inset-top)); left: 50%;
+    transform: translateX(-50%); padding: 4px 13px; font-size: .7rem; color: #ffe9b8;
+    background: rgba(94,52,30,.5); border-radius: 999px; }
+  /* 第一人称准星：屏幕中心辅助选取方块 */
+  #crosshair { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px;
+    margin: -9px 0 0 -9px; pointer-events: none; opacity: 0; transition: opacity .22s; }
+  #crosshair.on { opacity: .9; }
+  #crosshair::before, #crosshair::after { content: ""; position: absolute;
+    background: rgba(255,255,255,.9); box-shadow: 0 0 3px rgba(0,0,0,.65); border-radius: 1px; }
+  #crosshair::before { left: 8px; top: 0; width: 2px; height: 18px; }
+  #crosshair::after { top: 8px; left: 0; height: 2px; width: 18px; }
   .act-btn .tag { position: absolute; top: -7px; right: -10px; background: #8a6d3b; color: #ffe9b8;
     font-size: .6rem; padding: 1px 6px; border-radius: 999px; }
   #hotbar { position: absolute; left: 50%; transform: translateX(-50%);
@@ -116,12 +131,13 @@ const GAME_CSS = `
   .slot.on::after { content: ""; position: absolute; }
   #hotbar .slot { flex: 0 0 auto; }
   #buildPanel { position: absolute; left: 50%; transform: translateX(-50%);
-    bottom: calc(66px + env(safe-area-inset-bottom)); display: flex; gap: 6px; padding: 7px 9px; align-items: center; }
+    bottom: calc(66px + env(safe-area-inset-bottom)); display: flex; gap: 6px; padding: 7px 9px; align-items: center;
+    z-index: 12; }
   #buildPanel[hidden] { display: none; }
   .build-btn { min-width: 44px; min-height: 44px; padding: 0 12px; border-radius: 10px; cursor: pointer;
     border: 1px solid rgba(255,255,255,.22); background: rgba(255,255,255,.08); color: #eef5e6; font-size: .8rem; }
   .build-btn.on { background: #f0b85c; color: #3a2a10; border-color: transparent; font-weight: 700; }
-  #buildHint { font-size: .7rem; color: #cfe0c0; max-width: 46vw; line-height: 1.5; }
+  #buildHint { font-size: .7rem; color: #cfe0c0; max-width: 34vw; line-height: 1.5; }
   #hudToast { position: absolute; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom));
     transform: translateX(-50%) translateY(8px); padding: 9px 18px; border-radius: 999px;
     font-size: .85rem; opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none;
@@ -191,7 +207,9 @@ export function renderWorldPage() {
   <div id="hud">
     <div id="hudCouple" class="glass" data-hud></div>
     <div id="hudMode" class="glass">跟随镜头</div>
+    <div id="hudOpMode" class="glass" data-hud>探索</div>
     <div id="hudTopRight" data-hud>
+      <button class="hud-btn" id="btnViewMode" type="button">第一人称</button>
       <button class="hud-btn" id="btnSettings" type="button">设置</button>
       <button class="hud-btn" id="btnExit" type="button">退出</button>
     </div>
@@ -228,14 +246,16 @@ export function renderWorldPage() {
       </div>
       <p>猫咪「蓝铃」是本地伙伴（闲逛/跟随/停留/回猫屋，不联网同步），带骨骼动画（待机/行走/奔跑），点按它会主动凑近。女孩为本地陪伴展示，双人联网尚未开放。</p>
       <p>重置世界只清除本机上的本地测试存档（种子与方块编辑），不影响账号与情侣数据。</p>
-      <p>操作：左摇杆移动 · 拖动空白区旋转镜头 · 双指缩放 · 点按地面寻路 · 空格跳跃（键盘 WASD 亦可）。</p>
+      <p>操作：左摇杆移动 · 拖动空白区旋转镜头（电脑端右键拖动同样转镜头）· 双指缩放 / 滚轮缩放 · 点按地面寻路 · 空格跳跃（键盘 WASD 亦可）· 右上角可切换第一 / 第三人称。</p>
     </div>
     <div id="joyBase" class="glass" data-hud><div id="joyKnob"></div></div>
     <div id="hudActions" data-hud>
       <button class="act-btn" id="btnBuild" type="button">建造</button>
+      <button class="act-btn" id="btnDemolish" type="button">拆除</button>
       <button class="act-btn" id="btnInteract" type="button">交互</button>
       <button class="act-btn big" id="btnJump" type="button">跳跃</button>
     </div>
+    <div id="crosshair"></div>
     <div id="buildPanel" class="glass" data-hud hidden>
       <button class="build-btn on" id="btnToolPlace" type="button" data-tool="place">放置</button>
       <button class="build-btn" id="btnToolRemove" type="button" data-tool="remove">拆除</button>
@@ -243,20 +263,20 @@ export function renderWorldPage() {
       <button class="build-btn" id="btnRotate90" type="button">旋 90°</button>
       <button class="build-btn" id="btnUndo" type="button">撤销</button>
       <button class="build-btn" id="btnRedo" type="button">重做</button>
-      <span id="buildHint">建造模式：点按方块表面放置，拖动可连续放置；快捷栏点按切换方块</span>
+      <span id="buildHint">建造模式：点按方块表面放置（拖动只转镜头，不会误放）；拆除模式长按方块才能拆</span>
     </div>
     <div id="hotbar" class="glass" data-hud></div>
     <div id="hudToast" class="glass"></div>
     <div id="dbgMount"></div>
   </div>
-  <div id="loadingOverlay" class="overlay" hidden>
+  <div id="loadingOverlay" class="overlay" data-hud hidden>
     <div class="card">
       <h2>正在进入世界…</h2>
       <p id="loadingText">准备中</p>
       <div id="loadingBar"><div id="loadingFill"></div></div>
     </div>
   </div>
-  <div id="guideOverlay" class="overlay" hidden>
+  <div id="guideOverlay" class="overlay" data-hud hidden>
     <div class="card">
       <span class="rotate-icon">📱</span>
       <h2>请横放手机</h2>
@@ -268,7 +288,7 @@ export function renderWorldPage() {
       </div>
     </div>
   </div>
-  <div id="contextOverlay" class="overlay" hidden>
+  <div id="contextOverlay" class="overlay" data-hud hidden>
     <div class="card">
       <h2>画面暂时中断</h2>
       <p>WebGL 上下文丢失（常见于切后台或系统回收显存），正在等待恢复…</p>

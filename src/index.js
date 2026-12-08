@@ -15,6 +15,8 @@ import { handleFarm } from "./farm.js";
 import { handlePet } from "./pet.js";
 import { handleCoop } from "./coop.js";
 import { handleLife } from "./life.js";
+// 20.3B：3D 体素世界服务端权威接口
+import { handleOrbit3World, handleOrbit3Build } from "./orbit3-api.mjs";
 import petAtlas from "./pet-atlas.png";
 import terrainAlbedo from "./engine3d/assets/terrain-v2/atlas/terrain_albedo.png";
 import terrainNormal from "./engine3d/assets/terrain-v2/atlas/terrain_normal.png";
@@ -323,6 +325,13 @@ export default {
     if (path === "/api/world/coop" || path.startsWith("/api/world/coop/")) return handleCoop(request, env, path);
     if (path === "/api/world/life") return handleLife(request, env);
     if (path === "/api/world" || path === "/api/world/map" || path === "/api/world/upgrade") return handleWorld(request, env, path);
+    // 20.3B：3D 体素世界的服务端权威接口（基岩/距离/遮挡校验，未绑定 D1 时优雅降级 503）
+    if (path === "/api/orbit3/world" || path === "/api/orbit3/world/map") {
+      return handleOrbit3World(request, env, { path, method: request.method });
+    }
+    if (path === "/api/orbit3/build") {
+      return handleOrbit3Build(request, env, { path, method: request.method });
+    }
     if ((request.method === "GET" || head) && path === "/admin/legacy") {
       return legacyAdmin(head);
     }

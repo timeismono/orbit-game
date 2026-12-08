@@ -55,7 +55,9 @@ export function homeRiverCenterX(z) {
 function fillColumn(world, x, z, topY, topBlock, subBlock = null) {
   for (let y = 0; y <= topY; y += 1) {
     let id;
-    if (y === topY) id = topBlock;
+    // 20.3B：世界最底层（y=0）恒为基岩 —— 保护层，y=1 起保持原样。
+    if (y === 0) id = BLOCK.BEDROCK;
+    else if (y === topY) id = topBlock;
     else if (subBlock) id = subBlock;
     else if (y >= topY - 2) id = BLOCK.DIRT;
     else id = BLOCK.STONE;

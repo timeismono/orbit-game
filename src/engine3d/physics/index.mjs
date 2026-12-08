@@ -3,20 +3,35 @@
 // 职责：碰撞与空间规则：AABB 对体素的碰撞解算、重力与地面检测、
 // 台阶通行、水域边界、体素射线（DDA）。只回答空间问题，
 // 不持有业务状态。纯逻辑（不依赖 three），可 Node 测试。
-// 依赖方向：voxel。
-// 阶段：第 20.1 —— 真实实现（替换 20.0 骨架）。
+// 依赖方向：voxel、config（集中调参表）。
+// 阶段：第 20.1 —— 真实实现（替换 20.0 骨架）；
+//        20.3B —— 落地改 swept 连续检测、支撑面探测不再伪造接地、
+//        台阶抬升信息对外可见（stepped: {lift, from, to, cell}）。
 // ============================================================
 import { BLOCK, isLiquid, isSolid } from "../voxel/index.mjs";
+import { TUNING } from "../config/tuning.mjs";
 
+// 注：本模块同时读取 config/tuning.mjs（20.3B 集中调参表）；config
+// 目录不是 engine3d 的业务模块（无 MODULE 元数据），故不写进
+// dependsOn，避免污染模块依赖图声明。
 export const MODULE = Object.freeze({
   name: "physics",
   stage: "20.1",
   dependsOn: Object.freeze(["voxel"])
 });
 
-export const GRAVITY = -24;          // 单位/秒²
-export const TERMINAL_VELOCITY = -32;
-export const STEP_HEIGHT = 1.02;     // 可自动登上的最大落差（1 格台阶）
+/** 重力加速度（单位/秒²，负值向下）—— 单一来源：TUNING.motion。 */
+export const GRAVITY = TUNING.motion.gravity;
+/** 终端下落速度。 */
+export const TERMINAL_VELOCITY = TUNING.motion.terminalVelocity;
+/** 可自动登上的最大落差（格）。 */
+export const STEP_HEIGHT = TUNING.motion.stepHeight;
+/** 台阶扫描步进（格）。 */
+const STEP_SCAN_STEP = 0.25;
+/** 支撑探针容差（格）：脚底下方该距离内存在支撑面即视为接地。 */
+const SUPPORT_PROBE = 0.06;
+/** 虚空兜底下沉余量（格）：夹在 killPlane 之下，保证引擎层能检测到。 */
+const VOID_FLOOR = TUNING.voidGuard.killPlaneY - 0.5;
 
 /**
  * 物理体：position 为脚底中心点（x,z 为中心，y 为脚底）。
@@ -61,20 +76,63 @@ function blocksBody(world, x, y, z, body) {
 }
 
 /**
- * 脚下支撑面高度：脚印范围内、顶面不高于 feetStart 的最高阻挡面。
- * 用于落地精确吸附。找不到返回 null。
+ * 支撑面搜索：脚印范围内、顶面落在 [minTop, maxTop] 区间的最高
+ * 阻挡面顶面。找不到返回 null（= 脚下没有支撑面）。
+ * 这是 20.3B 的关键修复点：旧实现只往下搜 2 格且找不到时会把
+ * 角色「悬空且接地」，现在搜索区间由 swept 位移决定。
+ * @param {number} minTop 允许的最低支撑面高度
+ * @param {number} maxTop 允许的最高支撑面高度
  */
-function supportTop(world, body, feetStart) {
+function supportTopBetween(world, body, minTop, maxTop) {
   const box = bodyBox(body);
   const x0 = Math.floor(box.minX), x1 = Math.floor(box.maxX);
   const z0 = Math.floor(box.minZ), z1 = Math.floor(box.maxZ);
+  const yTop = Math.floor(maxTop);
+  const yBottom = Math.floor(minTop);
   let best = null;
   for (let x = x0; x <= x1; x += 1) {
     for (let z = z0; z <= z1; z += 1) {
-      for (let y = Math.floor(feetStart); y >= Math.floor(feetStart) - 2; y -= 1) {
+      for (let y = yTop; y >= yBottom; y -= 1) {
         if (!blocksBody(world, x, y, z, body)) continue;
         const top = y + 1;
-        if (top <= feetStart + 0.001 && (best === null || top > best)) best = top;
+        if (top > maxTop + 0.001) continue;
+        if (top < minTop - 0.001) continue;
+        if (best === null || top > best) best = top;
+        break;
+      }
+    }
+  }
+  return best;
+}
+
+/** 抬升落点的支撑方块坐标（用于把台阶信息带给上层）。 */
+function supportCell(world, body, top) {
+  const box = bodyBox(body);
+  const x0 = Math.floor(box.minX), x1 = Math.floor(box.maxX);
+  const z0 = Math.floor(box.minZ), z1 = Math.floor(box.maxZ);
+  const y = Math.floor(top) - 1;
+  if (y < 0) return null;
+  for (let x = x0; x <= x1; x += 1) {
+    for (let z = z0; z <= z1; z += 1) {
+      if (blocksBody(world, x, y, z, body)) return { x, y, z };
+    }
+  }
+  return null;
+}
+
+/** 天花板：头顶上方最低的阻挡面下沿（用于顶头解算）。 */
+function ceilingBottom(world, body, feetStart, limit) {
+  const box = bodyBox(body);
+  const x0 = Math.floor(box.minX), x1 = Math.floor(box.maxX);
+  const z0 = Math.floor(box.minZ), z1 = Math.floor(box.maxZ);
+  const yTop = Math.floor(limit);
+  let best = null;
+  for (let x = x0; x <= x1; x += 1) {
+    for (let z = z0; z <= z1; z += 1) {
+      for (let y = Math.floor(feetStart); y <= yTop; y += 1) {
+        if (!blocksBody(world, x, y, z, body)) continue;
+        if (best === null || y < best) best = y;
+        break;
       }
     }
   }
@@ -101,53 +159,75 @@ function collides(world, body) {
 }
 
 /**
- * 尝试水平移动（含台阶自动登高）。返回是否发生了台阶抬升。
- * 做法：先直接移动；若碰撞，尝试把脚底抬升至 STEP_HEIGHT 内
- * 的落点后重试（落点上方须无碰撞、且抬升后确实能通过）。
+ * 尝试水平移动（含台阶自动登高）。
+ * @returns {{stepped: {lift:number, from:number, to:number, cell:object|null}|null}}
+ *   stepped 非空表示本次移动发生了台阶抬升，cell 为落点支撑方块。
  */
-function moveHorizontal(world, body, dx, dz) {
-  if (dx === 0 && dz === 0) return false;
+export function moveHorizontal(world, body, dx, dz, { allowStep = true } = {}) {
+  const none = { stepped: null };
+  if (dx === 0 && dz === 0) return none;
   const startX = body.position.x;
   const startZ = body.position.z;
+  const baseY = body.position.y;
   body.position.x += dx;
   body.position.z += dz;
-  if (!collides(world, body)) return false;
-  // 台阶尝试：扫描可抬升高度（以 0.25 步进到 STEP_HEIGHT）
-  const baseY = body.position.y;
-  for (let lift = 0.25; lift <= STEP_HEIGHT; lift += 0.25) {
-    body.position.y = baseY + lift;
-    if (!collides(world, body)) {
-      // 抬升点必须有落脚（正下方有阻挡体），避免爬上墙头
-      body.position.y = baseY + lift - 0.5;
-      const supported = collides(world, body);
+  if (!collides(world, body)) return none;
+  // 台阶尝试：扫描可抬升高度（以 STEP_SCAN_STEP 步进到 STEP_HEIGHT）
+  if (allowStep) {
+    for (let lift = STEP_SCAN_STEP; lift <= STEP_HEIGHT + 0.001; lift += STEP_SCAN_STEP) {
       body.position.y = baseY + lift;
-      if (supported) return true;
+      if (!collides(world, body)) {
+        // 抬升点必须有落脚（正下方有阻挡体），避免爬上墙头
+        body.position.y = baseY + lift - 0.5;
+        const supported = collides(world, body);
+        body.position.y = baseY + lift;
+        if (supported) {
+          return {
+            stepped: {
+              lift,
+              from: baseY,
+              to: baseY + lift,
+              cell: supportCell(world, body, baseY + lift)
+            }
+          };
+        }
+      }
     }
+    body.position.y = baseY;
   }
-  body.position.y = baseY;
   // 整体失败：分轴重试（沿墙滑动）
   body.position.x = startX + dx;
   body.position.z = startZ;
   if (collides(world, body)) body.position.x = startX;
   body.position.z = startZ + dz;
   if (collides(world, body)) body.position.z = startZ;
-  return false;
+  return none;
 }
 
 /**
  * 推进物理体一步：施加重力（可关）、水平移动（台阶/滑墙）、
- * 垂直解算（落地/顶头）。wishVelocity 为期望水平速度（单位/秒），
- * 由角色控制器给出；本函数负责把它解算为不穿模的实际位移。
- * @returns {{stepped: boolean}}
+ * 垂直解算（swept 连续检测：落地吸附 / 顶头）。
+ * wishVelocity 为期望水平速度（单位/秒），由角色控制器给出；
+ * 本函数负责把它解算为不穿模的实际位移。
+ * @param {object} [opts]
+ * @param {boolean} [opts.gravity=true] 是否施加重力
+ * @param {boolean} [opts.allowStep=true] 是否允许台阶抬升
+ *   （自动跳那一帧需关闭，避免「瞬时抬升」与真实起跳叠加）
+ * @returns {{stepped: {lift:number, from:number, to:number, cell:object|null}|null}}
  */
-export function stepBody(world, body, dt, wishVelocity, { gravity = true } = {}) {
+export function stepBody(world, body, dt, wishVelocity, { gravity = true, allowStep = true } = {}) {
   if (gravity) {
     body.velocity.y = Math.max(TERMINAL_VELOCITY, body.velocity.y + GRAVITY * dt);
   }
   const wasGrounded = body.onGround;
   const prevX = body.position.x;
   const prevZ = body.position.z;
-  const stepped = moveHorizontal(world, body, wishVelocity.x * dt, wishVelocity.z * dt);
+  // 台阶抬升只在「接地状态」下允许：空中若遇到 ≤1 格的障碍，
+  // 抬升会变成瞬移（破坏「单帧位移 < 1 格」与空中姿态）。
+  // 空中跨越由角色控制器的自动跳（真实起跳）负责。
+  const moved = moveHorizontal(world, body, (wishVelocity.x || 0) * dt, (wishVelocity.z || 0) * dt,
+    { allowStep: allowStep && wasGrounded });
+  const stepped = moved.stepped;
   // 水面悬空防护（规则 W1）：接地状态下，若新位置的中心列是水列
   // 且脚底低于「水面+可登台阶高度」，说明正试图走到水面上空——
   // 回退本次水平移动（桥面列顶层是木板而非水，不受影响；已经
@@ -168,40 +248,60 @@ export function stepBody(world, body, dt, wishVelocity, { gravity = true } = {})
       }
     }
   }
-  // 垂直移动
+  // 垂直移动：swept 连续检测（20.3B）。
+  // 旧实现只检测位移终点，大 dt 会直接穿过薄平台；现在下落时在
+  // [目标高度, 起始高度] 区间内连续扫描支撑面，命中即吸附。
   const dy = body.velocity.y * dt;
   body.onGround = false;
-  if (dy !== 0) {
+  if (dy < 0) {
     const feetStart = body.position.y;
-    body.position.y += dy;
-    if (collides(world, body)) {
-      if (dy < 0) {
-        // 精确落点：吸附到脚下最高的阻挡面顶面（无残差浮空）
-        const top = supportTop(world, body, feetStart);
-        body.position.y = top !== null ? top : feetStart;
-        body.onGround = true;
-      } else {
-        let guard = 0;
-        while (collides(world, body) && guard < 64) { body.position.y -= 0.02; guard += 1; }
-      }
+    const targetY = feetStart + dy;
+    const top = supportTopBetween(world, body, targetY, feetStart);
+    if (top !== null) {
+      // 精确落点：吸附到支撑面顶面（无残差浮空）
+      body.position.y = top;
+      body.onGround = true;
       body.velocity.y = 0;
+    } else {
+      // 脚下没有支撑面 —— 保持下落，绝不伪造接地。
+      body.position.y = targetY;
+    }
+  } else if (dy > 0) {
+    const feetStart = body.position.y;
+    const targetY = feetStart + dy;
+    const ceil = ceilingBottom(world, body, feetStart, targetY + body.height);
+    const maxFeet = ceil !== null ? ceil - body.height : Infinity;
+    if (maxFeet < targetY && maxFeet > feetStart) {
+      // 顶头：停在天花板下方
+      body.position.y = maxFeet;
+      body.velocity.y = 0;
+    } else {
+      body.position.y = targetY;
     }
   }
-  // 支撑探针：脚下 0.06 内有阻挡即视为接地——保证静止/行走时
-  // 接地状态逐帧稳定（水域防护、跳跃判定都依赖它不抖动）。
+  // 支撑探针：脚下 SUPPORT_PROBE 内确有支撑面才置接地——
+  // 保证静止/行走时接地状态逐帧稳定，同时不再把侧墙误判为接地。
   if (!body.onGround && body.velocity.y <= 0) {
     const probe = body.position.y;
-    body.position.y = probe - 0.06;
-    if (collides(world, body)) {
+    const top = supportTopBetween(world, body, probe - SUPPORT_PROBE, probe + 0.001);
+    if (top !== null) {
+      body.position.y = top;
       body.onGround = true;
       if (body.velocity.y < 0) body.velocity.y = 0;
     }
-    body.position.y = probe;
   }
   // 世界边界兜底：不允许离开世界范围（与 terrain 的边界石埂双保险）
   body.position.x = Math.min(world.sizeX - body.halfWidth - 0.01, Math.max(body.halfWidth + 0.01, body.position.x));
   body.position.z = Math.min(world.sizeZ - body.halfWidth - 0.01, Math.max(body.halfWidth + 0.01, body.position.z));
-  if (body.position.y < 0) { body.position.y = 0; body.velocity.y = 0; body.onGround = true; }
+  // 虚空兜底（最后一道防线）：只防 NaN / 无限下落，不伪造接地。
+  // 跌出地图的完整恢复由引擎层 resolveVoidFall + character.teleport
+  // 负责（见 TUNING.voidGuard）。
+  if (!Number.isFinite(body.position.y)) body.position.y = 0;
+  if (!Number.isFinite(body.velocity.y)) body.velocity.y = 0;
+  if (body.position.y < VOID_FLOOR) {
+    body.position.y = VOID_FLOOR;
+    body.velocity.y = 0;
+  }
   // 水面承托状态标记（被兜底承托在水面上时为 true，供 UI/动画提示）
   const ccx = Math.floor(body.position.x), ccz = Math.floor(body.position.z);
   body.inWater = world.isWaterColumn(ccx, ccz) &&

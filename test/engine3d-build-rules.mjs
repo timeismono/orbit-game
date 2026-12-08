@@ -8,18 +8,27 @@ import assert from "node:assert";
 import { VoxelWorld, BLOCK } from "../src/engine3d/voxel/index.mjs";
 import {
   buildableBlockIds, isBuildableBlock, canPlace, canRemove,
-  cascadeRemoval, targetCellFromHit, actorOverlapsCell
+  cascadeRemoval, targetCellFromHit, actorOverlapsCell,
+  ATTACH_DIRS, SUPPORT_DIRS, hasNeighborSupport, hasSupport,
+  distanceToCell, withinReach, isOccluded, raycastIgnore,
+  registerIndestructible, unregisterIndestructible, BUILD_MESSAGES
 } from "../src/engine3d/building/rules.mjs";
 import {
-  BUILD_CMD, createBuildCommand, serializeCommand, parseCommand,
+  BUILD_CMD, BUILD_PROTOCOL_VERSION, LEGACY_PROTOCOL_VERSIONS,
+  createBuildCommand, serializeCommand, parseCommand,
   commandHash, CommandLedger, validateBuildCommand
 } from "../src/engine3d/building/protocol.mjs";
 import { BuildSession, BUILD_TOOL } from "../src/engine3d/building/session.mjs";
+import { TUNING } from "../src/engine3d/config/tuning.mjs";
 
 let passed = 0;
 function ok(name, cond) {
   if (cond) { passed += 1; return; }
   throw new Error(`FAIL: ${name}`);
+}
+/** 浮点近似相等断言。 */
+function eq0(name, actual, expected, eps = 1e-6) {
+  ok(name, Math.abs(actual - expected) <= eps);
 }
 
 function makeWorld() {
@@ -94,7 +103,9 @@ function makeWorld() {
     affected: [{ x: 1, y: 2, z: 3, id: BLOCK.PLANK }], ts: 1000
   });
   const s = serializeCommand(cmd);
-  ok("序列化含协议版本", s.startsWith("orbit3d-build/v1"));
+  ok("序列化含协议版本", s.startsWith(BUILD_PROTOCOL_VERSION));
+  ok("协议版本已升到 v2", BUILD_PROTOCOL_VERSION === "orbit3d-build/v2");
+  ok("保留 v1 作为兼容版本", LEGACY_PROTOCOL_VERSIONS.includes("orbit3d-build/v1"));
   const parsed = parseCommand(s);
   ok("字符串可解析回命令", parsed.ok === true);
   ok("解析后字段一致", parsed.command.x === 1 && parsed.command.rot === 2 && parsed.command.blockId === BLOCK.PLANK);
@@ -108,6 +119,7 @@ function makeWorld() {
 
   const world = makeWorld();
   world.set(0, 0, 0, BLOCK.STONE, true);
+  world.set(1, 1, 3, BLOCK.STONE, true);   // 给命令格 (1,2,3) 补一个依附方块
   const v1 = validateBuildCommand(cmd, { world, allowedBlocks: buildableBlockIds(), revision: 0 });
   ok("合法命令通过校验", v1.ok === true);
   const v2 = validateBuildCommand(cmd, { world, allowedBlocks: buildableBlockIds(), revision: 5 });
@@ -173,6 +185,253 @@ function makeWorld() {
   const a2 = session.applyRemote(cmd);
   ok("同 opId 重复命令被识别为重复", a2.ok === true && a2.duplicate === true);
   ok("重复命令没有二次写入", world.get(5, 1, 4) === BLOCK.PLANK && session.revision === a1.revision);
+}
+
+// ============================================================
+// 六面放置（规格第五节 + 第八节）
+// ============================================================
+{
+  ok("ATTACH_DIRS 为六面", ATTACH_DIRS.length === 6);
+  ok("ATTACH_DIRS 含正上方", ATTACH_DIRS.some((d) => d.x === 0 && d.y === 1 && d.z === 0));
+  ok("SUPPORT_DIRS 仍是旧语义（不含正上方）", SUPPORT_DIRS.length === 5 && !SUPPORT_DIRS.some((d) => d.y === 1));
+
+  const world = makeWorld();
+  world.set(5, 3, 5, BLOCK.STONE, true);
+
+  // 点方块底面 -> 目标格在方块下方（该格上方即方块）-> 允许放置
+  const under = canPlace(world, { x: 5, y: 2, z: 5 }, BLOCK.PLANK);
+  ok("点底面在下方可以建造", under.ok === true);
+  // 点侧面 -> 横向延伸
+  const side = canPlace(world, { x: 6, y: 3, z: 5 }, BLOCK.PLANK);
+  ok("点侧面可以横向延伸", side.ok === true);
+  const side2 = canPlace(world, { x: 4, y: 3, z: 5 }, BLOCK.PLANK);
+  ok("点侧面另一侧也可以延伸", side2.ok === true);
+  // 点顶面 -> 向上堆叠
+  const above = canPlace(world, { x: 5, y: 4, z: 5 }, BLOCK.PLANK);
+  ok("点顶面可以向上堆叠", above.ok === true);
+
+  // 旧语义 vs 新语义
+  ok("旧语义：下方无实体时 hasSupport=false", hasSupport(world, 5, 2, 5) === false);
+  ok("六面语义：上方相邻有实体 hasNeighborSupport=true", hasNeighborSupport(world, 5, 2, 5) === true);
+  ok("六面语义：完全孤立格无依附", hasNeighborSupport(world, 9, 4, 9) === false);
+
+  // 桥梁（横向连排）
+  world.set(6, 3, 5, BLOCK.STONE, true);
+  ok("桥梁可以逐格延伸", canPlace(world, { x: 7, y: 3, z: 5 }, BLOCK.PLANK).ok === true);
+  // 悬挑 / 屋顶（在已有方块上方挂一排）
+  world.set(5, 4, 5, BLOCK.STONE, true);
+  ok("悬挑（屋檐）可以建造", canPlace(world, { x: 6, y: 4, z: 5 }, BLOCK.PLANK).ok === true);
+  ok("屋顶可以建造", canPlace(world, { x: 5, y: 5, z: 5 }, BLOCK.PLANK).ok === true);
+  // 倒置阶梯：上 -> 右 -> 上
+  world.set(6, 4, 5, BLOCK.STONE, true);
+  ok("倒置阶梯第一段可以建造", canPlace(world, { x: 6, y: 5, z: 5 }, BLOCK.PLANK).ok === true);
+  world.set(6, 5, 5, BLOCK.STONE, true);
+  ok("倒置阶梯第二段可以建造", canPlace(world, { x: 7, y: 5, z: 5 }, BLOCK.PLANK).ok === true);
+
+  // 虚空放置被拒
+  const voidCell = canPlace(world, { x: 9, y: 4, z: 9 }, BLOCK.PLANK);
+  ok("虚空放置被拒（NO_SUPPORT）", voidCell.ok === false && voidCell.code === "NO_SUPPORT");
+  const diagonal = canPlace(world, { x: 7, y: 4, z: 7 }, BLOCK.PLANK);
+  ok("只有对角相邻也算虚空（NO_SUPPORT）", diagonal.ok === false && diagonal.code === "NO_SUPPORT");
+}
+
+// ============================================================
+// 距离与遮挡（规格第四节）
+// ============================================================
+{
+  const world = makeWorld();
+  world.set(5, 3, 5, BLOCK.STONE, true);
+
+  // 纯函数：水平 / 垂直距离
+  eq0("水平距离为 3 格", distanceToCell({ x: 0.5, y: 0.5, z: 0.5 }, { x: 3, y: 0, z: 0 }), 3);
+  eq0("垂直距离为 3 格", distanceToCell({ x: 0.5, y: 0.5, z: 0.5 }, { x: 0, y: 3, z: 0 }), 3);
+  ok("垂直权重生效", distanceToCell({ x: 0.5, y: 0.5, z: 0.5 }, { x: 0, y: 3, z: 0 }, 2) === 6);
+  ok("距离边界：正好 5 格可达", withinReach({ x: 0.5, y: 1.5, z: 0.5 }, { x: 5, y: 1, z: 0 }, 5) === true);
+  ok("距离边界：超出 5 格不可达", withinReach({ x: 0.5, y: 1.5, z: 0.5 }, { x: 5, y: 1, z: 0 }, 4.99) === false);
+
+  // 放置距离：默认 TUNING.range.place = 5
+  const near = canPlace(world, { x: 6, y: 3, z: 5 }, BLOCK.PLANK, { origin: { x: 5.5, y: 3, z: 5.5 } });
+  ok("近距离放置允许", near.ok === true);
+  const far = canPlace(world, { x: 6, y: 3, z: 5 }, BLOCK.PLANK, { origin: { x: 15.5, y: 3, z: 5.5 } });
+  ok("超距放置被拒（OUT_OF_REACH）", far.ok === false && far.code === "OUT_OF_REACH");
+  ok("超距放置使用远端文案", far.reason === TUNING.range.messages.placeTooFar);
+  // 垂直方向同样受限
+  const high = canPlace(world, { x: 5, y: 6, z: 5 }, BLOCK.PLANK, { origin: { x: 5.5, y: 0.5, z: 5.5 } });
+  ok("垂直超距放置被拒", high.ok === false && high.code === "OUT_OF_REACH");
+  // 不传 origin -> 不做距离判定（降级兼容）
+  const noOrigin = canPlace(world, { x: 6, y: 3, z: 5 }, BLOCK.PLANK);
+  ok("未传 origin 时不做距离判定", noOrigin.ok === true);
+
+  // 拆除距离：默认 TUNING.range.remove = 4
+  const rw = makeWorld();
+  rw.set(0, 4, 0, BLOCK.STONE, true);
+  rw.set(0, 5, 0, BLOCK.STONE, true);
+  const rmOk = canRemove(rw, { x: 0, y: 4, z: 0 }, { origin: { x: 0.5, y: 0.5, z: 0.5 } });
+  ok("距离正好 4 格可以拆除", rmOk.ok === true);
+  const rmFar = canRemove(rw, { x: 0, y: 5, z: 0 }, { origin: { x: 0.5, y: 0.5, z: 0.5 } });
+  ok("超出 4 格拆除被拒", rmFar.ok === false && rmFar.code === "OUT_OF_REACH");
+  ok("超距拆除使用远端文案", rmFar.reason === TUNING.range.messages.removeTooFar);
+}
+
+// ============================================================
+// 遮挡（穿墙拆除被拒）
+// ============================================================
+{
+  const world = makeWorld();
+  world.set(4, 1, 1, BLOCK.STONE, true);   // 目标
+  const origin = { x: 1.5, y: 1, z: 1.5 };
+  ok("无遮挡时目标可见", isOccluded(world, origin, { x: 4, y: 1, z: 1 }) === false);
+  world.set(3, 1, 1, BLOCK.STONE, true);   // 墙
+  ok("有墙时目标被遮挡", isOccluded(world, origin, { x: 4, y: 1, z: 1 }) === true);
+  const blocked = canRemove(world, { x: 4, y: 1, z: 1 }, { origin });
+  ok("穿墙拆除被拒（OCCLUDED）", blocked.ok === false && blocked.code === "OCCLUDED");
+  ok("遮挡使用遮挡文案", blocked.reason === TUNING.range.messages.occluded);
+  // 放置默认不要求视线（requireLineOfSightForPlace = false）
+  const placeThroughWall = canPlace(world, { x: 5, y: 1, z: 1 }, BLOCK.PLANK, { origin });
+  ok("放置默认不因遮挡被拒", placeThroughWall.code !== "OCCLUDED");
+  // 显式要求视线时放置也会被拒
+  const placeNeedLos = canPlace(world, { x: 5, y: 1, z: 1 }, BLOCK.PLANK, { origin, requireLineOfSight: true });
+  ok("显式要求视线时放置被拒", placeNeedLos.ok === false && placeNeedLos.code === "OCCLUDED");
+  // 相机看得见但角色够不到 -> 距离判定优先（不是相机位置）
+  const farBlock = makeWorld();
+  farBlock.set(12, 1, 12, BLOCK.STONE, true);
+  const far = canRemove(farBlock, { x: 12, y: 1, z: 12 }, { origin: { x: 1.5, y: 1, z: 1.5 } });
+  ok("角色太远时即便看得见也拆不了", far.ok === false && far.code === "OUT_OF_REACH");
+
+  // 回归：视线射线必须从「眼高」出发，而不是脚底。
+  // 角色站在 1 格高的台阶上时，从脚底出发的射线会立刻钻进脚下那块
+  // 支撑方块 → 身边所有地面方块都被误判 OCCLUDED → 拆除永远点不动。
+  const step = makeWorld();
+  step.set(2, 0, 0, BLOCK.STONE, true);    // 角色脚下的支撑方块
+  step.set(1, 0, 1, BLOCK.STONE, true);    // 斜前方一格的地面方块（拆除目标）
+  const feet = { x: 2.5, y: 1, z: 0.5 };   // 脚底（站在台阶顶面 y=1）
+  ok("站在台阶上时斜前方的地面方块可见",
+    isOccluded(step, feet, { x: 1, y: 0, z: 1 }) === false);
+  const stepRemove = canRemove(step, { x: 1, y: 0, z: 1 }, { origin: feet, requireLineOfSight: true });
+  ok("站在台阶上时可以拆除斜前方的地面方块",
+    stepRemove.ok === true, JSON.stringify(stepRemove));
+  // 但脚下正下方那块本身是「先抵达目标格」-> 视为可见（可以拆掉脚下的方块）
+  const under = canRemove(step, { x: 2, y: 0, z: 0 }, { origin: feet, requireLineOfSight: true });
+  ok("脚下正下方的方块可以拆掉（先抵达目标格视为可见）",
+    under.ok === true, JSON.stringify(under));
+}
+
+// ============================================================
+// 不可破坏方块（基岩）
+// ============================================================
+{
+  const world = makeWorld();
+  world.set(2, 1, 2, BLOCK.BEDROCK, true);
+  const rm = canRemove(world, { x: 2, y: 1, z: 2 });
+  ok("基岩不可拆（INDESTRUCTIBLE）", rm.ok === false && rm.code === "INDESTRUCTIBLE");
+  ok("基岩不可建造", canPlace(world, { x: 3, y: 1, z: 2 }, BLOCK.BEDROCK).code === "BLOCK_NOT_BUILDABLE");
+  ok("基岩层（y<1）受保护", canPlace(world, { x: 3, y: 0, z: 3 }, BLOCK.PLANK).code === "PROTECTED");
+  ok("基岩不参与级联", cascadeRemoval(world, { x: 2, y: 1, z: 2 }).length === 0);
+
+  // 级联不误伤不可破坏方块：拆除它上方的方块，基岩仍在
+  world.set(2, 2, 2, BLOCK.PLANK, true);
+  const chain = cascadeRemoval(world, { x: 2, y: 2, z: 2 });
+  ok("级联不连带不可破坏方块", !chain.some((c) => c.x === 2 && c.y === 1 && c.z === 2));
+  ok("级联清掉可拆的悬空方块", chain.some((c) => c.x === 2 && c.y === 2 && c.z === 2));
+
+  // 覆盖表（防御式识别：字段不存在时视为可破坏）
+  registerIndestructible(BLOCK.STONE);
+  try {
+    world.set(4, 1, 4, BLOCK.STONE, true);
+    const rm2 = canRemove(world, { x: 4, y: 1, z: 4 });
+    ok("被标记不可破坏的方块不可拆", rm2.ok === false && rm2.code === "INDESTRUCTIBLE");
+    ok("被标记不可破坏的方块不进级联", cascadeRemoval(world, { x: 4, y: 1, z: 4 }).length === 0);
+  } finally {
+    unregisterIndestructible(BLOCK.STONE);
+  }
+  ok("取消标记后恢复可拆", canRemove(world, { x: 4, y: 1, z: 4 }).ok === true);
+}
+
+// ============================================================
+// 协议 v2：新增校验码 + 旧版本兼容
+// ============================================================
+{
+  const world = makeWorld();
+  world.set(2, 1, 2, BLOCK.BEDROCK, true);
+  world.set(1, 1, 3, BLOCK.STONE, true);
+
+  const rmCmd = createBuildCommand({
+    type: BUILD_CMD.REMOVE, opId: "rm-bedrock", actor: "local",
+    x: 2, y: 1, z: 2, blockId: BLOCK.BEDROCK, baseVersion: 0
+  });
+  const rmv = validateBuildCommand(rmCmd, { world, allowedBlocks: buildableBlockIds(), revision: 0 });
+  ok("协议拦截拆除基岩", rmv.ok === false && rmv.code === "INDESTRUCTIBLE");
+
+  const protCmd = createBuildCommand({
+    type: BUILD_CMD.PLACE, opId: "place-bedrock-layer", actor: "local",
+    x: 3, y: 0, z: 3, blockId: BLOCK.PLANK, baseVersion: 0
+  });
+  const protv = validateBuildCommand(protCmd, { world, allowedBlocks: buildableBlockIds(), revision: 0 });
+  ok("协议拦截基岩层建造", protv.ok === false && protv.code === "PROTECTED");
+
+  const farCmd = createBuildCommand({
+    type: BUILD_CMD.PLACE, opId: "place-far", actor: "local",
+    x: 2, y: 2, z: 2, blockId: BLOCK.PLANK, baseVersion: 0
+  });
+  const farv = validateBuildCommand(farCmd, {
+    world, allowedBlocks: buildableBlockIds(), revision: 0,
+    actorPosition: { x: 14.5, y: 1, z: 14.5 }
+  });
+  ok("协议拦截超距放置", farv.ok === false && farv.code === "OUT_OF_REACH");
+
+  // 支撑校验：不再依赖调用方是否传 supportOk
+  const noSupport = createBuildCommand({
+    type: BUILD_CMD.PLACE, opId: "place-void", actor: "local",
+    x: 9, y: 4, z: 9, blockId: BLOCK.PLANK, baseVersion: 0
+  });
+  const voidv = validateBuildCommand(noSupport, { world, allowedBlocks: buildableBlockIds(), revision: 0 });
+  ok("协议自行判定支撑（不传 supportOk 也拦截）", voidv.ok === false && voidv.code === "NO_SUPPORT");
+  const forced = validateBuildCommand(noSupport, {
+    world, allowedBlocks: buildableBlockIds(), revision: 0, supportOk: true
+  });
+  ok("显式 supportOk=true 时放行", forced.ok === true);
+
+  // v1 旧命令仍可解析、可校验
+  const v1Line = ["orbit3d-build/v1", "op-legacy", "place", "local", "0", "0", "1", "2", "3",
+    String(BLOCK.PLANK), "0,1,0", "0", "-", "", "1000"].join("|");
+  const parsedV1 = parseCommand(v1Line);
+  ok("v1 旧命令仍可解析", parsedV1.ok === true && parsedV1.command.protocol === "orbit3d-build/v1");
+  const v1World = makeWorld();
+  v1World.set(1, 1, 3, BLOCK.STONE, true);
+  const v1v = validateBuildCommand(parsedV1.command, {
+    world: v1World, allowedBlocks: buildableBlockIds(), revision: 0
+  });
+  ok("v1 旧命令仍可通过校验", v1v.ok === true);
+}
+
+// ============================================================
+// 会话：角色位置作为距离基准
+// ============================================================
+{
+  const world = makeWorld();
+  world.set(4, 0, 4, BLOCK.STONE, true);
+  world.set(12, 0, 12, BLOCK.STONE, true);
+  const session = new BuildSession({ world, actorId: "local" });
+
+  // 未接线角色位置 -> 跳过距离判定（保持旧行为）
+  const freePlace = session.place({ cell: { x: 4, y: 1, z: 4 }, blockId: BLOCK.PLANK });
+  ok("未设置角色位置时不做距离判定", freePlace.ok === true);
+
+  session.setActorOrigin({ x: 12.5, y: 1, z: 12.5 });
+  ok("可读取角色位置", session.getActorOrigin().x === 12.5);
+  const farPlace = session.place({ cell: { x: 4, y: 2, z: 4 }, blockId: BLOCK.PLANK });
+  ok("会话放置返回 OUT_OF_REACH", farPlace.ok === false && farPlace.code === "OUT_OF_REACH");
+  const farPreview = session.previewPlace({ x: 4, y: 2, z: 4 }, BLOCK.PLANK);
+  ok("会话预览同样返回 OUT_OF_REACH", farPreview.ok === false && farPreview.code === "OUT_OF_REACH");
+  const farRemove = session.remove({ cell: { x: 4, y: 0, z: 4 } });
+  ok("会话拆除返回 OUT_OF_REACH", farRemove.ok === false && farRemove.code === "OUT_OF_REACH");
+  const farRemovePreview = session.previewRemove({ x: 4, y: 0, z: 4 });
+  ok("会话拆除预览返回 OUT_OF_REACH", farRemovePreview.ok === false && farRemovePreview.code === "OUT_OF_REACH");
+
+  // 走近之后可以操作
+  session.setActorOrigin({ x: 11.5, y: 1, z: 11.5 });
+  const nearRemove = session.remove({ cell: { x: 12, y: 0, z: 12 } });
+  ok("走近后可以拆除", nearRemove.ok === true);
 }
 
 console.log(`ALL ENGINE3D BUILD RULES TESTS PASSED (${passed})`);

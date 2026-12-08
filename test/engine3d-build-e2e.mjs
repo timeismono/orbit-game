@@ -122,11 +122,16 @@ async function clickPlace(page, target) {
   await page.mouse.click(p.sx, p.sy);
   await sleep(120);
   const got = await page.evaluate((t) => window.__orbit3d.world.get(t.x, t.y, t.z), target);
-  return { ok: got !== 0, id: got };
+  const lastError = await page.evaluate(() => window.__orbit3d.buildSnapshot().lastError || null);
+  return { ok: got !== 0, id: got, lastError: got !== 0 ? null : lastError };
 }
 
-/** 真实鼠标点击拆除：点方块本体，命中方块必须就是目标格。h 默认块心(0.5)，可取 0.15 打块体下部。 */
-async function clickRemoveAt(page, cell, h = 0.5) {
+/**
+ * 真实鼠标长按拆除（20.3B：拆除必须按住直到进度走完，单击不拆）。
+ * 点方块本体，命中方块必须就是目标格。h 默认块心(0.5)，可取 0.15 打块体下部。
+ * holdMs 默认 1600ms（覆盖 260ms 长按判定 + 最长材质 1.4s 的拆除时长）。
+ */
+async function clickRemoveAt(page, cell, h = 0.5, holdMs = 1600) {
   const p = await projectCell(page, cell.x, cell.y, cell.z, h);
   const hit = await page.evaluate(async ({ cell, h }) => {
     const engine = window.__orbit3d;
@@ -148,10 +153,30 @@ async function clickRemoveAt(page, cell, h = 0.5) {
   if (hit.block.x !== cell.x || hit.block.y !== cell.y || hit.block.z !== cell.z) {
     return { ok: false, reason: "hit-other", hit };
   }
-  await page.mouse.click(p.sx, p.sy);
-  await sleep(150);
+  // 长按链路：pointerdown → 260ms 后引擎开始拆除进度 → 按住直到进度完成
+  await page.mouse.move(p.sx, p.sy);
+  await page.mouse.down();
+  await sleep(holdMs);
+  await page.mouse.up();
+  await sleep(250);
   const got = await page.evaluate((c) => window.__orbit3d.world.get(c.x, c.y, c.z), cell);
-  return { ok: got === 0, id: got };
+  const diag = await page.evaluate(() => {
+    const s = window.__orbit3d.debugSnapshot();
+    return { lastError: window.__orbit3d.buildSnapshot().lastError || null, demolition: s.demolition, opMode: s.opMode, actor: s.character };
+  });
+  return { ok: got === 0, id: got, ...diag };
+}
+
+/** 把主角传送到指定列的合法站立点（20.3B：放置/拆除有距离限制，测试需要像玩家一样站在工地旁）。 */
+async function moveActorTo(page, cx, cz) {
+  return page.evaluate(({ cx, cz }) => {
+    const engine = window.__orbit3d;
+    const world = engine.world;
+    const h = world.standHeight(cx, cz);
+    if (h === null) return { ok: false, reason: "no-stand" };
+    engine.character.teleport(cx + 0.5, h, cz + 0.5);
+    return { ok: true, y: h };
+  }, { cx, cz });
 }
 
 /**
@@ -198,7 +223,8 @@ async function findBuildSpot(page) {
     const world = window.__orbit3d.world;
     const c = window.__orbit3d.character.position;
     const cx = Math.floor(c.x), cz = Math.floor(c.z);
-    for (let r = 1; r <= 8; r += 1) {
+    // 从 r=2 开始：紧贴角色的一格可能正踩在角色身上（会被 ACTOR_OCCUPIED 拒绝）
+    for (let r = 2; r <= 8; r += 1) {
       for (let dz = -r; dz <= r; dz += 1) {
         for (let dx = -r; dx <= r; dx += 1) {
           if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
@@ -207,6 +233,10 @@ async function findBuildSpot(page) {
           if (h === null) continue;
           if (world.get(x, h, z) !== 0) continue;
           if (world.get(x, h - 1, z) === 0) continue;
+          // 20.3B：距离/角色占位由引擎裁定 —— 直接问引擎规则，避免选中
+          // 角色（玩家/女孩）身上或超出距离的格子
+          const rule = window.__orbit3d.build.session.previewPlace({ x, y: h, z }, 6);
+          if (!rule || !rule.ok) continue;
           return { x, y: h, z };
         }
       }
@@ -283,15 +313,19 @@ async function runPathCheck(page, house) {
  * 再点屏幕中心 —— 中心像素的射线严格垂直，必定命中该列最高方块，
  * 不受旁边更高的方块干扰（斜俯视做不到这一点）。
  */
-async function clickPlaceTopDown(page, target) {
+async function aimTopDown(page, x, z) {
   await page.evaluate(({ x, z }) => {
     const cc = window.__orbit3d.cameraController;
     cc.setMode("free");
     cc.freePos.set(x + 0.5, 24, z + 0.5);
     cc.freeYaw = 0;
     cc.freePitch = -Math.PI / 2;
-  }, { x: target.x, z: target.z });
-  await sleep(500);
+  }, { x, z });
+  await sleep(400);
+}
+
+async function clickPlaceTopDown(page, target) {
+  await aimTopDown(page, target.x, target.z);
   const info = await page.evaluate(() => {
     const engine = window.__orbit3d;
     const rect = document.getElementById("stage").getBoundingClientRect();
@@ -309,7 +343,8 @@ async function clickPlaceTopDown(page, target) {
   await page.mouse.click(info.sx, info.sy);
   await sleep(150);
   const got = await page.evaluate((t) => window.__orbit3d.world.get(t.x, t.y, t.z), target);
-  return { ok: got !== 0, id: got };
+  const lastError = await page.evaluate(() => window.__orbit3d.buildSnapshot().lastError || null);
+  return { ok: got !== 0, id: got, lastError: got !== 0 ? null : lastError };
 }
 
 /**
@@ -318,8 +353,8 @@ async function clickPlaceTopDown(page, target) {
  * 这样把「自由镜头」放到柱子正北侧低空时不会被地形挡住，
  * 可以从侧面真实点中柱子最底下那一格（级联拆除验证需要）。
  */
-async function findPillarBase(page) {
-  return page.evaluate(() => {
+async function findPillarBase(page, avoid = null) {
+  return page.evaluate((avoid) => {
     const engine = window.__orbit3d;
     const world = engine.world;
     const c = engine.character.position;
@@ -331,6 +366,7 @@ async function findPillarBase(page) {
         for (let dx = -r; dx <= r; dx += 1) {
           if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
           const x = cx + dx, z = cz + dz;
+          if (avoid && x >= avoid.x - 1 && x <= avoid.x + 3 && z >= avoid.z - 1 && z <= avoid.z + 3) continue;
           if (world.standHeight(x, z) !== h) continue;
           if (world.get(x, h, z) !== 0) continue;
           if (world.get(x, h + 1, z) !== 0) continue;
@@ -338,12 +374,14 @@ async function findPillarBase(page) {
           const n2 = world.standHeight(x, z + 2);
           if (n1 === null || n1 > h) continue;      // 北侧不得更高
           if (n2 === null || n2 > h + 1) continue;  // 北侧两格不得高过相机位
+          const rule = window.__orbit3d.build.session.previewPlace({ x, y: h, z }, 6);
+          if (!rule || !rule.ok) continue;           // 角色占位 / 超距 / 不可建
           return { x, y: h, z };
         }
       }
     }
     return null;
-  });
+  }, avoid);
 }
 
 /**
@@ -429,6 +467,14 @@ async function main() {
   // 3) 找平整地面 + 单次真实点击放置（俯视镜头：近乎垂直射线，命中唯一确定）
   const area = await findFlatArea(page);
   check("找到平整地面区域", !!area, JSON.stringify(area));
+  // 20.3B：放置距离 5 格，测试必须像玩家一样站到工地旁（房屋占 area.x..+2 / area.z+2..+4，
+  // 第 4 步的涂抹行在 z=area.z+1，角色不能挡住它们 → 选 (area.x+3, area.z+2)：
+  // 既不在房屋占地内、也不在涂抹行内，且到所有待建格（含屋顶）距离 < 5）
+  if (area) {
+    const moved = await moveActorTo(page, area.x + 3, area.z + 2);
+    check("主角已站到工地旁（放置距离 5 格内）", moved.ok === true, JSON.stringify(moved));
+    await sleep(300);
+  }
   await setCamera(page, "overhead");
   let base = null;
   if (area) {
@@ -441,9 +487,10 @@ async function main() {
     check("放置计数递增", placed1 >= 1, "placed=" + placed1);
   }
 
-  // 4) 连续涂抹（真实按住拖动）
+  // 4) 建造态拖动：只转镜头，绝不误放置（20.3B 规格 §3）
   if (area) {
     const before = await page.evaluate(() => window.__orbit3d.buildSnapshot().stats.placed);
+    const cam0 = await page.evaluate(() => window.__orbit3d.debugSnapshot().camera);
     const rowZ = area.z + 1;
     const rowN = Math.min(area.size, 5);
     const start = await projectCell(page, area.x, area.y - 1, rowZ, 1.02);
@@ -457,9 +504,17 @@ async function main() {
     await page.mouse.up();
     await sleep(250);
     const after = await page.evaluate(() => window.__orbit3d.buildSnapshot().stats.placed);
-    check("按住拖动可连续放置多个方块", after - before >= 3, `placed ${before} -> ${after}`);
+    const cam1 = await page.evaluate(() => window.__orbit3d.debugSnapshot().camera);
+    check("建造模式下拖动只转镜头、不会误放置方块", after === before,
+      `placed ${before} -> ${after}`);
+    // 镜头朝向：不同机位改的是不同角度（跟随 yaw / 俯视 overheadYaw），
+    // 因此比较整组镜头参数而不是单一 yaw。
+    const camTurned = ["yaw", "overheadYaw", "overheadTilt", "pitch"]
+      .some((k) => Math.abs((cam1[k] ?? 0) - (cam0[k] ?? 0)) > 0.01);
+    check("拖动确实改变了镜头朝向", camTurned,
+      `cam ${JSON.stringify(cam0)} -> ${JSON.stringify(cam1)}`);
     const rowIds = await worldHas(page, Array.from({ length: rowN }, (_, i) => ({ x: area.x + i, y: area.y, z: rowZ })));
-    check("连续放置的方块都在同一层同一行", rowIds.every((v) => v !== 0), JSON.stringify(rowIds));
+    check("拖动经过的那一行没有被动到", rowIds.every((v) => v === 0), JSON.stringify(rowIds));
   }
 
   // 5) 四面墙 + 二层 + 屋顶（俯视镜头下逐格真实点击）
@@ -483,19 +538,29 @@ async function main() {
     }
     let okCount = 0;
     const failures1 = [];
+    const actorsInfo = await page.evaluate(() => {
+      const e = window.__orbit3d;
+      const f = (c) => (c ? { x: Math.round(c.position.x * 10) / 10, y: Math.round(c.position.y * 10) / 10, z: Math.round(c.position.z * 10) / 10 } : null);
+      return { boy: f(e.character), girl: f(e.girl), cat: f(e.cat) };
+    });
     for (const w of uniq) {
-      const r = await clickPlace(page, { x: w.x, y: house.y, z: w.z });
-      if (r.ok) okCount += 1; else failures1.push(`${w.x},${w.z}:${r.reason}`);
+      // 自上而下放置（自由镜头垂直俯视 + 点屏幕中心）：射线严格垂直，
+      // 必定命中该列最高格 → 不受斜俯视的横向漂移影响。
+      const r = await clickPlaceTopDown(page, { x: w.x, y: house.y, z: w.z });
+      if (r.ok) okCount += 1; else failures1.push(`${w.x},${w.z}:${r.reason || "?"}:${JSON.stringify(r.lastError || null)}`);
     }
     check("四面墙（3×3 房屋 8 面墙格）全部放置成功", okCount === uniq.length,
-      `placed ${okCount}/${uniq.length} ${failures1.join(" ")}`);
+      `placed ${okCount}/${uniq.length} ${failures1.join(" ")} actors=${JSON.stringify(actorsInfo)}`);
 
     let ok2 = 0;
+    const failures2 = [];
     for (const w of uniq) {
-      const r = await clickPlace(page, { x: w.x, y: house.y + 1, z: w.z });
+      const r = await clickPlaceTopDown(page, { x: w.x, y: house.y + 1, z: w.z });
       if (r.ok) ok2 += 1;
+      else failures2.push(`${w.x},${w.z}:${r.reason || "?"}:${JSON.stringify(r.lastError || null)}`);
     }
-    check("第二层墙体放置成功", ok2 === uniq.length, `placed ${ok2}/${uniq.length}`);
+    check("第二层墙体放置成功", ok2 === uniq.length,
+      `placed ${ok2}/${uniq.length} ${failures2.join(" ")}`);
 
     // 屋顶：先铺外圈（每格都有墙作支撑），最后放中心格（靠四周已铺的屋顶格支撑）
     const roofRing = [];
@@ -514,9 +579,11 @@ async function main() {
       roofUniq.push(c);
     }
     let ok3 = 0;
+    const failures3 = [];
     for (const w of roofUniq) {
-      const r = await clickPlace(page, { x: w.x, y: house.y + 2, z: w.z });
+      const r = await clickPlaceTopDown(page, { x: w.x, y: house.y + 2, z: w.z });
       if (r.ok) ok3 += 1;
+      else failures3.push(`${w.x},${w.z}:${r.reason || "?"}:${JSON.stringify(r.lastError || null)}`);
     }
     const centerRoof = { x: house.x + 1, z: house.z + 1 };
     // 屋顶中心格：正下方先立两根「中心柱」（地面 → 二层），
@@ -529,7 +596,8 @@ async function main() {
       JSON.stringify({ cFloor, cWall }));
     const rCenter = await clickPlaceTopDown(page, { x: centerCol.x, y: house.y + 2, z: centerCol.z });
     if (rCenter.ok) ok3 += 1;
-    check("屋顶（3×3 共 9 格）放置成功", ok3 === 9, `placed ${ok3}/9 center=${JSON.stringify(rCenter)}`);
+    check("屋顶（3×3 共 9 格）放置成功", ok3 === 9,
+      `placed ${ok3}/9 center=${JSON.stringify(rCenter)} ${failures3.join(" ")}`);
     const houseCells = [];
     for (let i = 0; i < 3; i += 1) for (let j = 0; j < 3; j += 1) houseCells.push({ x: house.x + i, y: house.y + 2, z: house.z + j });
     const ids = await worldHas(page, houseCells);
@@ -543,24 +611,34 @@ async function main() {
     await sleep(200);
     check("切换到拆除工具", (await page.evaluate(() => window.__orbit3d.buildSnapshot().tool)) === "remove");
 
-    // 6a) 拆屋顶正中的一格（俯视时射线命中最顶格）
+    // 6a) 拆屋顶正中的一格（垂直俯视，射线命中最顶格）—— 20.3B 起必须长按
     const roofCell = { x: house.x + 1, y: house.y + 2, z: house.z + 1 };
-    const rp = await projectCell(page, roofCell.x, roofCell.y - 1, roofCell.z, 1.02);
-    await page.mouse.click(rp.sx, rp.sy);
-    await sleep(250);
+    // 20.3B 起拆除有距离限制（4 格）→ 把角色挪到屋顶柱脚下，保证在范围内
+    const actorBefore = await page.evaluate(() => {
+      const p = window.__orbit3d.character.position;
+      return { x: p.x, y: p.y, z: p.z };
+    });
+    await moveActorTo(page, roofCell.x, roofCell.z);
+    await sleep(150);
+    await aimTopDown(page, roofCell.x, roofCell.z);
+    const rr0 = await clickRemoveAt(page, roofCell, 0.5);
+    check("真实长按拆除方块成功", rr0.ok === true, JSON.stringify(rr0));
     const afterRemove = await page.evaluate((c) => window.__orbit3d.world.get(c.x, c.y, c.z), roofCell);
-    check("真实点击拆除方块成功", afterRemove === 0, "id=" + afterRemove);
+    check("屋顶中心格已从世界移除", afterRemove === 0, "id=" + afterRemove);
+    // 角色挪上去只是为了满足拆除距离 → 拆完挪回原位（后续用例要求角色在屋外）
+    await page.evaluate((p) => window.__orbit3d.character.teleport(p.x, p.y, p.z), actorBefore);
+    await sleep(200);
 
     // 6b) 立一根独立柱子，再拆底部看级联
     await page.click("#btnToolPlace");
     await sleep(150);
     await setCamera(page, "overhead");
-    const pillarBase = await findPillarBase(page);
+    const pillarBase = await findPillarBase(page, house);
     check("找到角色旁的空地用于立柱", !!pillarBase, JSON.stringify(pillarBase));
     if (pillarBase) {
       let built = 0;
       for (let i = 0; i < 3; i += 1) {
-        const r = await clickPlace(page, { x: pillarBase.x, y: pillarBase.y + i, z: pillarBase.z });
+        const r = await clickPlaceTopDown(page, { x: pillarBase.x, y: pillarBase.y + i, z: pillarBase.z });
         if (r.ok) built += 1;
       }
       check("独立柱子三层全部放置成功", built === 3, `built=${built}`);
@@ -574,7 +652,7 @@ async function main() {
       await sleep(200);
       const bottom = colCells[0];
       const rr = await clickRemoveAt(page, bottom, 0.15);
-      check("点击柱子底部完成拆除（真实侧视点击）", rr.ok === true, JSON.stringify(rr));
+      check("长按柱子底部完成拆除（真实侧视长按）", rr.ok === true, JSON.stringify(rr));
       await sleep(350);
       const colIds2 = await worldHas(page, colCells);
       const cascadeOk = colIds2.every((v) => v === 0);
@@ -608,7 +686,7 @@ async function main() {
     await sleep(120);
     const undoTarget = await findBuildSpot(page);
     const beforeCount = await countBlocks(page);
-    const rExtra = undoTarget ? await clickPlace(page, undoTarget) : { ok: false, reason: "no-spot" };
+    const rExtra = undoTarget ? await clickPlaceTopDown(page, undoTarget) : { ok: false, reason: "no-spot" };
     check("为撤销测试补放一格", rExtra.ok === true, JSON.stringify(rExtra));
     const afterPlace = await countBlocks(page);
     await page.click("#btnUndo");
@@ -623,7 +701,7 @@ async function main() {
     check("重做恢复上一步操作", afterRedo === afterPlace, JSON.stringify({ afterRedo, afterPlace }));
   }
 
-  // 9) 非法放置被拒绝（悬空无支撑）
+  // 9) 非法放置被拒绝（六向都无实体方块的虚空）
   await page.click("#btnToolPlace");
   await sleep(120);
   const illegal = await page.evaluate(() => {
@@ -634,16 +712,21 @@ async function main() {
         const y = 12;
         if (world.get(x, y, z) !== 0) continue;
         if (world.get(x, y - 1, z) !== 0) continue;
+        if (world.get(x, y + 1, z) !== 0) continue; // 20.3B 六面依附：正上方有方块也算合法支撑
         if (world.get(x + 1, y, z) !== 0 || world.get(x - 1, y, z) !== 0) continue;
         if (world.get(x, y, z + 1) !== 0 || world.get(x, y, z - 1) !== 0) continue;
+        // 这条断言只验证「无依附面」规则本身：临时解除距离限制，避免被 OUT_OF_REACH 抢先
+        const prev = engine.build.session.getActorOrigin ? engine.build.session.getActorOrigin() : null;
+        if (engine.build.session.setActorOrigin) engine.build.session.setActorOrigin(null);
         const res = engine.build.session.place({ cell: { x, y, z }, blockId: 6 });
+        if (engine.build.session.setActorOrigin) engine.build.session.setActorOrigin(prev);
         return { ok: res.ok, reason: res.reason || null, code: res.code || null, x, y, z, stillEmpty: world.get(x, y, z) === 0 };
       }
     }
     return null;
   });
-  check("空中无支撑的放置被拒绝且不写世界",
-    !!illegal && illegal.ok === false && illegal.stillEmpty === true && !!illegal.reason,
+  check("六向皆无实体的虚空放置被拒绝且不写世界（NO_SUPPORT）",
+    !!illegal && illegal.ok === false && illegal.stillEmpty === true && illegal.code === "NO_SUPPORT",
     JSON.stringify(illegal));
 
   // 10) 建造后寻路动态更新：角色能走到可站立的目标，路径不穿过新建筑

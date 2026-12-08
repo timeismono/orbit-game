@@ -3,14 +3,39 @@
 // 职责：定义 20.3A 自由建造的标准命令模型：放置/拆除/旋转三类
 // 命令的字段、序列化、幂等账本（同一 opId 只生效一次）与服务端
 // 合法性校验（坐标越界、方块类型白名单、支撑关系、版本冲突）。
-// 协议不依赖 three / voxel —— 世界只以「鸭子类型」注入
+// 协议不依赖 three —— 世界只以「鸭子类型」注入
 // （{ inBounds(x,y,z), get(x,y,z) }），因此 Worker 端与浏览器端
 // 可共用同一份校验代码，为 20.4 双人联网预留服务端权威校验。
+// 注：20.3B 起校验复用了 rules.mjs 的纯函数（距离/遮挡/支撑/不可破坏），
+// rules.mjs 本身不依赖 three / 引擎，仍然是 Worker 安全的。
 // 阶段：第 20.3A —— 真实实现（替换 20.0 骨架）。
 // ============================================================
 
+import { TUNING } from "../config/tuning.mjs";
+import {
+  BUILD_MESSAGES, bedrockLayerThickness, hasNeighborSupport,
+  isIndestructibleBlock, withinReach, isOccluded
+} from "./rules.mjs";
+
 /** 建造协议版本（后续不兼容变更必须升版本号）。 */
-export const BUILD_PROTOCOL_VERSION = "orbit3d-build/v1";
+export const BUILD_PROTOCOL_VERSION = "orbit3d-build/v2";
+
+/**
+ * 历史版本（仍然可以解析与校验，保证旧存档/旧命令向后兼容）。
+ * v1 → v2 未改变线格式（仍是 15 段竖线分隔），只是校验口径变严
+ * （不可破坏方块、距离、支撑）。
+ */
+export const LEGACY_PROTOCOL_VERSIONS = Object.freeze(["orbit3d-build/v1"]);
+
+/** 当前支持的全部协议版本（当前版本 + 历史版本）。 */
+export const SUPPORTED_PROTOCOL_VERSIONS = Object.freeze([
+  BUILD_PROTOCOL_VERSION, ...LEGACY_PROTOCOL_VERSIONS
+]);
+
+/** 协议版本是否受支持。 */
+export function isSupportedProtocol(version) {
+  return SUPPORTED_PROTOCOL_VERSIONS.includes(version);
+}
 
 /** 命令类型。 */
 export const BUILD_CMD = Object.freeze({
@@ -71,6 +96,7 @@ export function nextOpId(prefix = "op") {
  * 拆除级联结果完全一致（不依赖各自重算世界状态）。
  */
 export function createBuildCommand({
+  protocol = BUILD_PROTOCOL_VERSION,
   type = BUILD_CMD.PLACE,
   opId = nextOpId(),
   actor = "local",
@@ -95,7 +121,7 @@ export function createBuildCommand({
         }))
     : null;
   return Object.freeze({
-    protocol: BUILD_PROTOCOL_VERSION,
+    protocol: isSupportedProtocol(protocol) ? protocol : BUILD_PROTOCOL_VERSION,
     opId: String(opId),
     type: String(type),
     actor: String(actor),
@@ -153,7 +179,7 @@ export function deserializeCommand(text) {
     protocol, opId, type, actor, worldVersion, baseVersion,
     x, y, z, blockId, face, rot, expectedBlockId, affected, ts
   ] = parts;
-  if (protocol !== BUILD_PROTOCOL_VERSION) {
+  if (!isSupportedProtocol(protocol)) {
     return { ok: false, reason: `协议版本不兼容：${protocol}` };
   }
   if (!BUILD_CMD_TYPES.includes(type)) {
@@ -203,7 +229,7 @@ export function commandHash(cmd) {
 export function parseCommand(raw) {
   if (typeof raw === "string") return deserializeCommand(raw);
   if (!raw || typeof raw !== "object") return { ok: false, reason: "命令为空" };
-  if (raw.protocol && raw.protocol !== BUILD_PROTOCOL_VERSION) {
+  if (raw.protocol && !isSupportedProtocol(raw.protocol)) {
     return { ok: false, reason: `协议版本不兼容：${raw.protocol}` };
   }
   if (!BUILD_CMD_TYPES.includes(raw.type)) {
@@ -264,17 +290,29 @@ export class CommandLedger {
 /**
  * 服务端权威校验（客户端本地也复用同一份，保证两端判定一致）。
  *
+ * 20.3B 起校验口径统一：
+ *   - 不可破坏方块（基岩）不可被 remove / 替换；
+ *   - 基岩层（y < TUNING.bedrock.layerThickness）不可建造；
+ *   - 距离校验以「角色位置」为基准（ctx.actorPosition）；
+ *   - 支撑校验不再依赖调用方是否传 supportOk：显式传了就用，
+ *     没传就用 hasNeighborSupport 自行判定（六面依附语义）。
+ *
  * @param {object} cmd 建造命令
  * @param {object} ctx
  * @param {{inBounds:Function,get:Function}} ctx.world 世界只读视图
  * @param {Set<number>} [ctx.allowedBlocks] 允许放置的方块 id 白名单
  * @param {number} [ctx.revision] 服务端当前世界版本（乐观锁）
- * @param {boolean} [ctx.checkSupport] 是否校验支撑关系（默认 true）
+ * @param {boolean} [ctx.checkSupport] 是否校验支撑关系（默认 true；false = 完全跳过）
+ * @param {boolean} [ctx.supportOk] 显式的支撑结论；未传则自行判定
+ * @param {{x:number,y:number,z:number}} [ctx.actorPosition] 角色脚底位置（距离/遮挡基准）
+ * @param {number} [ctx.maxDistance] 距离上限（默认按命令类型取 TUNING.range.place / remove）
+ * @param {boolean} [ctx.requireLineOfSight] 是否要求视线通畅（默认按命令类型取 TUNING.range.*）
+ * @param {number} [ctx.verticalWeight] 垂直距离权重（默认 TUNING.range.verticalWeight）
  * @returns {{ok:boolean, reason?:string, code?:string}}
  */
 export function validateBuildCommand(cmd, ctx = {}) {
   if (!cmd) return { ok: false, reason: "命令为空", code: "INVALID" };
-  if (cmd.protocol !== BUILD_PROTOCOL_VERSION) {
+  if (!isSupportedProtocol(cmd.protocol)) {
     return { ok: false, reason: `协议版本不兼容：${cmd.protocol}`, code: "PROTOCOL" };
   }
   if (!BUILD_CMD_TYPES.includes(cmd.type)) {
@@ -282,6 +320,20 @@ export function validateBuildCommand(cmd, ctx = {}) {
   }
   if (!cmd.opId) return { ok: false, reason: "缺少 opId", code: "INVALID" };
   const world = ctx.world;
+  const isPlace = cmd.type === BUILD_CMD.PLACE;
+  const isRemove = cmd.type === BUILD_CMD.REMOVE;
+  const maxDistance = Number.isFinite(ctx.maxDistance)
+    ? ctx.maxDistance
+    : (isPlace ? TUNING.range.place : (isRemove ? TUNING.range.remove : TUNING.range.interact));
+  const requireLineOfSight = typeof ctx.requireLineOfSight === "boolean"
+    ? ctx.requireLineOfSight
+    : (isPlace
+      ? TUNING.range.requireLineOfSightForPlace
+      : TUNING.range.requireLineOfSightForRemove);
+  const verticalWeight = Number.isFinite(ctx.verticalWeight)
+    ? ctx.verticalWeight
+    : TUNING.range.verticalWeight;
+  const origin = ctx.actorPosition || null;
   if (world) {
     if (!world.inBounds(cmd.x, cmd.y, cmd.z)) {
       return { ok: false, reason: "坐标超出世界范围", code: "OUT_OF_BOUNDS" };
@@ -294,7 +346,7 @@ export function validateBuildCommand(cmd, ctx = {}) {
       }
     }
   }
-  if (cmd.type === BUILD_CMD.PLACE) {
+  if (isPlace) {
     const allowed = ctx.allowedBlocks;
     if (allowed && !allowed.has(cmd.blockId)) {
       return { ok: false, reason: "方块类型不在允许清单内", code: "BLOCK_NOT_ALLOWED" };
@@ -304,22 +356,52 @@ export function validateBuildCommand(cmd, ctx = {}) {
       if (current !== 0) {
         return { ok: false, reason: "目标格已被占用", code: "OCCUPIED" };
       }
+      // 基岩层不可建造
+      if (cmd.y < bedrockLayerThickness()) {
+        return { ok: false, reason: BUILD_MESSAGES.protectedCell, code: "PROTECTED" };
+      }
     }
-    if (ctx.checkSupport !== false && world && ctx.supportOk === false) {
-      return { ok: false, reason: "缺少支撑", code: "NO_SUPPORT" };
+    // 距离（基准 = 角色位置；缺 actorPosition 时不判定）
+    if (origin && !withinReach(origin, cmd, maxDistance, verticalWeight)) {
+      return { ok: false, reason: TUNING.range.messages.placeTooFar, code: "OUT_OF_REACH" };
     }
-  } else if (cmd.type === BUILD_CMD.REMOVE) {
+    // 视线（放置默认不要求，见 TUNING.range.requireLineOfSightForPlace）
+    if (origin && requireLineOfSight && world && isOccluded(world, origin, cmd, { maxDistance })) {
+      return { ok: false, reason: TUNING.range.messages.occluded, code: "OCCLUDED" };
+    }
+    // 支撑：显式结论优先，否则自行判定（六面依附）
+    if (ctx.checkSupport !== false && world) {
+      const supportOk = typeof ctx.supportOk === "boolean"
+        ? ctx.supportOk
+        : hasNeighborSupport(world, cmd.x, cmd.y, cmd.z);
+      if (!supportOk) {
+        return { ok: false, reason: BUILD_MESSAGES.noSupport, code: "NO_SUPPORT" };
+      }
+    }
+  } else if (isRemove) {
     if (world) {
       const current = world.get(cmd.x, cmd.y, cmd.z);
       if (current === 0) {
         return { ok: false, reason: "该格没有可拆除的方块", code: "EMPTY" };
       }
+      if (isIndestructibleBlock(current)) {
+        return { ok: false, reason: BUILD_MESSAGES.indestructible, code: "INDESTRUCTIBLE" };
+      }
+    }
+    if (origin && !withinReach(origin, cmd, maxDistance, verticalWeight)) {
+      return { ok: false, reason: TUNING.range.messages.removeTooFar, code: "OUT_OF_REACH" };
+    }
+    if (origin && requireLineOfSight && world && isOccluded(world, origin, cmd, { maxDistance })) {
+      return { ok: false, reason: TUNING.range.messages.occluded, code: "OCCLUDED" };
     }
   } else if (cmd.type === BUILD_CMD.ROTATE) {
     if (world) {
       const current = world.get(cmd.x, cmd.y, cmd.z);
       if (current === 0) {
         return { ok: false, reason: "该格没有可旋转的方块", code: "EMPTY" };
+      }
+      if (isIndestructibleBlock(current)) {
+        return { ok: false, reason: BUILD_MESSAGES.indestructible, code: "INDESTRUCTIBLE" };
       }
     }
   }

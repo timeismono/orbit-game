@@ -3,9 +3,11 @@
 // （平原/高地台阶/河流/桥/预留区）、网格化隐藏面剔除、AABB 碰撞
 // 与台阶、水域规则 W1、DDA 射线、A* 过桥与上台阶路径。
 import assert from "node:assert";
-import { BLOCK, BLOCK_IDS, VoxelWorld, chunkKey } from "../src/engine3d/voxel/index.mjs";
+import { BLOCK, BLOCK_IDS, VoxelWorld, blockDef, chunkKey, isLiquid, isSolid } from "../src/engine3d/voxel/index.mjs";
 import { buildChunkMeshData } from "../src/engine3d/voxel/mesher.mjs";
 import { generateTestWorld, riverCenterX, BRIDGE_Z, SPAWN, RESERVE } from "../src/engine3d/terrain/index.mjs";
+import { generateHomeWorld } from "../src/engine3d/terrain/home.mjs";
+import { generateShowcaseWorld } from "../src/engine3d/terrain/showcase.mjs";
 import { createBody, stepBody, raycast } from "../src/engine3d/physics/index.mjs";
 import { findPath, isWalkable } from "../src/engine3d/navigation/index.mjs";
 
@@ -19,10 +21,15 @@ function ok(name, cond) {
 // ---- 方块注册表 ----
 ok("legacy block ids 0-6 unchanged", BLOCK.AIR === 0 && BLOCK.GRASS === 1 && BLOCK.DIRT === 2
   && BLOCK.STONE === 3 && BLOCK.SAND === 4 && BLOCK.WATER === 5 && BLOCK.PLANK === 6);
-ok("registry has 14 block types (20.2A appended)", BLOCK_IDS.length === 14);
+ok("registry has 15 block types (20.3B appended bedrock)", BLOCK_IDS.length === 15);
 ok("new solid blocks registered", BLOCK.SNOW === 7 && BLOCK.FARMLAND_DRY === 8 && BLOCK.FARMLAND_WET === 9
   && BLOCK.STONE_PATH === 10 && BLOCK.STONE_BRICK === 11 && BLOCK.MOSS_ROCK === 12
   && BLOCK.GRASS_SLOPE === 13 && BLOCK.STONE_STEPS === 14);
+ok("bedrock id is 15 and is solid + indestructible", (() => {
+  if (BLOCK.BEDROCK !== 15) return false;
+  const def = blockDef(BLOCK.BEDROCK);
+  return def.solid === true && def.indestructible === true;
+})());
 ok("water is liquid not solid", (() => {
   const w = new VoxelWorld({});
   return w.get(0, 0, 0) === BLOCK.AIR;
@@ -67,6 +74,25 @@ ok("reserve area flat", (() => {
   return true;
 })());
 ok("reserve border is plank", a.get(RESERVE.x0, 4, RESERVE.z0) === BLOCK.PLANK);
+
+// ---- 20.3B：基岩层是实体方块（三套地形的最底层） ----
+{
+  const worlds = [
+    ["test", a],
+    ["home", generateHomeWorld()],
+    ["showcase", generateShowcaseWorld()]
+  ];
+  let allBedrock = true;
+  for (const [, w] of worlds) {
+    for (let x = 0; x < Math.min(8, w.sizeX); x += 1) {
+      for (let z = 0; z < Math.min(8, w.sizeZ); z += 1) {
+        if (w.get(x, 0, z) !== BLOCK.BEDROCK) allBedrock = false;
+      }
+    }
+  }
+  ok("bedrock layer fills y=0 in every terrain", allBedrock);
+  ok("bedrock is solid for collision", isSolid(BLOCK.BEDROCK) && !isLiquid(BLOCK.BEDROCK));
+}
 
 // ---- 编辑增量 ----
 {
