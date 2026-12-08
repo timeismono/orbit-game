@@ -43,10 +43,105 @@ export const ASSET_CATEGORIES = Object.freeze([
 ]);
 
 const DEFS = [
-  // ---------- 正式角色（用户自制 GLB，20.2B 接入） ----------
+  // ---------- 正式角色 V2（用户新模型优化副本，20.2C 接入） ----------
+  // 原始高模（约 200 万面/件）只作烘焙源与外观基准存档于仓库外
+  // ~/workspace/orbit-model-v2/originals/，禁止作运行资产；以下
+  // 登记的是减面+绑骨+程序化骨骼动画的优化副本，造型/配色与
+  // 原模一致。归一化（脚底原点、+Z 朝向、人高 1.75 / 猫高
+  // 0.45）已烘入副本网格，scale 恒为 1。详见
+  // stage20.2c/MODEL-REPORT-V2.md。
   {
     assetId: "char-boy",
-    name: "男孩「蓝羽」（正式模型）",
+    name: "男孩（V2 正式模型）",
+    category: "CHARACTER",
+    glb: "/assets3d/char-boy-v2.glb",
+    version: "2.0.0",
+    size: { x: 0.98, y: 1.75, z: 0.85 },
+    scale: 1,
+    origin: "feet",
+    facing: "+z",
+    footprint: { x: 1, z: 1 },
+    rotations: [0, 90, 180, 270],
+    collider: { type: "aabb", half: { x: 0.32, z: 0.32 }, height: 1.8 },
+    connectors: [],
+    interactPoints: [],
+    animations: ["Idle", "Walk", "Run", "Jump", "Wave"],
+    animationConfig: { walkNominalSpeed: 3.2, runNominalSpeed: 5.6, blendSeconds: 0.22 },
+    priority: 0,
+    placeholderOf: null,
+    placeholderAsset: "char-boy-placeholder",
+    lod: {
+      enabled: true, distances: [9, 20],
+      files: ["/assets3d/char-boy-v2.glb", "/assets3d/char-boy-v2-lod1.glb", "/assets3d/char-boy-v2-lod2.glb"],
+      tris: [31000, 16000, 7500]
+    },
+    placeholder: false,
+    note: "20.2C：源高模 1,982,076 面（蓝发/奶油卫衣/蓝短裤/棕背包）→ Decimate 三档（31,000/16,000/7,500 面），贴图 4096→2048/1024/512（JPEG），法线烘焙尝试后因噪点回退沿用原法线贴图（UV 保留）。17 骨自建骨架（与 MODEL-SPEC 命名一致）+ 距离平滑权重（骨热在非流形扫描网格上失效）；Idle/Walk/Run/Jump/Wave 均为程序化骨骼动画（Blender 关键帧作用于真实骨骼）。LOD0 另有 45k 候选（仓库外 orbit-model-v2/out/char-boy-v2-lod0b45k.glb，表面更干净）未启用，待用户决定是否放宽预算。缺失状态 Fall/Land/Sit/Happy/Interact 见 stage20.2c 待补清单。"
+  },
+  {
+    assetId: "char-girl",
+    name: "女孩（V2 正式模型）",
+    category: "CHARACTER",
+    glb: "/assets3d/char-girl-v2.glb",
+    version: "2.0.0",
+    size: { x: 1.42, y: 1.75, z: 0.79 },
+    scale: 1,
+    origin: "feet",
+    facing: "+z",
+    footprint: { x: 1, z: 1 },
+    rotations: [0, 90, 180, 270],
+    collider: { type: "aabb", half: { x: 0.32, z: 0.32 }, height: 1.8 },
+    connectors: [],
+    interactPoints: [],
+    animations: ["Idle", "Walk", "Run", "Jump", "Wave"],
+    animationConfig: { walkNominalSpeed: 3.2, runNominalSpeed: 5.6, blendSeconds: 0.22 },
+    priority: 0,
+    placeholderOf: null,
+    placeholderAsset: "char-girl-placeholder",
+    lod: {
+      enabled: true, distances: [9, 20],
+      files: ["/assets3d/char-girl-v2.glb", "/assets3d/char-girl-v2-lod1.glb", "/assets3d/char-girl-v2-lod2.glb"],
+      tris: [29999, 16000, 10961]
+    },
+    placeholder: false,
+    note: "20.2C：源高模 1,990,398 面（粉双马尾/粉背带裙/奶油上衣/棕挎包）→ Decimate 三档（29,999/16,000/10,961 面；LOD2 因源网格多壳拓扑存在约 11k 的减面下限，超 9k 目标上限，如实记录），贴图 4096→2048/1024/512 并转码 JPEG（11.1MB→3.16MB）。法线烘焙产物不可用（发黑），回退沿用原法线贴图。17 骨 + 距离平滑权重；双马尾随 head 骨；裙摆被腿部权重牵动为已知问题。Idle/Walk/Run/Jump/Wave 均为程序化骨骼动画。缺失状态见 stage20.2c 待补清单。"
+  },
+  {
+    assetId: "pet-cat",
+    name: "猫咪（V2 正式模型）",
+    category: "PET",
+    glb: "/assets3d/pet-cat-v2.glb",
+    version: "2.0.0",
+    size: { x: 0.48, y: 0.45, z: 0.3 },
+    scale: 1,
+    origin: "feet",
+    facing: "+z",
+    footprint: { x: 1, z: 1 },
+    rotations: [0, 90, 180, 270],
+    collider: { type: "aabb", half: { x: 0.24, z: 0.16 }, height: 0.5 },
+    connectors: [],
+    interactPoints: [{ id: "pet", label: "抚摸", offset: { x: 0, y: 0.45, z: 0.3 } }],
+    animations: ["Idle", "Walk", "Run"],
+    animationConfig: { walkNominalSpeed: 1.7, runNominalSpeed: 3.0, blendSeconds: 0.22 },
+    priority: 1,
+    placeholderOf: null,
+    placeholderAsset: "char-cat-placeholder",
+    lod: {
+      enabled: true, distances: [7, 15],
+      files: ["/assets3d/pet-cat-v2.glb", "/assets3d/pet-cat-v2-lod1.glb", "/assets3d/pet-cat-v2-lod2.glb"],
+      tris: [10364, 5922, 3354]
+    },
+    placeholder: false,
+    note: "20.2C：源高模 1,999,798 面（白猫/粉耳/红项圈金铃铛，四足站立）→ Weld+Decimate 三档（10,364/5,922/3,354 面），贴图 4096→1024/1024/512 并转码 JPEG（LOD0 3.39MB→0.87MB）。法线烘焙两试均出现斑块伪影，回退原法线贴图。21 骨四足骨架（root/hips/spine/chest/neck/head/tail.1-3/四腿各 3 骨）+ 距离平滑权重（骨热失败回退）；Idle/Walk/Run 为程序化骨骼动画，猫咪自 20.2C 起不再是静态模型。铃铛随 chest/neck 混合权重，Run 时胸腹衔接有轻微拉伸斑（已知问题）。缺失状态见 stage20.2c 待补清单。"
+  },
+  // ---------- V1 归档（20.2B 正式资产，20.2C 起仅作开发回退） ----------
+  // 以下三项保留登记与文件，但没有任何角色槽位默认指向它们，
+  // 不随游戏首屏加载；仅供开发期对照/回退（setCharacterAsset
+  // 或检验工具手动选用）。逻辑 ID char-boy/char-girl/pet-cat
+  // 已由上方 V2 条目承接，账号/存档不受影响。
+  {
+    assetId: "char-boy-v1",
+    name: "男孩「蓝羽」（V1 归档）",
     category: "CHARACTER",
     glb: "/assets3d/char-boy-v1.glb",
     version: "1.0.0",
@@ -61,16 +156,17 @@ const DEFS = [
     interactPoints: [],
     animations: ["Idle", "Walk", "Run", "Jump", "Wave"],
     animationConfig: { walkNominalSpeed: 3.2, runNominalSpeed: 5.6, blendSeconds: 0.22 },
-    priority: 0,
+    priority: 9,
     placeholderOf: null,
     placeholderAsset: "char-boy-placeholder",
     lod: { enabled: false, distances: [] },
     placeholder: false,
-    note: "用户模型「蓝羽」成品 GLB（源：蓝羽/角色交互/assets/mascot.glb，Rigify 骨骼 35 根 DEF 骨骼）。源高 4.206 单位、脚底在原点、片段均为原地动画；scale 0.416 使身高对齐 MODEL-SPEC 的 1.75 单位。体积优化：仅对「面部发束」网格烘焙 0.5 比例 Decimate（372k→186k 三角面，总 443k→256k），Blender 渲染前后对比无可见差异（平均像素差 0.116/255、无像素差 >60），文件 18.5MB→11.0MB；造型/比例/骨骼/动画未动。缺失状态（Fall/Land/Sit/Happy/Interact）见 stage20.2b 待补清单。"
+    archived: true,
+    note: "20.2B 正式资产（Rigify 骨骼，256k 面，11.0MB），20.2C 起归档为开发回退，不随首屏加载。"
   },
   {
-    assetId: "char-girl",
-    name: "女孩（正式模型）",
+    assetId: "char-girl-v1",
+    name: "女孩（V1 归档）",
     category: "CHARACTER",
     glb: "/assets3d/char-girl-v1.glb",
     version: "1.0.0",
@@ -85,16 +181,17 @@ const DEFS = [
     interactPoints: [],
     animations: ["Idle", "Walk", "Run", "Jump", "Wave"],
     animationConfig: { walkNominalSpeed: 3.2, runNominalSpeed: 5.6, blendSeconds: 0.22 },
-    priority: 0,
+    priority: 9,
     placeholderOf: null,
     placeholderAsset: "char-girl-placeholder",
     lod: { enabled: false, distances: [] },
     placeholder: false,
-    note: "用户模型 chibi_girl（与 2026-12-05 吉祥物工作同一源文件，SHA-256 一致）；骨骼与 Idle/Walk/Run/Jump/Wave 五个程序化动作复用当时的绑骨成果 rigged3.blend/mascot.glb。源高 5.125 单位、脚底在原点；scale 0.3415 对齐身高 1.75 单位。缺失状态见待补清单。"
+    archived: true,
+    note: "20.2B 正式资产（17 骨 + 5 程序化片段，171k 面，6.15MB），20.2C 起归档为开发回退，不随首屏加载。"
   },
   {
-    assetId: "pet-cat",
-    name: "猫咪「蓝铃」（正式模型）",
+    assetId: "pet-cat-v1",
+    name: "猫咪「蓝铃」（V1 归档）",
     category: "PET",
     glb: "/assets3d/pet-cat-v1.glb",
     version: "1.0.0",
@@ -109,12 +206,13 @@ const DEFS = [
     interactPoints: [{ id: "pet", label: "抚摸", offset: { x: 0, y: 0.45, z: 0.3 } }],
     animations: [],
     animationConfig: { walkNominalSpeed: 1.7, runNominalSpeed: 3.0, blendSeconds: 0.22 },
-    priority: 1,
+    priority: 9,
     placeholderOf: null,
     placeholderAsset: "char-cat-placeholder",
     lod: { enabled: false, distances: [] },
     placeholder: false,
-    note: "用户模型 bell_kitten_fur（坐姿，蓝领巾金铃）。无骨骼、无动画片段；毛发为 Hair Curves 曲线系统，glTF 不承载，已在导出时排除（细节曲线已转网格保留），待用户提供网格化毛发或接受无毛发版。移动为整体平移+平滑转向，不伪造骨骼动画。源高 3.885 单位（含耳簇），scale 0.1158 对齐坐高 0.45 单位。"
+    archived: true,
+    note: "20.2B 正式资产（无骨骼静态模型，382k 面，7.73MB；Hair Curves 毛发未进 GLB），20.2C 起归档为开发回退，不随首屏加载。"
   },
   // ---------- 开发占位（正式资产的降级目标） ----------
   {
@@ -205,6 +303,50 @@ const DEFS = [
     lod: { enabled: false, distances: [] },
     placeholder: true,
     note: "家园测试地图中以体素方块（木板/石砖/草顶）搭建的住宅原型，不是正式建筑 GLB 资产；正式建筑由用户后续提供。"
+  },
+  {
+    assetId: "building-cathouse-prototype",
+    name: "猫咪小屋（体素搭建原型）",
+    category: "BUILDING",
+    glb: null,
+    version: "prototype-1",
+    size: { x: 3, y: 2, z: 2 },
+    scale: 1,
+    origin: "base",
+    facing: "+z",
+    footprint: { x: 3, z: 2 },
+    rotations: [0, 90, 180, 270],
+    collider: null,
+    connectors: [],
+    interactPoints: [{ id: "cat-wait", label: "猫咪等待点", offset: { x: 1, y: 0, z: 1 } }],
+    animations: [],
+    priority: 5,
+    placeholderOf: null,
+    lod: { enabled: false, distances: [] },
+    placeholder: true,
+    note: "家园测试地图中以体素方块（木板墙/顶、沙垫）搭建的猫屋原型（x10..12/z7..8，北侧留入口），不是正式建筑 GLB 资产；屋内格为 PetBrain 回猫屋/等待行为的 homePoint。正式猫屋由用户后续提供。"
+  },
+  {
+    assetId: "furniture-bench-prototype",
+    name: "休息长椅（体素搭建原型）",
+    category: "FURNITURE",
+    glb: null,
+    version: "prototype-1",
+    size: { x: 2, y: 2, z: 1 },
+    scale: 1,
+    origin: "base",
+    facing: "+z",
+    footprint: { x: 2, z: 1 },
+    rotations: [0, 90, 180, 270],
+    collider: null,
+    connectors: [],
+    interactPoints: [],
+    animations: [],
+    priority: 5,
+    placeholderOf: null,
+    lod: { enabled: false, distances: [] },
+    placeholder: true,
+    note: "家园测试地图中央花园南缘以体素方块（石腿+木板座面）搭建的长椅原型，不是正式家具 GLB 资产；正式长椅由用户后续提供。"
   },
   {
     assetId: "vegetation-tree-prototype",

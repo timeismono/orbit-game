@@ -22,6 +22,15 @@ import terrainRoughness from "./engine3d/assets/terrain-v2/atlas/terrain_roughne
 import charBoyGlb from "./assets3d/char-boy-v1.glb";
 import charGirlGlb from "./assets3d/char-girl-v1.glb";
 import petCatGlb from "./assets3d/pet-cat-v1.glb";
+import charBoyV2Glb from "./assets3d/char-boy-v2.glb";
+import charBoyV2Lod1Glb from "./assets3d/char-boy-v2-lod1.glb";
+import charBoyV2Lod2Glb from "./assets3d/char-boy-v2-lod2.glb";
+import charGirlV2Glb from "./assets3d/char-girl-v2.glb";
+import charGirlV2Lod1Glb from "./assets3d/char-girl-v2-lod1.glb";
+import charGirlV2Lod2Glb from "./assets3d/char-girl-v2-lod2.glb";
+import petCatV2Glb from "./assets3d/pet-cat-v2.glb";
+import petCatV2Lod1Glb from "./assets3d/pet-cat-v2-lod1.glb";
+import petCatV2Lod2Glb from "./assets3d/pet-cat-v2-lod2.glb";
 
 
 import { handleLive } from "./room.js";
@@ -250,12 +259,23 @@ export default {
         headers: { "Content-Type": "image/png", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
       });
     }
-    // 20.2B：正式角色 GLB 同源下发（白名单三件，与资产注册表
+    // 20.2B：正式角色 GLB 同源下发（白名单，与资产注册表
     // registry.mjs 的 glb 路径逐一对应）
+    // 20.2C：默认下发 V2 三角色 × 三档 LOD 共九件；V1 三件为
+    // 归档回退资源保留路由（不随首屏加载，仅开发回退时请求）。
     const MODEL_FILES = {
       "/assets3d/char-boy-v1.glb": charBoyGlb,
       "/assets3d/char-girl-v1.glb": charGirlGlb,
-      "/assets3d/pet-cat-v1.glb": petCatGlb
+      "/assets3d/pet-cat-v1.glb": petCatGlb,
+      "/assets3d/char-boy-v2.glb": charBoyV2Glb,
+      "/assets3d/char-boy-v2-lod1.glb": charBoyV2Lod1Glb,
+      "/assets3d/char-boy-v2-lod2.glb": charBoyV2Lod2Glb,
+      "/assets3d/char-girl-v2.glb": charGirlV2Glb,
+      "/assets3d/char-girl-v2-lod1.glb": charGirlV2Lod1Glb,
+      "/assets3d/char-girl-v2-lod2.glb": charGirlV2Lod2Glb,
+      "/assets3d/pet-cat-v2.glb": petCatV2Glb,
+      "/assets3d/pet-cat-v2-lod1.glb": petCatV2Lod1Glb,
+      "/assets3d/pet-cat-v2-lod2.glb": petCatV2Lod2Glb
     };
     if ((request.method === "GET" || head) && Object.prototype.hasOwnProperty.call(MODEL_FILES, path)) {
       return new Response(head ? null : MODEL_FILES[path], {
