@@ -17,6 +17,9 @@ import { BLOCK_IDS, blockDef } from "../voxel/index.mjs";
 const $ = (id) => document.getElementById(id);
 
 let coupleData = null;
+// /api/world 的请求句柄：模块级立即发起，enterWorld 里 await 它，
+// 这样「点击早于接口返回」时按钮不会失效。
+let couplePromise = fetchCouple();
 
 async function fetchCouple() {
   try {
@@ -35,13 +38,31 @@ function setLandingStatus() {
   else el.textContent = `欢迎回来，${coupleData.user ? coupleData.user.nickName : ""}（尚未绑定伴侣，可单人试玩）`;
 }
 
+function bindEnterButton() {
+  const btn = $("enterBtn");
+  if (!btn || btn.dataset.enterBound) return;
+  btn.dataset.enterBound = "1";
+  btn.addEventListener("click", enterWorld);
+}
+
 async function boot() {
-  coupleData = await fetchCouple();
+  // 先挂监听、再等网络：旧实现是「等 /api/world 返回后才 addEventListener」，
+  // 弱网下用户点「进入世界」会被静默吞掉（表现为要点第二次），生产实测复现。
+  bindEnterButton();
+  const status = $("landingStatus");
+  if (status) status.textContent = "正在确认登录状态…";
+  coupleData = await couplePromise;
   setLandingStatus();
-  $("enterBtn").addEventListener("click", enterWorld);
 }
 
 async function enterWorld() {
+  const enterBtn = $("enterBtn");
+  if (enterBtn.disabled) return; // 防重复进入
+  enterBtn.disabled = true;
+  // 等登录状态就绪（游客态也会正常返回），期间不丢点击
+  coupleData = await couplePromise;
+  setLandingStatus();
+
   const landing = $("landing");
   const stage = $("stage");
   landing.hidden = true;
@@ -128,6 +149,10 @@ async function enterWorld() {
   } catch (err) {
     loading.hidden = true;
     hud.toast(`进入世界失败：${err && err.message || err}`, "warn", 5000);
+    // 失败后回到落落页并恢复按钮，允许用户重试
+    stage.hidden = true;
+    landing.hidden = false;
+    enterBtn.disabled = false;
     return;
   }
 
@@ -252,5 +277,11 @@ function buildHotbar(hud, engine) {
   // 操作提示统一放在建造面板的 #buildHint 里。
 }
 
-if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
-else boot();
+if (document.readyState === "loading") {
+  // 脚本在 body 末尾执行，#enterBtn 此时已在 DOM 里 → 立刻挂载，
+  // 不等 DOMContentLoaded，避免「元素可见但监听还没挂上」的空窗期。
+  bindEnterButton();
+  document.addEventListener("DOMContentLoaded", boot);
+} else {
+  boot();
+}

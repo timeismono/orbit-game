@@ -844,6 +844,28 @@ async function main() {
   report.perf.mobile = mStats;
   await mobile.close();
 
+  // ================= 弱网回归：接口慢返回时首次点击不能丢 =================
+  // 生产实测缺陷（20.3A 首版）：/api/world 返回前才 addEventListener，
+  // 弱网下用户第一次点「进入世界」被静默吞掉，必须再点一次。
+  // 这里把 /api/world 人为延迟 2.5s，并在接口返回前点击，验证点击不丢。
+  const slowCtx = await browser.newContext(makeContextOptions({ width: 1280, height: 800 }, false));
+  const spage = await slowCtx.newPage();
+  await spage.route("**/api/world", async (route) => {
+    await sleep(2500);
+    await route.continue();
+  });
+  await spage.goto(BASE + "/world", { waitUntil: "load" });
+  await spage.waitForSelector("#enterBtn", { timeout: 30000 });
+  await spage.click("#enterBtn"); // 接口尚未返回就点击（线上丢点击的场景）
+  await waitEngine(spage, 90000);
+  const slowState = await spage.evaluate(() => ({
+    hasEngine: !!window.__orbit3d,
+    loadingText: document.getElementById("loadingText")?.textContent
+  }));
+  check("弱网下首次点击「进入世界」不丢（/api/world 延迟 2.5s）",
+    slowState.hasEngine === true, JSON.stringify(slowState));
+  await slowCtx.close();
+
   check("页面无未捕获异常（桌面端）", pageErrors.length === 0, pageErrors.slice(0, 3).join(" | "));
   check("页面无未捕获异常（移动端）", mobileErrors.length === 0, mobileErrors.slice(0, 3).join(" | "));
 
