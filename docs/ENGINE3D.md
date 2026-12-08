@@ -184,10 +184,18 @@
 ## 角色 LOD、资产版本与宠物行为（20.2C）
 
 - **资产版本管理**（`assets/registry.mjs`）：角色槽位
-  （char-boy/char-girl/pet-cat）指向 V2 文件与 version
-  "2.0.0"；V1 以 `char-boy-v1` 等独立条目归档
+  （char-boy/char-girl/pet-cat）指向 V2 文件；男孩/女孩自
+  rev2 起为用户自制低模版（version "2.1.0"，48,166/48,366
+  面、17 骨 5 动画），猫仍是 20.2C 优化副本（"2.0.0"）。
+  V1 以 `char-boy-v1` 等独立条目归档
   （`archived: true`），无槽位引用、不随首屏加载。逻辑
   ID 与业务数据不变。
+- **打包范围**（`src/index.js` 的 `MODEL_FILES` + 显式
+  `import`）：Worker 只打包在用的九件模型（男孩/女孩/猫的
+  V2 三档 LOD）。归档文件（V1 三件、20.2C 高模减面版
+  v2dec 六件）保留在 `src/assets3d/` 仓库内，但不再 import
+  、不再下发——未被 import 的文件不会进入上传包。20.3A rev3
+  起上传包由此前 ~42 MB 降到 ~17 MB。
 - **LOD 系统**（`character/lod.mjs` + 引擎 `_trackLod/
   _applyLod/_updateLod`）：纯函数 `lodLevelFor(distance,
   distances, quality)`（画质系数 low 0.55 / medium 1 /

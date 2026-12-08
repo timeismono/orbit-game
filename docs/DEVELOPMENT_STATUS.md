@@ -946,3 +946,48 @@ MD5 与本地 home.html 一致；/login 200。
   （本分支单测 build-rules/skeleton 31/world 37/stage202c 106 全绿、e2e 48/0）。
   **若要让生产与本分支一致（恢复 48k 低模资产），需再部署一次并复跑生产验收**；
   用户已明确"男孩就用现在部署的"，故部署动作待用户裁决后再执行。
+
+## 第 20.3A 阶段补充：rev3 —— 用户自制角色模型复核 + 打包瘦身（2026-12-08 21:30）
+
+- **触发**：用户再次提供男孩/女孩模型原件
+  （`D:\CloudMusic\桌面\游戏资产\新男孩人物\20261208134800_52831831.glb`
+  7,258,300 B、`新女孩人物\20261208133851_7488692e.glb` 6,614,992 B），
+  标注"这是男孩女孩的新模型"。
+- **来源复核结论**：两份原件的 SHA-256 与仓库 2.1.0 源**逐字节一致**
+  （男孩 `283527557027bfa4bda52d377be2a38a9bdf10242d36bcdd102df982b1d0b483`、
+  女孩 `3287f2e80ab958210bc12629cc770ed6163e7b9b3c80f54476bc86eb13fea374`）。
+  两份原件本身**无骨骼、无动画**（skins 0 / animations 0），贴图为 4096×4096 三张，
+  归一化前男孩高 1.114、女孩高 1.066 —— 直接替换会让角色失去骨骼动画、
+  高度与脚底原点也不符合契约。故判定：**仓库在用的 2.1.0 资产
+  （已绑骨 17 骨 + 5 片段、三档 LOD、贴图 2048/1024/512）就是这组模型**，
+  本次不做替换，只补来源复核与打包瘦身。
+- **独立复核**：① GLB 测绘（`tools/model-build/inspect-glb.mjs`）：
+  `char-boy-v2.glb` 43,628 顶点 / 48,166 面 / 1 skin / 17 joints /
+  5 片段（Idle·Jump·Run·Walk·Wave）/ 包围盒 0.994×1.750×0.826、脚底 y=0；
+  `char-girl-v2.glb` 39,713 顶点 / 48,366 面 / 同骨架 / 1.453×1.750×0.779；
+  ② Blender Workbench 渲染比对：贴图方向、比例、配色与用户原件一致，无破面。
+- **独立重建对照**：用 `tools/model-build/`（本次补录；20.2C 的 Blender
+  流水线脚本曾随工作区丢失）从用户原件重建 `char-boy-v3.glb`（3,250,680 B）/
+  `char-girl-v3.glb`（2,997,200 B）+ 两档 LOD，流程为归一化 → kdtree 最近邻
+  权重搬运（donor = 在用 2.1.0 资产）→ Decimate 三档 → 贴图分档。
+  蒙皮误差：休息姿态 mean 11.7 mm（男）/ 12.1 mm（女）、p95 21.5 / 18.0 mm，
+  Idle·Walk·Run·Jump·Wave 各动作各帧 mean 仍 ~11–13 mm，Wave 中点最大
+  156–159 mm（手臂末端），unweighted 顶点 0。结论：与在用资产等价但权重
+  存在搬运误差 → **放弃替换**，改用仓库既有的 2.1.0 资产。
+- **打包瘦身（本次唯一的生产可见变更之外的结构性改动）**：
+  `src/index.js` 原本 import 18 件 GLB（V1 三件 + V2 九件 + v2dec 六件）。
+  实测**未被 import 的文件不会进入上传包**，故改为只 import 在用九件
+  （男孩/女孩/猫的 V2 三档 LOD），归档文件（V1 三件、`char-*-v2dec*.glb`
+  六件）保留在 `src/assets3d/` 仓库内但不再 import、不再随 Worker 下发。
+  `wrangler deploy --dry-run` 实测：Total Upload 由
+  **53,591.47 KiB（gzip 34,158.28 KiB）→ 41,692.97 KiB（gzip 25,373.02 KiB）
+  → 去掉 V1 三件后 ~17,388 KiB**，生产包体积从 ~42 MB 降到 ~17 MB，
+  为后续新增角色/道具留出余量（此前已逼近上传上限）。
+  注册表里 V1 与 v2dec 的归档条目保留，note 改写为"文件保留在仓库、
+  不再随 Worker 下发"。
+- **测试**：`stage20.2c/e2e.mjs` 里过时的 `assetVersion === "2.0.0"`
+  断言同步为 2.1.0（男/女）与 2.0.0（猫）；其余断言不变。
+- **验收**：单元 build-rules 55 / skeleton 31 / world 37 / stage202b 49 /
+  stage202c 106 / materials 30 / seams 18 **全绿**；本地 e2e **48/0**
+  （实体快照 `assetVersion: 2.1.0`、`animMode: clips`、`placeholder: false`、
+  `fallback: false`；fps 167 / drawCalls 17 / 三角面 46,589 / 堆 58.4 MB）。

@@ -19,9 +19,12 @@ import petAtlas from "./pet-atlas.png";
 import terrainAlbedo from "./engine3d/assets/terrain-v2/atlas/terrain_albedo.png";
 import terrainNormal from "./engine3d/assets/terrain-v2/atlas/terrain_normal.png";
 import terrainRoughness from "./engine3d/assets/terrain-v2/atlas/terrain_roughness.png";
-import charBoyGlb from "./assets3d/char-boy-v1.glb";
-import charGirlGlb from "./assets3d/char-girl-v1.glb";
-import petCatGlb from "./assets3d/pet-cat-v1.glb";
+// 20.3A rev3：Worker 只打包「在用」的九件模型（男孩/女孩/猫的
+// V2 三档 LOD）。V1 三件与 20.2C 高模减面版 v2dec 六件保留在
+// src/assets3d/ 仓库内作对照归档，但不再 import —— 未被 import
+// 的文件不会进入上传包（实测：去掉 v2dec 六件后 Total Upload
+// 由 53,591 KiB 降到 41,693 KiB）。生产包体积因此从
+// ~42 MB 降到 ~17 MB，为后续新增角色/道具留出余量。
 import charBoyV2Glb from "./assets3d/char-boy-v2.glb";
 import charBoyV2Lod1Glb from "./assets3d/char-boy-v2-lod1.glb";
 import charBoyV2Lod2Glb from "./assets3d/char-boy-v2-lod2.glb";
@@ -31,12 +34,6 @@ import charGirlV2Lod2Glb from "./assets3d/char-girl-v2-lod2.glb";
 import petCatV2Glb from "./assets3d/pet-cat-v2.glb";
 import petCatV2Lod1Glb from "./assets3d/pet-cat-v2-lod1.glb";
 import petCatV2Lod2Glb from "./assets3d/pet-cat-v2-lod2.glb";
-import charBoyV2decGlb from "./assets3d/char-boy-v2dec.glb";
-import charBoyV2decLod1Glb from "./assets3d/char-boy-v2dec-lod1.glb";
-import charBoyV2decLod2Glb from "./assets3d/char-boy-v2dec-lod2.glb";
-import charGirlV2decGlb from "./assets3d/char-girl-v2dec.glb";
-import charGirlV2decLod1Glb from "./assets3d/char-girl-v2dec-lod1.glb";
-import charGirlV2decLod2Glb from "./assets3d/char-girl-v2dec-lod2.glb";
 
 
 import { handleLive } from "./room.js";
@@ -279,14 +276,11 @@ export default {
     }
     // 20.2B：正式角色 GLB 同源下发（白名单，与资产注册表
     // registry.mjs 的 glb 路径逐一对应）
-    // 20.2C：默认下发 V2 三角色 × 三档 LOD 共九件；V1 三件为
-    // 归档回退资源保留路由（不随首屏加载，仅开发回退时请求）。
-    // rev2：男孩/女孩 V2 内容已换为用户自制低模版（文件名不变）；
-    // 20.2C 高模减面版改名 v2dec 六件，同 V1 例保留归档路由。
+    // 20.2C：默认下发 V2 三角色 × 三档 LOD 共九件。
+    // rev2：男孩/女孩 V2 内容已换为用户自制低模版（文件名不变）。
+    // 20.3A rev3：V1 三件与 v2dec 六件归档文件保留在仓库内，但
+    // 不再随 Worker 下发（不进白名单、不 import），以压缩上传包。
     const MODEL_FILES = {
-      "/assets3d/char-boy-v1.glb": charBoyGlb,
-      "/assets3d/char-girl-v1.glb": charGirlGlb,
-      "/assets3d/pet-cat-v1.glb": petCatGlb,
       "/assets3d/char-boy-v2.glb": charBoyV2Glb,
       "/assets3d/char-boy-v2-lod1.glb": charBoyV2Lod1Glb,
       "/assets3d/char-boy-v2-lod2.glb": charBoyV2Lod2Glb,
@@ -295,13 +289,7 @@ export default {
       "/assets3d/char-girl-v2-lod2.glb": charGirlV2Lod2Glb,
       "/assets3d/pet-cat-v2.glb": petCatV2Glb,
       "/assets3d/pet-cat-v2-lod1.glb": petCatV2Lod1Glb,
-      "/assets3d/pet-cat-v2-lod2.glb": petCatV2Lod2Glb,
-      "/assets3d/char-boy-v2dec.glb": charBoyV2decGlb,
-      "/assets3d/char-boy-v2dec-lod1.glb": charBoyV2decLod1Glb,
-      "/assets3d/char-boy-v2dec-lod2.glb": charBoyV2decLod2Glb,
-      "/assets3d/char-girl-v2dec.glb": charGirlV2decGlb,
-      "/assets3d/char-girl-v2dec-lod1.glb": charGirlV2decLod1Glb,
-      "/assets3d/char-girl-v2dec-lod2.glb": charGirlV2decLod2Glb
+      "/assets3d/pet-cat-v2-lod2.glb": petCatV2Lod2Glb
     };
     if ((request.method === "GET" || head) && Object.prototype.hasOwnProperty.call(MODEL_FILES, path)) {
       return new Response(head ? null : MODEL_FILES[path], {
