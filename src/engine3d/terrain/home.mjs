@@ -37,8 +37,8 @@ export const HOME_GIRL_SPOT = Object.freeze({ x: 8, z: 10 });
 export const HOME_CAT_SPOT = Object.freeze({ x: 12, z: 5 });
 /**
  * 猫咪小屋等待点（20.2C）：小屋在猫咪活动区西南（x10..12 /
- * z7..8，体素原型，见 generateHomeWorld；选址避开高地台地
- * x≥13 的 +1 层高差），等待点为屋内垫子格。PetController 在
+ * z7..9，体素原型，见 generateHomeWorld；选址避开高地台地
+ * x≥13 的 +1 层高差），等待点为屋内垫子格 (11,8)。PetController 在
  * home 场景以此点为 homePoint（回猫屋/等待）。
  */
 export const HOME_CAT_HOUSE = Object.freeze({ x: 11, z: 8 });
@@ -163,20 +163,24 @@ export function generateHomeWorld(seed = HOME_SEED) {
   }
 
   // ---- 猫咪小屋（20.2C，体素原型 building-cathouse-prototype） ----
-  // 占地 x10..12 / z7..8（平坦草地，高地台地自 x=13 起）：木板
-  // 地板、后墙（z=8）与两侧墙（x=10/12）高 1 格、木板平屋顶
-  // （y=6），北侧（z=7）中格留作入口；屋内 (11,8) 铺沙作垫子，
-  // 即 HOME_CAT_HOUSE 等待点。
-  for (let z = 7; z <= 8; z += 1) {
+  // 占地 x10..12 / z7..9（平坦草地，高地台地自 x=13 起）：木板
+  // 地板、后墙（z=9）与两侧墙（x=10/12）高 2 格（y5..y6），北
+  // 侧（z=7）中格留作入口；屋内 (11,8) 铺沙作垫子，即
+  // HOME_CAT_HOUSE 等待点。结构约束（20.2C E2E 实测发现）：
+  // ① 寻路站立面取列内最高实体方块，有顶格会被判定为「屋顶
+  // 上」而不可达，故本阶段不设屋顶；② 进深必须 ≥3 格——2 格
+  // 深时后墙与垫子同列，等待点同样不可达。2 格高墙同时避免
+  // 寻路翻墙抄近路。正式猫屋模型待用户提供后替换（届时需一
+  // 并处理有顶空间寻路）。
+  for (let z = 7; z <= 9; z += 1) {
     for (let x = 10; x <= 12; x += 1) world.set(x, 4, z, BLOCK.PLANK, false);
   }
   world.set(11, 4, 8, BLOCK.SAND, false); // 屋内垫子
-  for (let x = 10; x <= 12; x += 1) world.set(x, 5, 8, BLOCK.PLANK, false); // 后墙
-  for (const x of [10, 12]) for (let z = 7; z <= 8; z += 1) {
-    world.set(x, 5, z, BLOCK.PLANK, false); // 两侧墙
-  }
-  for (let z = 7; z <= 8; z += 1) {
-    for (let x = 10; x <= 12; x += 1) world.set(x, 6, z, BLOCK.PLANK, false); // 屋顶
+  for (const y of [5, 6]) {
+    for (let x = 10; x <= 12; x += 1) world.set(x, y, 9, BLOCK.PLANK, false); // 后墙
+    for (const x of [10, 12]) for (let z = 7; z <= 9; z += 1) {
+      world.set(x, y, z, BLOCK.PLANK, false); // 两侧墙
+    }
   }
 
   // ---- 休息长椅（20.2C，体素原型 furniture-bench-prototype） ----

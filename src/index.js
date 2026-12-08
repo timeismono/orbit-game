@@ -52,7 +52,7 @@ const SECURITY = [
   ["Permissions-Policy", "geolocation=(), microphone=(), camera=(), payment=()"],
   ["Cross-Origin-Opener-Policy", "same-origin"],
   ["Strict-Transport-Security", "max-age=31536000; includeSubDomains"],
-  ["Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"],
+  ["Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"],
   ["Cache-Control", "no-store"]
 ];
 
@@ -81,7 +81,7 @@ async function sweepAttempts(env) {
   await env.DB.prepare("DELETE FROM auth_attempts WHERE created_at < ?1")
     .bind(Date.now() - 24 * 60 * 60 * 1000).run();
 }
-const HOME_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tiantianhuzhu.top https://www.tiantianhuzhu.top; media-src 'self' https://tiantianhuzhu.top https://www.tiantianhuzhu.top; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
+const HOME_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tiantianhuzhu.top https://www.tiantianhuzhu.top; media-src 'self' https://tiantianhuzhu.top https://www.tiantianhuzhu.top; font-src 'self' data:; connect-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
 
 async function legacyAdmin(head) {
   const upstream = await fetch("https://waimai-web.pages.dev/admin/");

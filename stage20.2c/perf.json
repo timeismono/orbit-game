@@ -1,0 +1,218 @@
+{
+  "results": [
+    {
+      "name": "home scene boots",
+      "ok": true,
+      "detail": "home/dev-home-v1"
+    },
+    {
+      "name": "3 entities (boy/girl/cat)",
+      "ok": true,
+      "detail": "entities=3"
+    },
+    {
+      "name": "boy uses V2 formal GLB with skeletal clips",
+      "ok": true,
+      "detail": "{\"slot\":\"boy\",\"assetId\":\"char-boy\",\"assetVersion\":\"2.0.0\",\"lod\":0,\"x\":6.5,\"y\":5,\"z\":10.5,\"onGround\":true,\"animState\":\"idle\",\"animMode\":\"clips\",\"placeholder\":false,\"fallback\":false}"
+    },
+    {
+      "name": "girl uses V2 formal GLB with skeletal clips",
+      "ok": true,
+      "detail": "{\"slot\":\"girl\",\"assetId\":\"char-girl\",\"assetVersion\":\"2.0.0\",\"lod\":0,\"x\":8.5,\"y\":5,\"z\":10.5,\"onGround\":true,\"animState\":\"idle\",\"animMode\":\"clips\",\"placeholder\":false,\"fallback\":false}"
+    },
+    {
+      "name": "cat uses V2 formal GLB with skeletal clips (no longer static)",
+      "ok": true,
+      "detail": "{\"slot\":\"cat\",\"assetId\":\"pet-cat\",\"assetVersion\":\"2.0.0\",\"lod\":0,\"x\":12.7,\"y\":5,\"z\":5.9,\"onGround\":true,\"animState\":\"run\",\"animMode\":\"clips\",\"placeholder\":false,\"fallback\":false}"
+    },
+    {
+      "name": "first GLB requests are the three V2 LOD0 files (no V1 on first screen)",
+      "ok": true,
+      "detail": "char-boy-v2.glb,char-girl-v2.glb,pet-cat-v2.glb"
+    },
+    {
+      "name": "screenshot 01 front trio taken",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "screenshot 02 back taken",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "screenshot 03 boy+girl taken",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "walk state from skeletal clip",
+      "ok": true,
+      "detail": "state=walk speed=2.50"
+    },
+    {
+      "name": "run state from skeletal clip",
+      "ok": true,
+      "detail": "state=run speed=5.50"
+    },
+    {
+      "name": "jump/fall air state observed",
+      "ok": true,
+      "detail": "state=jump"
+    },
+    {
+      "name": "landing event recorded + back to idle",
+      "ok": true,
+      "detail": "landing={\"fallSpeed\":7.4} state=idle"
+    },
+    {
+      "name": "wave emote plays real clip",
+      "ok": true,
+      "detail": "animState=wave"
+    },
+    {
+      "name": "sit honestly reports missing clip",
+      "ok": true,
+      "detail": "{\"ok\":false,\"reason\":\"clip-missing\",\"state\":\"sit\"}"
+    },
+    {
+      "name": "cat follows owner and stays near",
+      "ok": true,
+      "detail": "state=follow dist=3.11"
+    },
+    {
+      "name": "cat plays skeletal Walk while following",
+      "ok": true,
+      "detail": "catAnim=walk"
+    },
+    {
+      "name": "cat stays on ground (no float/sink)",
+      "ok": true,
+      "detail": "onGround=true"
+    },
+    {
+      "name": "screenshot 06 cat follow taken",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "cat gohome behaviour: travelled home and waits",
+      "ok": true,
+      "detail": "state=wait homeDist=0.91"
+    },
+    {
+      "name": "screenshot 10 cat home taken",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "LOD switches to 2 when far",
+      "ok": true,
+      "detail": "lod=2"
+    },
+    {
+      "name": "LOD far swap keeps position & anim state",
+      "ok": true,
+      "detail": "pos 8.5,10.5 -> 8.5,10.5; anim idle -> idle"
+    },
+    {
+      "name": "LOD switches back to 0 when near",
+      "ok": true,
+      "detail": "lod=0"
+    },
+    {
+      "name": "LOD near swap keeps position & anim state",
+      "ok": true,
+      "detail": "anim idle -> idle"
+    },
+    {
+      "name": "no V1 GLB requested during whole session",
+      "ok": true,
+      "detail": "char-boy-v2.glb,char-girl-v2.glb,pet-cat-v2.glb,char-boy-v2-lod1.glb,char-girl-v2-lod1.glb,pet-cat-v2-lod1.glb,pet-cat-v2-lod2.glb,char-boy-v2.glb,pet-cat-v2.glb,char-boy-v2-lod2.glb,char-girl-v2-lod2.glb,char-girl-v2.glb"
+    },
+    {
+      "name": "LOD variants loaded lazily on demand during session (LOD1 + LOD2)",
+      "ok": true,
+      "detail": "char-boy-v2.glb,char-girl-v2.glb,pet-cat-v2.glb,char-boy-v2-lod1.glb,char-girl-v2-lod1.glb,pet-cat-v2-lod1.glb,pet-cat-v2-lod2.glb,char-boy-v2.glb,pet-cat-v2.glb,char-boy-v2-lod2.glb,char-girl-v2-lod2.glb,char-girl-v2.glb"
+    },
+    {
+      "name": "screenshot 07 panorama taken",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "screenshot 08 phone landscape taken",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "quality high applies",
+      "ok": true,
+      "detail": "quality=high"
+    },
+    {
+      "name": "quality medium applies",
+      "ok": true,
+      "detail": "quality=medium"
+    },
+    {
+      "name": "quality low applies",
+      "ok": true,
+      "detail": "quality=low"
+    },
+    {
+      "name": "perf sampled",
+      "ok": true,
+      "detail": "{\"note\":\"SwiftShader software rendering; NOT real-device figures\",\"avgFps\":1.4,\"avgFrameMs\":716.9,\"p95FrameMs\":1383.3,\"drawCalls\":16,\"triangles\":60393,\"heapMB\":17.4,\"entities\":[{\"slot\":\"boy\",\"version\":\"2.0.0\",\"lod\":1,\"anim\":\"idle\"},{\"slot\":\"girl\",\"version\":\"2.0.0\",\"lod\":1,\"anim\":\"idle\"},{\"slot\":\"cat\",\"version\":\"2.0.0\",\"lod\":2,\"anim\":\"walk\"}],\"glbRequests\":[\"char-boy-v2.glb\",\"char-girl-v2.glb\",\"pet-cat-v2.glb\",\"char-boy-v2-lod1.glb\",\"char-girl-v2-lod1.glb\",\"pet-cat-v2-lod1.glb\",\"pet-cat-v2-lod2.glb\",\"char-boy-v2.glb\",\"pet-cat-v2.glb\",\"char-boy-v2-lod2.glb\",\"char-girl-v2-lod2.glb\",\"char-girl-v2.glb\"]}"
+    },
+    {
+      "name": "no page errors",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "perf": {
+    "note": "SwiftShader software rendering; NOT real-device figures",
+    "avgFps": 1.4,
+    "avgFrameMs": 716.9,
+    "p95FrameMs": 1383.3,
+    "drawCalls": 16,
+    "triangles": 60393,
+    "heapMB": 17.4,
+    "entities": [
+      {
+        "slot": "boy",
+        "version": "2.0.0",
+        "lod": 1,
+        "anim": "idle"
+      },
+      {
+        "slot": "girl",
+        "version": "2.0.0",
+        "lod": 1,
+        "anim": "idle"
+      },
+      {
+        "slot": "cat",
+        "version": "2.0.0",
+        "lod": 2,
+        "anim": "walk"
+      }
+    ],
+    "glbRequests": [
+      "char-boy-v2.glb",
+      "char-girl-v2.glb",
+      "pet-cat-v2.glb",
+      "char-boy-v2-lod1.glb",
+      "char-girl-v2-lod1.glb",
+      "pet-cat-v2-lod1.glb",
+      "pet-cat-v2-lod2.glb",
+      "char-boy-v2.glb",
+      "pet-cat-v2.glb",
+      "char-boy-v2-lod2.glb",
+      "char-girl-v2-lod2.glb",
+      "char-girl-v2.glb"
+    ]
+  },
+  "errors": []
+}

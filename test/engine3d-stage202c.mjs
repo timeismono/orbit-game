@@ -172,10 +172,15 @@ ok("pet contract has 7 states incl gohome/wait",
   ok("cat house floor is plank", w.get(10, 4, 7) === BLOCK.PLANK && w.get(12, 4, 8) === BLOCK.PLANK);
   ok("cat house cushion is sand at wait point",
     w.get(HOME_CAT_HOUSE.x, 4, HOME_CAT_HOUSE.z) === BLOCK.SAND);
-  ok("cat house back wall + side walls stand",
-    w.get(11, 5, 8) === BLOCK.PLANK && w.get(10, 5, 7) === BLOCK.PLANK && w.get(12, 5, 7) === BLOCK.PLANK);
-  ok("cat house entrance open (air)", w.get(11, 5, 7) === BLOCK.AIR);
-  ok("cat house roof is plank", w.get(11, 6, 7) === BLOCK.PLANK && w.get(11, 6, 8) === BLOCK.PLANK);
+  ok("cat house back wall + side walls stand (2 high, depth 3)",
+    w.get(11, 5, 9) === BLOCK.PLANK && w.get(10, 5, 7) === BLOCK.PLANK && w.get(12, 5, 7) === BLOCK.PLANK
+    && w.get(11, 6, 9) === BLOCK.PLANK && w.get(10, 6, 9) === BLOCK.PLANK);
+  ok("cat house entrance + interior open (air)",
+    w.get(11, 5, 7) === BLOCK.AIR && w.get(11, 5, 8) === BLOCK.AIR);
+  ok("cat house has no roof (roofed cells are pathfinding-unreachable)",
+    w.get(11, 6, 7) === BLOCK.AIR && w.get(11, 7, 8) === BLOCK.AIR);
+  ok("cat house wait cell stand height is the cushion (reachable)",
+    w.standHeight(HOME_CAT_HOUSE.x, HOME_CAT_HOUSE.z) === 5);
   ok("bench legs stone + seat plank",
     w.get(HOME_BENCH.x, 5, HOME_BENCH.z) === BLOCK.STONE
     && w.get(HOME_BENCH.x, 6, HOME_BENCH.z) === BLOCK.PLANK

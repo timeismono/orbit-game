@@ -310,11 +310,11 @@ const DEFS = [
     category: "BUILDING",
     glb: null,
     version: "prototype-1",
-    size: { x: 3, y: 2, z: 2 },
+    size: { x: 3, y: 3, z: 3 },
     scale: 1,
     origin: "base",
     facing: "+z",
-    footprint: { x: 3, z: 2 },
+    footprint: { x: 3, z: 3 },
     rotations: [0, 90, 180, 270],
     collider: null,
     connectors: [],
@@ -324,7 +324,7 @@ const DEFS = [
     placeholderOf: null,
     lod: { enabled: false, distances: [] },
     placeholder: true,
-    note: "家园测试地图中以体素方块（木板墙/顶、沙垫）搭建的猫屋原型（x10..12/z7..8，北侧留入口），不是正式建筑 GLB 资产；屋内格为 PetBrain 回猫屋/等待行为的 homePoint。正式猫屋由用户后续提供。"
+    note: "家园测试地图中以体素方块（木板地板/双层墙、沙垫）搭建的无顶猫屋原型（x10..12/z7..9，北侧 (11,7) 留入口，进深 3 格；有顶格在现行寻路站立面口径下不可达，故本阶段不设屋顶），不是正式建筑 GLB 资产；屋内垫子格 (11,8) 为 PetBrain 回猫屋/等待行为的 homePoint。正式猫屋由用户后续提供。"
   },
   {
     assetId: "furniture-bench-prototype",
