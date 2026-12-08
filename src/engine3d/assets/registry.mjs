@@ -43,20 +43,20 @@ export const ASSET_CATEGORIES = Object.freeze([
 ]);
 
 const DEFS = [
-  // ---------- 正式角色 V2（用户新模型优化副本，20.2C 接入） ----------
-  // 原始高模（约 200 万面/件）只作烘焙源与外观基准存档于仓库外
-  // ~/workspace/orbit-model-v2/originals/，禁止作运行资产；以下
-  // 登记的是减面+绑骨+程序化骨骼动画的优化副本，造型/配色与
-  // 原模一致。归一化（脚底原点、+Z 朝向、人高 1.75 / 猫高
-  // 0.45）已烘入副本网格，scale 恒为 1。详见
-  // stage20.2c/MODEL-REPORT-V2.md。
+  // ---------- 正式角色 V2（20.2C 接入，rev2 修订） ----------
+  // 猫仍为 20.2C 优化副本（源高模减面+绑骨）；男孩/女孩自
+  // rev2（2026-12-08）起改用用户自制低面模型（48k 原始拓扑，
+  // 不再减面，登记为「用户自制正式资产例外」），20.2C 的高模
+  // 减面版转入下方 v2dec 归档。归一化（脚底原点、+Z 朝向、
+  // 人高 1.75 / 猫高 0.45）已烘入网格，scale 恒为 1。详见
+  // stage20.2c/MODEL-REPORT-V2.md（含 rev2 修订节）。
   {
     assetId: "char-boy",
     name: "男孩（V2 正式模型）",
     category: "CHARACTER",
     glb: "/assets3d/char-boy-v2.glb",
-    version: "2.0.0",
-    size: { x: 0.98, y: 1.75, z: 0.85 },
+    version: "2.1.0",
+    size: { x: 0.99, y: 1.75, z: 0.83 },
     scale: 1,
     origin: "feet",
     facing: "+z",
@@ -73,18 +73,18 @@ const DEFS = [
     lod: {
       enabled: true, distances: [9, 20],
       files: ["/assets3d/char-boy-v2.glb", "/assets3d/char-boy-v2-lod1.glb", "/assets3d/char-boy-v2-lod2.glb"],
-      tris: [31000, 16000, 7500]
+      tris: [48166, 24000, 12000]
     },
     placeholder: false,
-    note: "20.2C：源高模 1,982,076 面（蓝发/奶油卫衣/蓝短裤/棕背包）→ Decimate 三档（31,000/16,000/7,500 面），贴图 4096→2048/1024/512（JPEG），法线烘焙尝试后因噪点回退沿用原法线贴图（UV 保留）。17 骨自建骨架（与 MODEL-SPEC 命名一致）+ 距离平滑权重（骨热在非流形扫描网格上失效）；Idle/Walk/Run/Jump/Wave 均为程序化骨骼动画（Blender 关键帧作用于真实骨骼）。LOD0 另有 45k 候选（仓库外 orbit-model-v2/out/char-boy-v2-lod0b45k.glb，表面更干净）未启用，待用户决定是否放宽预算。缺失状态 Fall/Land/Sit/Happy/Interact 见 stage20.2c 待补清单。"
+    note: "rev2（2026-12-08）：资产来源变更为用户自制低面模型（蓝发/奶油卫衣/蓝短裤/棕背包；原件 48,166 面、单网格单材质、3 张内嵌 4096 JPEG，SHA-256 283527557027bfa4bda52d377be2a38a9bdf10242d36bcdd102df982b1d0b483，用户经 GitHub 仓库 master 提交 7f2b89a 上传，只读存档于仓库外 orbit-model-lowpoly/）。LOD0 直接采用原件 48k 原始拓扑不减面——超 20.2C 建议上限 35k，登记为「用户自制正式资产例外」（用户确认「就用我这版」）；LOD1/LOD2（24,000/12,000）由 LOD0 以 Decimate 派生。归一化：均匀缩放 ×1.5715 至身高 1.75、脚底原点、+Z 朝向（与 20.2C 口径一致，scale=1）。17 骨骨架沿用 20.2C 契约与命名，骨位按新网格切片质心实测重定；权重为门控距离平滑权重（Bone Heat 在该网格上同样静默失效——返回成功但 100% 顶点无权重；门控含下巴/侧向/手臂走廊/背部/腿顶/手臂管径/碎片/臂腿族排斥/远场混合截断/正面接触区等规则，方法与变形验证见 MODEL-REPORT-V2 rev2 节）。贴图随 LOD 缩放 2048/1024/512（原件 JPEG，未转码）。Idle/Walk/Run/Jump/Wave 为程序化骨骼动画（沿用 20.2C 已验收的程序化关键帧函数，在新骨骼上重建并逐帧抽查）。已知问题：Wave 峰值帧抬臂侧身前接触区有轻微布料状拉伸（手臂贴身垂落的固有权重难题，与 20.2C 同级）。此前待裁决的『男孩 31k vs 45k 候选』问题随本次来源变更作废。缺失状态 Fall/Land/Sit/Happy/Interact 见 stage20.2c 待补清单（不变）。"
   },
   {
     assetId: "char-girl",
     name: "女孩（V2 正式模型）",
     category: "CHARACTER",
     glb: "/assets3d/char-girl-v2.glb",
-    version: "2.0.0",
-    size: { x: 1.42, y: 1.75, z: 0.79 },
+    version: "2.1.0",
+    size: { x: 1.45, y: 1.75, z: 0.78 },
     scale: 1,
     origin: "feet",
     facing: "+z",
@@ -101,10 +101,10 @@ const DEFS = [
     lod: {
       enabled: true, distances: [9, 20],
       files: ["/assets3d/char-girl-v2.glb", "/assets3d/char-girl-v2-lod1.glb", "/assets3d/char-girl-v2-lod2.glb"],
-      tris: [29999, 16000, 10961]
+      tris: [48366, 24000, 11999]
     },
     placeholder: false,
-    note: "20.2C：源高模 1,990,398 面（粉双马尾/粉背带裙/奶油上衣/棕挎包）→ Decimate 三档（29,999/16,000/10,961 面；LOD2 因源网格多壳拓扑存在约 11k 的减面下限，超 9k 目标上限，如实记录），贴图 4096→2048/1024/512 并转码 JPEG（11.1MB→3.16MB）。法线烘焙产物不可用（发黑），回退沿用原法线贴图。17 骨 + 距离平滑权重；双马尾随 head 骨；裙摆被腿部权重牵动为已知问题。Idle/Walk/Run/Jump/Wave 均为程序化骨骼动画。缺失状态见 stage20.2c 待补清单。"
+    note: "rev2（2026-12-08）：资产来源变更为用户自制低面模型（粉双马尾/粉背带裙/奶油上衣/棕斜挎包；原件 48,366 面、单网格单材质、3 张内嵌 4096 JPEG，SHA-256 3287f2e80ab958210bc12629cc770ed6163e7b9b3c80f54476bc86eb13fea374，用户经 GitHub 仓库 master 提交 7f2b89a 上传，只读存档于仓库外 orbit-model-lowpoly/）。LOD0 直接采用原件 48k 原始拓扑不减面——超 20.2C 建议上限 35k，登记为「用户自制正式资产例外」（用户确认「就用我这版」）；LOD1/LOD2（24,000/11,999）由 LOD0 以 Decimate 派生。归一化：均匀缩放 ×1.6411 至身高 1.75、脚底原点、+Z 朝向（scale=1）。17 骨契约沿用 20.2C，骨位按新网格切片质心实测重定；权重为门控距离平滑权重（Bone Heat 同样静默失效；门控规则同男孩并追加斜挎包背部质量门，详见 MODEL-REPORT-V2 rev2 节）。贴图随 LOD 缩放 2048/1024/512（原件 JPEG）。Idle/Walk/Run/Jump/Wave 为程序化骨骼动画（同男孩，重建+抽查）。已知问题：Wave 峰值帧斜挎包一侧有扇形拉伸（刚性配饰与单网格合并蒙皮的固有限制）；双马尾随 head 骨；裙摆随腿部权重。此前待裁决的『女孩 LOD2 10,961 例外』随本次来源变更作废（新 LOD2 为 11,999，落在新预算内）。缺失状态见 stage20.2c 待补清单（不变）。"
   },
   {
     assetId: "pet-cat",
@@ -213,6 +213,61 @@ const DEFS = [
     placeholder: false,
     archived: true,
     note: "20.2B 正式资产（无骨骼静态模型，382k 面，7.73MB；Hair Curves 毛发未进 GLB），20.2C 起归档为开发回退，不随首屏加载。"
+  },
+  // ---------- V2 减面版归档（20.2C 高模减面资产，rev2 起回退） ----------
+  // 20.2C 由约 200 万面高模减面得到的男孩/女孩运行资产；
+  // rev2 起被用户自制低模版（上方 char-boy / char-girl
+  // version 2.1.0）取代，转入归档：保留登记与文件，不被任何
+  // 角色槽位指向、不随首屏加载，仅供开发期对照/回退。
+  {
+    assetId: "char-boy-v2dec",
+    name: "男孩（V2 高模减面版归档）",
+    category: "CHARACTER",
+    glb: "/assets3d/char-boy-v2dec.glb",
+    version: "2.0.0",
+    size: { x: 0.98, y: 1.75, z: 0.85 },
+    scale: 1,
+    origin: "feet",
+    facing: "+z",
+    footprint: { x: 1, z: 1 },
+    rotations: [0, 90, 180, 270],
+    collider: { type: "aabb", half: { x: 0.32, z: 0.32 }, height: 1.8 },
+    connectors: [],
+    interactPoints: [],
+    animations: ["Idle", "Walk", "Run", "Jump", "Wave"],
+    animationConfig: { walkNominalSpeed: 3.2, runNominalSpeed: 5.6, blendSeconds: 0.22 },
+    priority: 9,
+    placeholderOf: null,
+    placeholderAsset: "char-boy-placeholder",
+    lod: { enabled: false, distances: [] },
+    placeholder: false,
+    archived: true,
+    note: "20.2C 正式资产（源高模 1,982,076 面 → Decimate 31,000/16,000/7,500 三档，文件 char-boy-v2dec*.glb 含三档原件），rev2 起归档为开发回退，不随首屏加载。"
+  },
+  {
+    assetId: "char-girl-v2dec",
+    name: "女孩（V2 高模减面版归档）",
+    category: "CHARACTER",
+    glb: "/assets3d/char-girl-v2dec.glb",
+    version: "2.0.0",
+    size: { x: 1.42, y: 1.75, z: 0.79 },
+    scale: 1,
+    origin: "feet",
+    facing: "+z",
+    footprint: { x: 1, z: 1 },
+    rotations: [0, 90, 180, 270],
+    collider: { type: "aabb", half: { x: 0.32, z: 0.32 }, height: 1.8 },
+    connectors: [],
+    interactPoints: [],
+    animations: ["Idle", "Walk", "Run", "Jump", "Wave"],
+    animationConfig: { walkNominalSpeed: 3.2, runNominalSpeed: 5.6, blendSeconds: 0.22 },
+    priority: 9,
+    placeholderOf: null,
+    placeholderAsset: "char-girl-placeholder",
+    lod: { enabled: false, distances: [] },
+    placeholder: false,
+    archived: true,
+    note: "20.2C 正式资产（源高模 1,990,398 面 → Decimate 29,999/16,000/10,961 三档，文件 char-girl-v2dec*.glb 含三档原件），rev2 起归档为开发回退，不随首屏加载。"
   },
   // ---------- 开发占位（正式资产的降级目标） ----------
   {

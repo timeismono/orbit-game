@@ -31,6 +31,12 @@ import charGirlV2Lod2Glb from "./assets3d/char-girl-v2-lod2.glb";
 import petCatV2Glb from "./assets3d/pet-cat-v2.glb";
 import petCatV2Lod1Glb from "./assets3d/pet-cat-v2-lod1.glb";
 import petCatV2Lod2Glb from "./assets3d/pet-cat-v2-lod2.glb";
+import charBoyV2decGlb from "./assets3d/char-boy-v2dec.glb";
+import charBoyV2decLod1Glb from "./assets3d/char-boy-v2dec-lod1.glb";
+import charBoyV2decLod2Glb from "./assets3d/char-boy-v2dec-lod2.glb";
+import charGirlV2decGlb from "./assets3d/char-girl-v2dec.glb";
+import charGirlV2decLod1Glb from "./assets3d/char-girl-v2dec-lod1.glb";
+import charGirlV2decLod2Glb from "./assets3d/char-girl-v2dec-lod2.glb";
 
 
 import { handleLive } from "./room.js";
@@ -263,6 +269,8 @@ export default {
     // registry.mjs 的 glb 路径逐一对应）
     // 20.2C：默认下发 V2 三角色 × 三档 LOD 共九件；V1 三件为
     // 归档回退资源保留路由（不随首屏加载，仅开发回退时请求）。
+    // rev2：男孩/女孩 V2 内容已换为用户自制低模版（文件名不变）；
+    // 20.2C 高模减面版改名 v2dec 六件，同 V1 例保留归档路由。
     const MODEL_FILES = {
       "/assets3d/char-boy-v1.glb": charBoyGlb,
       "/assets3d/char-girl-v1.glb": charGirlGlb,
@@ -275,7 +283,13 @@ export default {
       "/assets3d/char-girl-v2-lod2.glb": charGirlV2Lod2Glb,
       "/assets3d/pet-cat-v2.glb": petCatV2Glb,
       "/assets3d/pet-cat-v2-lod1.glb": petCatV2Lod1Glb,
-      "/assets3d/pet-cat-v2-lod2.glb": petCatV2Lod2Glb
+      "/assets3d/pet-cat-v2-lod2.glb": petCatV2Lod2Glb,
+      "/assets3d/char-boy-v2dec.glb": charBoyV2decGlb,
+      "/assets3d/char-boy-v2dec-lod1.glb": charBoyV2decLod1Glb,
+      "/assets3d/char-boy-v2dec-lod2.glb": charBoyV2decLod2Glb,
+      "/assets3d/char-girl-v2dec.glb": charGirlV2decGlb,
+      "/assets3d/char-girl-v2dec-lod1.glb": charGirlV2decLod1Glb,
+      "/assets3d/char-girl-v2dec-lod2.glb": charGirlV2decLod2Glb
     };
     if ((request.method === "GET" || head) && Object.prototype.hasOwnProperty.call(MODEL_FILES, path)) {
       return new Response(head ? null : MODEL_FILES[path], {
