@@ -336,3 +336,21 @@ npx --yes wrangler@4 d1 export waimai-db --remote --output 备份路径.sql
 - 不要改资金、订单、旧社区表。
 - 不要把 `LOCAL_AUTH` 写进生产配置。
 - 部署后若要回退页面，发布版本 `c06033f7-02ba-4b7e-8c69-e46b41adde6e`。不要为此删除世界表。
+
+## 20.2C 交接补充（2026-12-08）
+
+- 分支 `orbit-3.0` 已完成 20.2C（本地）：V2 角色资产九件
+  GLB、LOD 系统、PetBrain gohome/wait、家园猫屋/长椅/果树
+  林、CSP blob: 修复。**未部署**；生产仍是 20.2B
+  （`5c878ffa`），部署需用户单独授权，且部署包会新增
+  约 13.4MB 的 V2 GLB（Worker MODEL_FILES 已含 12 条）。
+- 交接包：`handoff/ORBIT-handoff-20261208-v6.zip`（原始
+  高模 GLB 与 .blend 不在包内，位置与哈希见包内
+  PACKAGE-NOTE-v6）。
+- 原始模型归档：`~/workspace/orbit-model-v2/originals/`
+  （只读）；加工脚本/.blend/渲染在
+  `~/workspace/orbit-model-v2/work/{boy,girl,cat}/`；男孩
+  45k 候选 B 在 `~/workspace/orbit-model-v2/out/`。
+- 待用户裁决：男孩 LOD0 用 31k 还是 45k 候选 B；女孩
+  LOD2 例外是否接受；缺失动画补做清单见
+  `stage20.2c/MODEL-REPORT-V2.md` §5。

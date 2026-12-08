@@ -180,3 +180,34 @@
 - 20.2B 实测（软件渲染口径，真机未验收）：见
   `stage20.2b/PERF.md` 与 `stage20.2b/TEST-REPORT.md`；
   模型检验与待补清单见 `stage20.2b/MODEL-REPORT.md`。
+
+## 角色 LOD、资产版本与宠物行为（20.2C）
+
+- **资产版本管理**（`assets/registry.mjs`）：角色槽位
+  （char-boy/char-girl/pet-cat）指向 V2 文件与 version
+  "2.0.0"；V1 以 `char-boy-v1` 等独立条目归档
+  （`archived: true`），无槽位引用、不随首屏加载。逻辑
+  ID 与业务数据不变。
+- **LOD 系统**（`character/lod.mjs` + 引擎 `_trackLod/
+  _applyLod/_updateLod`）：纯函数 `lodLevelFor(distance,
+  distances, quality)`（画质系数 low 0.55 / medium 1 /
+  high 1.25）；引擎 0.25s 节流评估，候选档稳定 ≥0.4s 才
+  切换防闪烁；`AssetManager.loadModelFile(assetId, path)`
+  按文件缓存、失败回退 LOD0；切换经
+  `AnimationController.snapshotState/restoreState` 保留
+  动画状态与播放进度，`CharacterController.swapModel`
+  只换模型子树，位置/物理/朝向不动。LOD 变体懒加载。
+- **宠物行为扩展**（`character/pet.mjs`）：PetBrain 状态
+  增至 7 个，新增 `gohome`（回猫屋）与 `wait`（指定点
+  等待）；`setHome/goHome/waitAt` 接口；rest 可在有猫屋、
+  距离 >3、概率 0.3 时自发 gohome。PetController 接受
+  `homePoint`（仅家园场景注入猫屋垫子格），gohome/wait
+  均走既有寻路与物理。猫 V2 自带骨骼后跟随/回屋播放
+  真实 Walk/Run 片段，不再静态。
+- **家园增补**（`terrain/home.mjs`）：猫屋（3×3 无顶体素
+  原型，结构约束见 MODEL-REPORT-V2 §6）、休息长椅、果树
+  林带接入八区；原型资产在注册表以 `placeholder: true`
+  登记。
+- 20.2C 实测（软件渲染口径，真机未验收）：见
+  `stage20.2c/PERF.md` 与 `stage20.2c/TEST-REPORT.md`；
+  模型检验见 `stage20.2c/MODEL-REPORT-V2.md`。

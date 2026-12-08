@@ -229,3 +229,19 @@ Worker 内部：
 - **按图推导，不写死坐标**：build.js 的 packs（关键点/农田/出生点）从目标图自身的物体与农田行推导；build-rules 的连通性关键点按 mapId 取对应 pack。coop 目录支持 `<id>@<mapId>` 变体行，`resolveActions` 优先 home_map 变体并对外呈现规范 id。pet 路线表加 `map_id` 列，按图取路线，宠物时刻带 mapId，引擎只在本图显示。
 - **升级机制**：`migrateWorldDoc(doc, fromMap, toMap, ctx)` 是 build-rules.mjs 的纯函数，只产出计划不写库：已放置物在目标图同坐标复判（合法平移、非法退仓并给原因、目录已无此物按退仓处理、他图物品原样透传）；地形编辑逐格复判（与目标模板水面/deck/台阶/斜坡连接/守卫格/阻挡冲突的格放弃并列出 key）；最后对迁移后文档做全图连通性复检，任一关键点失联则整份计划失败。world.js 的 POST /api/world/upgrade 按「存档（couple_world_archive，INSERT OR REPLACE）→ revision 守卫更新 doc → 切 home_map」顺序写入，任一步失败都不留半成品；GET 返回预览（报告只含物品名与原因、地形保留计数与放弃格 key，不含坐标）；回退从存档恢复 doc 与 home_map 并删除存档。revision 乐观锁与 UNTRUSTED 纪律沿用建造既有规则，房间经 /build 广播通知刷新。
 - **引擎**：出生槽位按 id 后缀 `-slot-a`/`-slot-b` 识别（不再写死 yard-1 的 vis id）；标签绘制统一走 `nameVisible()` 门控（建造模式/选中/2.3 格内）；地面纹理哈希选变体；focusStart 聚焦镜头只对 yard-2 启用（新图默认体验），yard-1 维持 fit 全图（老情侣零变化）。world.html 家园面板新增 #upgradeBox（预览摘要、确认、回退），既有测试锚点与 id 全部保留。
+
+## 第 20.2C 阶段架构补充（资产版本/LOD/宠物行为）
+
+- **资产版本化解耦**：角色外观由 AssetRegistry 的版本字段
+  驱动（V2 为现行、V1 归档），账号、情侣关系、世界存档与
+  角色逻辑 ID 完全不感知资产版本；切换/回退只改注册表。
+- **LOD 作为渲染层职责**：等级决策是纯函数（距离×画质），
+  模型替换不触碰物理与动画状态机状态（快照恢复），业务
+  层无感。LOD 文件走同一 `/assets3d/*` 分发与 Worker
+  白名单（MODEL_FILES 12 条 = V2 九件 + V1 三件）。
+- **站点 CSP 与 GLB 贴图解码耦合**：`connect-src` 必须含
+  `blob:`，否则 GLTFLoader 无法解码内嵌贴图（两处 CSP
+  已同步修改）；这是资产管线对基础设施的硬依赖，记入
+  MODEL-SPEC 20.2C 补充。
+- **宠物行为仍是纯本地系统**：gohome/wait 只读场景注入的
+  homePoint，不写服务器状态；本地同伴标注不变。
