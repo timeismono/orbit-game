@@ -11,7 +11,7 @@
 
 | # | 问题 | 现状 | 需要什么 |
 | --- | --- | --- | --- |
-| 1 | **20.2C 未部署** | 生产仍是 20.2B `5c878ffa`（2026-12-08 08:09 CST）。20.2C 的 CSP `connect-src 'self' blob:` 修复**没有上线**，V2 角色在线上仍是黑材质风险（V1 GLB 无内嵌贴图才没暴露） | 用户单独授权后部署；发布前 `wrangler d1 export` 备份 |
+| 1 | ~~20.2C 未部署~~ **已解决** | 2026-12-08 19:48 CST 起 20.2C + 20.3A 均已上线，当前生产版本 `ad90ece8-b391-48b2-a574-a1fccf5befb3`（20:08 CST）。CSP `connect-src 'self' blob:` 修复在线，生产 `/world/engine3d.js` = 794,001 B 与本次构建一致；生产端到端 48/0 | —（已闭环） |
 | 2 | **GitHub 无法直连** | github.com 直连 000；iKuuuVPN 代理节点 502；Node fetch ECONNRESET；`git ls-remote` TLS 失败。本阶段成果只能交付在本地副本 | 用户提供可用的代理/节点 + 对 `orbit-game` 有 Contents:Read and write 的令牌（建议存仓库外文件，不要贴聊天） |
 | 3 | **男孩 LOD0 45k 候选 B 未落地** | 用户已裁决换成 `char-boy-v2-lod0b45k.glb`（3,865,616 B，源在仓库外 `~/workspace/orbit-model-v2/out/`），本机扫描 C:\Users、D:\、Downloads、桌面、.marvis、D:\ChatGPT 均未找到该 GLB（只有对比图 `stage20.3c/cmp-boy-lod0b45k.png`） | 用户提供该 GLB 文件 |
 | 4 | **真机性能未验收** | 全部性能数字为 SwiftShader 软件渲染口径 | 用户用真机跑 `/world` 验收帧率与内存 |
@@ -30,6 +30,9 @@
 | 12 | **服务端持久化未接入** | `orbit3_worlds` / `orbit3_chunks` / `orbit3_entities` 三张表只在本地 D1 验证过，`LocalWorldStore` 仍是 localStorage |
 | 13 | **`GET /api/world/map` 仍返回 2.5D 格子** | 只读面，无页面消费，属于遗留 |
 | 14 | **快捷栏列出了不可建造方块** | 快捷栏渲染全部非 `previewOnly` 方块（含水场），点击不可建造的方块会提示"暂不可建造"（行为诚实、不会假报），但视觉上未置灰。可后续把不可建造槽位标灰或过滤 |
+| 15 | **favicon 是占位** | zone 路由没有 `/favicon.ico`（未匹配路径落到"页面已迁移"兜底页 → 404），当前给全部页面加了 `<link rel="icon" href="data:,">`，浏览器不再发请求。**品牌图标尚未设计**，需要出正式图标后替换 data: 占位并补一条 zone 路由 |
+| 16 | ~~弱网下首次点击「进入世界」被吞~~ **已修复** | 生产实测：按钮 1724 ms 就绪、`/api/world` 1938 ms 才返回，旧实现等接口返回才挂监听 → 首点丢失。已改为模块级发起 + 元素存在即挂监听 + 按钮置灰防重复进入，并加 e2e 回归项（本地与生产均 48/0） |
+| 17 | ~~Cloudflare 统计 beacon 被 CSP 拦掉~~ **已修复** | `script-src 'self' 'unsafe-inline'` 会拦掉 Cloudflare 自动注入的 Web Analytics beacon，导致统计一直不跑且每次打开页面报 CSP 错误。已在两处 CSP 放行 `https://static.cloudflareinsights.com` |
 
 ---
 
