@@ -50,6 +50,11 @@ import {
 const ORIGIN = "https://waimai-web.pages.dev";
 const RESET_TTL_MS = 20 * 60 * 1000;
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+// 1×1 透明 PNG（占位 favicon，避免 /favicon.ico 404）
+const FAVICON_PNG = Uint8Array.from(
+  atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="),
+  (c) => c.charCodeAt(0)
+);
 
 const SECURITY = [
   ["X-Content-Type-Options", "nosniff"],
@@ -58,7 +63,7 @@ const SECURITY = [
   ["Permissions-Policy", "geolocation=(), microphone=(), camera=(), payment=()"],
   ["Cross-Origin-Opener-Policy", "same-origin"],
   ["Strict-Transport-Security", "max-age=31536000; includeSubDomains"],
-  ["Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"],
+  ["Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"],
   ["Cache-Control", "no-store"]
 ];
 
@@ -87,7 +92,7 @@ async function sweepAttempts(env) {
   await env.DB.prepare("DELETE FROM auth_attempts WHERE created_at < ?1")
     .bind(Date.now() - 24 * 60 * 60 * 1000).run();
 }
-const HOME_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tiantianhuzhu.top https://www.tiantianhuzhu.top; media-src 'self' https://tiantianhuzhu.top https://www.tiantianhuzhu.top; font-src 'self' data:; connect-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
+const HOME_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tiantianhuzhu.top https://www.tiantianhuzhu.top; media-src 'self' https://tiantianhuzhu.top https://www.tiantianhuzhu.top; font-src 'self' data:; connect-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
 
 async function legacyAdmin(head) {
   const upstream = await fetch("https://waimai-web.pages.dev/admin/");
@@ -248,6 +253,13 @@ export default {
     }
     if ((request.method === "GET" || head) && (path === "/profile" || path === "/profile.html")) {
       return htmlResponse(profilePage, HOME_CSP, head);
+    }
+    // 占位 favicon（1×1 透明 PNG）：浏览器默认请求 /favicon.ico，
+    // 没有它就是 404，会在控制台留噪声；品牌图标尚未设计，先用占位。
+    if ((request.method === "GET" || head) && path === "/favicon.ico") {
+      return new Response(head ? null : FAVICON_PNG, {
+        headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff" }
+      });
     }
     if ((request.method === "GET" || head) && path === "/world/pet-atlas.png") {
       return new Response(head ? null : petAtlas, {
