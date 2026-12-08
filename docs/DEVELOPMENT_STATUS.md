@@ -823,3 +823,126 @@ ui/index.mjs` 三处——入口副标题改为「第 20.2C 阶段：新
 仍含 blob:；引擎 JS MD5 与本地 dist 一致；char-boy-v2
 LOD0 GLB 200 且 MD5 一致；/api/world 游客态正常；首页
 MD5 与本地 home.html 一致；/login 200。
+
+## 第 20.3A 阶段：三维体素自由建造系统（已部署上线）
+
+- 时间：2026-12-08 19:30 CST。基线 `orbit-3.0` 提交 `948d52c`（20.2C-4）；
+  分支 `feature/20.3a-free-build`（本地 Git 仓库：基线提交 `f62fc3c` + 阶段提交 `de06f5a`）；
+  工作副本 `D:\ai\orbit-game-20.3a`。**已部署上线**（2026-12-08 19:48 CST 首次、20:04 CST 热修，
+  当前生产版本 `106ff4f6-c2b1-4cf7-81fd-820b474983cc`），详见文末部署记录。
+- 目标：把 20.0 阶段遗留的建造骨架（全抛 `NOT_IMPLEMENTED`）替换为真实可用的
+  三维体素自由建造系统，且不改角色/材质/地形/资产，不删任何既有功能。
+- 实现分层（建造数据与渲染逻辑分离）：
+  - `src/engine3d/building/protocol.mjs` —— 标准化命令协议
+    （`BUILD_PROTOCOL_VERSION="orbit3d-build/v1"`，opId 幂等、worldVersion/baseVersion
+    乐观锁、expectedBlockId、`validateBuildCommand` 返回
+    PROTOCOL/INVALID/OUT_OF_BOUNDS/OCCUPIED/EMPTY/BLOCK_NOT_ALLOWED/NO_SUPPORT/VERSION_CONFLICT，
+    `CommandLedger` 上限 4096 条，`serializeCommand`/`deserializeCommand`/`commandHash`）
+  - `src/engine3d/building/rules.mjs` —— 领域规则（10 种可建造方块白名单、
+    `SUPPORT_DIRS`=正下方+四水平不含正上方、六面吸附 `targetCellFromHit`、
+    `canPlace` 含角色/猫 AABB 占位检查、`cascadeRemoval` 上限 512）
+  - `src/engine3d/building/session.mjs` —— 会话（revision、ledger、动作记录式 undo/redo、
+    `onCommand` 标准化出口、`applyRemote` 幂等入口）
+  - `src/engine3d/building/picker.mjs` —— 忽略集合版 DDA 射线拾取
+    （连续涂抹时跳过刚放下的方块，避免"越叠越高的塔"）
+  - `src/engine3d/building/preview.mjs` —— 幽灵预览（半透明盒+描边+命中面高亮+朝向锥+
+    建造网格，建造模式才显示网格）—— **唯一 three 依赖文件**；
+    protocol/rules/session/picker 全部零 three，可 Node 直测、可服务端复用
+- 引擎接入：`engine/index.mjs` 新增建造模式/工具/方块/旋转/撤销重做/连续涂抹/
+  预览更新/手势开始结束；建造模式下 `handleTap` 不再驱动寻路；主循环每帧
+  `refreshDirtyChunks` 只重建脏区块并累计 `chunkRebuilds`；存档 600ms 节流。
+  `client/input.mjs` 手势分流（命中方块→涂抹不转镜头；未命中→orbit；双指优先缩放）。
+  `client/game.mjs` + `ui/index.mjs` 新增 `#buildPanel`（放置/拆除/旋转/旋转90°/撤销/重做）、
+  快捷栏点选方块、`#buildHint`。
+- 顺带修复的真实 UI 缺陷：快捷栏行内文字节点会压住右下角"建造"操作键（真人点按会被挡）；
+  窄屏/横屏下快捷栏与操作键簇重叠 —— 已用响应式断点（1100px/470px/700px）修复。
+- 验收：`test/engine3d-build-rules.mjs` 55 项全过；
+  `test/engine3d-build-e2e.mjs`（Playwright 真实鼠标/触摸输入）**47 项全过**
+  （四面墙 8/8、二层 8/8、屋顶 9/9、拖动连续放置、真实点击拆除、
+  侧视点击拆柱底、级联塌落、旋转、撤销重做、空中无支撑拒绝、
+  建造后寻路绕开新建筑、刷新后建造状态恢复、增量区块重建、
+  手机横屏 844×390 无遮挡、触摸点按放置、双指捏合缩放、桌面与移动端无未捕获异常）。
+  既有单测回归全绿：skeleton 31 / world 37 / materials 30 / seams 18 / stage202b 49 / stage202c 99；
+  14 套业务 flow 本地 0 fail（本地 D1 已按文档顺序补三份增量 SQL，**生产未补**）。
+- 性能（**SwiftShader 软件渲染口径，真机未验收**）：fps 152 / frameMs 1 /
+  DrawCalls 17 / 三角面 41,051 / geometries 25 / textures 58 / chunks 4 / 堆 54.6MB；
+  单次放置只重建 1 个区块；`dist/game.js` 763,833 → 793,390 B（+29,557 B）。
+- 交付文档：`stage20.3a/ARCHITECTURE-203A.md`、`CHANGELOG-203A.md`、`PERF-203A.md`、
+  `ISSUES-203A.md`、`TEST-REPORT.md` + 三张截图。
+- 未解决：旋转只写朝向不改几何（可建造方块目前都是立方体，如实标注）；
+  资源经济与方块目录未入库；双人联网未实现（协议层已就绪）；服务端持久化未接入；
+  真机性能未验收。详见 `stage20.3a/ISSUES-203A.md`。
+
+## 第 20.3A 阶段补充：已部署上线（2026-12-08 19:48 / 20:04 CST）
+
+- 用户指令「部署」（2026-12-08 19:35 CST）。**先更正此前写错的一处结论**：20.2C 其实
+  早已上线——线上版本 `4af36f5c-2832-425e-9e41-418b4e682eec`（2026-12-08 17:03 CST，
+  message "ORBIT 3.0 stage 20.2C entry-copy revision"；前一版 `3469b443` 16:31 CST
+  "20.2C deploy"）。此前文档写"生产仍是 20.2B"是依据过期记录写错的，本节起以实测为准。
+- 上线范围 = 20.3A 建造系统（含 20.2C 全部改动）。**无数据库变更**：生产 D1 的三份增量
+  SQL（`20261207_world_terrain.sql` / `20261207_world_build2.sql` /
+  `20261207_world_yard2.sql`）此前已执行过（world_maps.terrain_json、
+  couple_builds.terrain_json/resources_json/farm_json/dust_* 等列均在，couple_world_archive
+  表存在），重跑会报 duplicate column，故本次未执行任何 SQL。
+- 部署前对账（线上包 vs 本地基线 `f62fc3c` = orbit-3.0 @ 948d52c "20.2C-4"）：
+  - 线上 17:03 那次改了世界页文案，本地仍是旧的"第 20.2B 阶段""猫咪模型无骨骼动画"；
+    但本地代码已支持猫骨骼动画（`src/engine3d/assets/registry.mjs:124`
+    animations:["Idle","Walk","Run"]）→ **以线上文案为准**，阶段号更新为 20.3A。
+  - 女孩登记尺寸：线上 `{x:1.45,y:1.75,z:0.78}`，本地 `{x:1.42,y:1.75,z:0.79}`；
+    实测 GLB 包围盒 1.421×1.754×0.791 → 本地值=实测真值；grep 证实 registry 的 `size`
+    字段运行时未被消费（只有 inspect.mjs 直读 GLB）→ 纯元数据、零运行时影响。
+    按线上值对齐以保证零行为差异，并在 note 里附实测值。
+  - 其余差异是 esbuild 版本不同的压缩产物差异（线上 768,837 B vs 基线重建 763,833 B，
+    字符串字面量集合比对仅上述 2 条不同 → 语义等价）。
+- 备份：`wrangler d1 export waimai-db --remote --output
+  C:\Temp\orbit-backups\backup-pre-deploy-20.3a-20261208.sql`（6,665,774 B，仓库外路径）。
+- 路由安全核对：zone `tiantianhuzhu.top` 现有 32 条 workers 路由，与 wrangler.toml 的
+  32 条 pattern 完全一致 → deploy 不会删路由。
+- 部署（四次，全部 100% 流量；回滚目标 = 部署前线上版本
+  `4af36f5c-2832-425e-9e41-418b4e682eec` = 20.2C）：
+  1. `"ORBIT 3.0 stage 20.3A deploy"` → 42,263.44 KiB（gzip 25,460.50 KiB），
+     **`3d7e9a8e-6f9e-40ea-ad53-cda805ccf0a6`**（19:48 CST）＝20.3A 首发。
+  2. `"…hotfix: enter-world click race fix"` → 42,263.83 KiB（gzip 25,460.40 KiB），
+     **`106ff4f6-c2b1-4cf7-81fd-820b474983cc`**（20:04 CST）＝点击竞态热修。
+  3. `"…hotfix2: CSP beacon + favicon.ico"` → **`232b488f-551c-4874-8372-fb2f0db2fc85`**
+     （20:07 CST）＝CSP 放行 Cloudflare Web Analytics beacon + 新增 `/favicon.ico` 占位路由。
+  4. `"…hotfix3: data-uri favicon on all pages"` → **`ad90ece8-b391-48b2-a574-a1fccf5befb3`**
+     （20:08 CST，**当前生产版本**）＝全部 HTML 页面加 `<link rel="icon" href="data:,">`。
+- **生产实测发现并修复的缺陷**：弱网下首次点「进入世界」被静默吞掉。旧实现是"等
+  /api/world 返回后才 addEventListener"，线上实测按钮 1724 ms 就绪、接口 1938 ms 才返回 →
+  首点丢失，必须再点一次（自动化验收因此超时崩溃）。修复：模块级立即发起 fetchCouple、
+  元素存在即挂监听（不等 DOMContentLoaded）、进入时 await 状态、按钮置灰防重复进入、
+  失败回退落落页可重试；并在 e2e 增加"弱网下首次点击不丢（/api/world 延迟 2.5s）"回归项。
+  修复后本地 e2e 48/0，重新构建（game.js 794,001 B）并再次部署。
+- 线上核验（全部通过）：首页 200（含 `id="lifeGate"` 与「星轨」）；/world 200（16,700 B，
+  含 `id="buildPanel"`、`id="btnBuild"`、含 "20.3A" 文案与新猫文案）；/assets3d/char-boy-v2.glb
+  200；/world/engine3d.js 200 且 794,001 B 与本次构建字节一致；/world/inspect 200；
+  未登录 GET /api/world → 200 `{"ok":true,"state":"guest"}`；/api/couple/me 401；
+  /api/orbit-admin/users 401；错密码登录 401（非 500）；CSP 含 `connect-src 'self' blob:`
+  （20.2C 修复在线）。生产库 users=19、couple_spaces=0 行、world_maps 4 行 → 本次部署未写任何数据。
+- **控制台噪声清零（生产实测发现的两处）**：
+  - Cloudflare Web Analytics 的 beacon（Cloudflare 自动注入 HTML）此前被本站 CSP
+    `script-src 'self' 'unsafe-inline'` 拦掉 → 统计其实一直没跑，且每次打开页面都报 CSP 错误。
+    已在 `src/index.js` 的两处 CSP（SECURITY 默认值 + HOME_CSP）加上
+    `https://static.cloudflareinsights.com`。
+  - `/favicon.ico`：zone 的 32 条 workers 路由里没有它，未匹配路径会落到「页面已迁移」兜底页
+    → 404。Worker 侧新增了 `/favicon.ico` 占位路由（1×1 透明 PNG，workers.dev 生效），
+    但 zone 路由不经过 Worker，故给全部 HTML 页面加 `<link rel="icon" href="data:,">`，
+    浏览器不再请求 `/favicon.ico` → 404 与控制台报错消失。**品牌图标尚未设计，当前是占位**。
+- **生产端到端验收**：同一套 Playwright 用例直接打 `https://tiantianhuzhu.top` → **48 通过 / 0 失败**，
+  含新增的「弱网下首次点击『进入世界』不丢（/api/world 延迟 2.5s）」；桌面端与移动端均
+  **零控制台错误**（本地同套用例也是 48/0）。报告见 `stage20.3a/PRODUCTION-TEST-REPORT.md`。
+- 提交（分支 `feature/20.3a-free-build`）：`f62fc3c` 基线 → `de06f5a` 20.3A 代码 →
+  `0b0d89b` 交付文档 → `64ec02d` 部署前对账 → `96088ec` 点击竞态热修 →
+  `ccb32f4` CSP beacon + favicon 路由 → `51aaa89` data: 占位图标（= 当前生产版本）。
+
+- **仓库与生产的模型资产口径差异（如实记录，需要用户裁决）**：本分支
+  `feature/20.3a-free-build` = 远端 `orbit-3.0`（含 20.2C-rev2 的"用户自制低模"LOD0 48k，
+  资产注册表 version 2.1.0，`char-boy-v2.glb` = 3,260,988 B，旧高模减面版改名
+  `char-*-v2dec.glb` 归档）+ 20.3A 建造系统。而**生产当前跑的是 2.0.0 资产**
+  （`char-boy-v2.glb` = 3,153,916 B）：20.3A 首发部署是拿本地 948d52c 基线整目录上传的，
+  把线上 20.2C-rev2 的 2.1.0 资产一并替换成了基线里的 2.0.0 资产（生产 e2e 48/0、
+  角色渲染正常、无 fallback，故未暴露）。本分支保留远端的 2.1.0 资产，功能与验收一致
+  （本分支单测 build-rules/skeleton 31/world 37/stage202c 106 全绿、e2e 48/0）。
+  **若要让生产与本分支一致（恢复 48k 低模资产），需再部署一次并复跑生产验收**；
+  用户已明确"男孩就用现在部署的"，故部署动作待用户裁决后再执行。
