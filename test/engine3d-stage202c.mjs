@@ -57,11 +57,14 @@ function readGlb(relPath) {
 ok("registry validation clean (20.2C)", validateRegistry().length === 0);
 for (const slot of ["boy", "girl", "cat"]) {
   const def = getAssetDef(CHARACTER_ASSETS[slot]);
-  ok(`slot ${slot} defaults to V2 glb`, def.glb.includes("-v2.glb") && def.version === "2.0.0");
+  // rev2：男孩/女孩 V2 内容换为用户自制低模版，version 2.1.0；
+  // 猫未动，仍为 20.2C 的 2.0.0。
+  const wantVersion = slot === "cat" ? "2.0.0" : "2.1.0";
+  ok(`slot ${slot} defaults to V2 glb`, def.glb.includes("-v2.glb") && def.version === wantVersion);
   ok(`slot ${slot} scale normalized to 1`, def.scale === 1);
   ok(`slot ${slot} lod enabled with 3 files`, !!lodFilesOf(def));
 }
-for (const id of ["char-boy-v1", "char-girl-v1", "pet-cat-v1"]) {
+for (const id of ["char-boy-v1", "char-girl-v1", "pet-cat-v1", "char-boy-v2dec", "char-girl-v2dec"]) {
   const def = getAssetDef(id);
   ok(`${id} archived as dev fallback`, !!def && def.archived === true && typeof def.glb === "string");
 }
@@ -70,8 +73,11 @@ ok("no character slot points at a V1 archive",
 
 // ---- 2) 九件 V2 GLB：结构、预算、片段与登记一致 ----
 const BUDGETS = {
-  "char-boy": { lod: [[20000, 35000], [12000, 20000], [5000, 10000]], height: 1.75, joints: 17 },
-  "char-girl": { lod: [[20000, 35000], [12000, 20000], [5000, 11500]], height: 1.75, joints: 17 },
+  // rev2：男孩/女孩 LOD0 为用户自制低模 48k 原始拓扑（「用户自制
+  // 正式资产例外」，超 20.2C 的 35k 建议上限，用户已确认）；
+  // LOD1/LOD2 由 LOD0 减面派生（24k/12k）。
+  "char-boy": { lod: [[40000, 55000], [18000, 30000], [8000, 16000]], height: 1.75, joints: 17 },
+  "char-girl": { lod: [[40000, 55000], [18000, 30000], [8000, 16000]], height: 1.75, joints: 17 },
   "pet-cat": { lod: [[5000, 12000], [4000, 8000], [2000, 4500]], height: 0.45, joints: 21 }
 };
 for (const [id, b] of Object.entries(BUDGETS)) {
@@ -86,19 +92,25 @@ for (const [id, b] of Object.entries(BUDGETS)) {
     prev = g.tris;
     ok(`${id} LOD${level} single skin with ${b.joints} joints`, g.skins === 1 && g.joints === b.joints);
     ok(`${id} LOD${level} clips match registry`, JSON.stringify(g.clips) === JSON.stringify([...def.animations].sort()));
-    // 高度容差：LOD0/1 ±0.02；LOD2 ±0.05（男孩 LOD2 发梢被减面
-    // 削低约 2% 至 1.717，加工报告已如实记录，非登记误差）。
+    // 高度容差：LOD0/1 ±0.02；LOD2 ±0.05（减面可能微调发梢
+    // 极值点，加工报告如实记录，非登记误差）。
     const hTol = level === 2 ? 0.05 : 0.02;
     ok(`${id} LOD${level} height ~${b.height} & feet at 0`,
       Math.abs(g.height - b.height) < hTol && Math.abs(g.yMin) < 0.01);
     ok(`${id} LOD${level} registry tris annotation matches`, def.lod.tris[level] === g.tris);
   });
 }
-// 女孩 LOD2 = 10,961：源网格多壳拓扑的减面下限（超 9k 目标
-// 上限），在注册表 note 与检验报告中如实记录，此处以 11,500
-// 为文档化上限断言（见 BUDGETS），不粉饰为达标。
-ok("girl LOD2 documented exception stays at the 10,961 floor",
-  readGlb("src/assets3d/char-girl-v2-lod2.glb").tris === 10961);
+// rev2 归档锚点：20.2C 高模减面版（v2dec）六件文件完整保留，
+// 面数与 20.2C 登记一致（男孩 31,000/16,000/7,500；女孩
+// 29,999/16,000/10,961——原「女孩 LOD2 例外」只存在于归档版，
+// 随 rev2 来源变更作废，新版 LOD2 11,999 落在新预算内）。
+for (const [file, tris] of [
+  ["char-boy-v2dec.glb", 31000], ["char-boy-v2dec-lod1.glb", 16000], ["char-boy-v2dec-lod2.glb", 7500],
+  ["char-girl-v2dec.glb", 29999], ["char-girl-v2dec-lod1.glb", 16000], ["char-girl-v2dec-lod2.glb", 10961]
+]) {
+  ok(`archived v2dec ${file} intact at ${tris} tris`,
+    readGlb("src/assets3d/" + file).tris === tris);
+}
 
 // ---- 3) 状态机映射：V2 片段覆盖与缺失清单 ----
 {
