@@ -1,31 +1,38 @@
 # ORBIT 3.0 · 第 20.3B 阶段交付报告
 
 > 主题：建造系统修复与操作体验重构
-> 阶段代号：20.3B（分支 `feature/20.3a-free-build` 的下一批提交）
-> 状态：本地验收进行中；**未授权发布生产环境**（本阶段只提交 PR，不部署）
+> 阶段代号：20.3B
+> 分支：`feature/20.3b-build-fixes`（基于 `feature/20.3a-free-build`）
+> 交付：PR #2 https://github.com/timeismono/orbit-game/pull/2 （OPEN / MERGEABLE，55 文件，+10,301 / −592）
+> 状态：**本地验收全绿**（单元测试 769 条断言 + 20.3B 端到端 36/0 + 20.3A 回归 51/0）；**未授权发布生产环境**（本阶段只提交 PR，不部署）
 
 ---
 
 ## 一、本阶段修改文件清单
 
-> 待最终提交后由 `git diff --stat` 补全（分四组：引擎核心 / 角色运动 / 镜头输入 / 建造规则 / 基岩与服务端）。
+> 对比基线 `feature/20.3a-free-build`：**55 个文件，+10,301 / −592**（新增 12 个源码文件、2 个端到端套件、5 个新单测 + 2 个单测改造、1 份交付报告、1 份 e2e 报告、6 张视觉证据截图）。
+> 完整文件清单：`git diff --name-status feature/20.3a-free-build...feature/20.3b-build-fixes`。
 
 | 组别 | 文件 | 说明 |
 | --- | --- | --- |
 | 配置 | `src/engine3d/config/tuning.mjs`（新增） | 全阶段可调参数集中处 |
-| 状态机 | `src/engine3d/engine/modes.mjs`（新增）、`src/engine3d/client/modes.mjs`（改为 re-export） | 玩家操作状态机 NORMAL/BUILD/DEMOLISH/INTERACT/UI_MODAL |
+| 状态机 | `src/engine3d/engine/modes.mjs`（新增）、`src/engine3d/client/modes.mjs`（新增，re-export） | 玩家操作状态机 NORMAL/BUILD/DEMOLISH/INTERACT/UI_MODAL |
 | 跳跃 | `src/engine3d/character/jump.mjs`（新增） | 五相位跳跃纯逻辑与参数 |
 | 角色 | `src/engine3d/character/index.mjs`、`animation.mjs`、`clipmap.mjs` | 跳跃驱动、动画混合与相位降级 |
-| 物理 | `src/engine3d/physics/index.mjs`、`navigation/index.mjs` | 垂直积分、swept 碰撞、台阶平滑跨越与自动跨越判定 |
+| 物理 | `src/engine3d/physics/index.mjs` | 垂直积分、swept 碰撞、台阶平滑跨越与自动跨越判定（`navigation/index.mjs` 本阶段未改动） |
 | 镜头 | `src/engine3d/camera/index.mjs` | 第一/第三人称、俯视可旋转、碰撞避障 |
-| 输入 | `src/engine3d/client/input.mjs`、`orientation.mjs` | 手势仲裁（点击/拖动/双指）、右键旋转 |
+| 输入 | `src/engine3d/client/input.mjs`、`orientation.mjs` | 手势仲裁（点击/拖动/双指）、右键旋转、悬停预览 |
 | 建造 | `src/engine3d/building/rules.mjs`、`session.mjs`、`preview.mjs`、`picker.mjs`、`protocol.mjs`、`index.mjs` | 六面依附、距离与遮挡、拆除进度、预览生命周期 |
 | 拆除 | `src/engine3d/building/demolition.mjs`（新增）、`effects.mjs`（新增） | 拆除进度机、碎屑/音效/触觉 |
-| 基岩 | `src/engine3d/voxel/blocks.mjs`、`voxel/bedrock.mjs`（新增）、`terrain/*.mjs` | BEDROCK 类型、底基层生成、历史存档补齐 |
-| 服务端 | `src/orbit3-rules.mjs`（新增）、`src/orbit3-store.mjs`（新增）、`src/orbit3-api.mjs`（新增） | 3D 世界服务端权威校验（联网阶段地基） |
-| 引擎核心 | `src/engine3d/engine/index.mjs` | 状态机接线、拆除接线、视角接线、虚空保护、基岩补齐 |
+| 交互 | `src/engine3d/interaction/index.mjs` | 交互距离判定 |
+| 基岩 | `src/engine3d/voxel/blocks.mjs`、`voxel/bedrock.mjs`（新增）、`terrain/{index,home,showcase}.mjs` | BEDROCK 类型、底基层生成、历史存档补齐 |
+| 虚空保护 | `src/engine3d/voxel/void-guard.mjs`（新增） | 就近搜合法站立点 / 回出生点 |
+| 服务端 | `src/orbit3-rules.mjs`（新增）、`src/orbit3-store.mjs`（新增）、`src/orbit3-api.mjs`（新增）、`src/index.js` | 3D 世界服务端权威校验（联网阶段地基）+ 路由 |
+| 引擎核心 | `src/engine3d/engine/index.mjs`、`src/engine3d/dist/game.js` | 状态机接线、拆除接线、视角接线、虚空保护、基岩补齐、重建产物 |
 | HUD | `src/engine3d/ui/index.mjs`、`src/engine3d/client/hud.mjs`、`src/engine3d/client/game.mjs` | 视角切换按钮、拆除按钮、操作模式徽标、准星 |
-| 测试 | `test/engine3d-jump.mjs`、`engine3d-camera.mjs`、`engine3d-input.mjs`、`engine3d-demolition.mjs`、`engine3d-bedrock.mjs`、`orbit3-rules.mjs`、`engine3d-203b-e2e.mjs`（均新增） | 专项自动化测试 |
+| 测试（新增） | `test/engine3d-jump.mjs`(82)、`engine3d-camera.mjs`(70)、`engine3d-input.mjs`(61)、`engine3d-demolition.mjs`(69)、`engine3d-bedrock.mjs`(44)、`orbit3-rules.mjs`(49)、`engine3d-203b-e2e.mjs`(36 项)、`engine3d-203b-shots.mjs`(9 条断言 + 截图) | 专项自动化测试 |
+| 测试（改造） | `test/engine3d-build-rules.mjs`（55 → **120**）、`test/engine3d-world.mjs`（37 → 40，基岩断言）、`test/engine3d-build-e2e.mjs`（48 → 51） | 既有套件随新契约扩写 |
+| 文档与证据 | `stage20.3b/REPORT-203B.md`、`stage20.3b/E2E-REPORT-203B.md`、`stage20.3b/shots/*`（6 张截图 + README） | 交付 11 项文档与视觉证据 |
 
 ---
 
@@ -114,7 +121,7 @@
 | 10 | 第一 / 第三人称切换 | **完成**：正交 `viewMode`（third/first），第一人称眼高 1.62 + 中心准星 + 防穿墙穿地 + 轻晃动 0.018；切换动画 280ms 并保留角色位置朝向；偏好存 `localStorage`（`orbit3d:view-mode`）；横屏 HUD 右上角按钮随状态变文案；两种视角共用同一套玩家状态 / 碰撞 / 建造 / 交互系统 | `camera/index.mjs`、`ui/index.mjs`、`client/hud.mjs`、`engine/index.mjs` | `engine3d-camera`（70）、e2e「10 第一/第三人称可反复切换」 |
 | 11 | 不可破坏基岩层 | **完成**：新增 `BLOCK.BEDROCK = 15`（ID 只追加，旧存档零改动可读）；三套地形 `y=0` 铺基岩；不可破坏 / 不可放置 / 不掉落 / 不进背包 / 无配方 / 有完整碰撞体；禁向基岩下方建造；级联拆除排除基岩；**服务端硬拒**（`BEDROCK_LOCKED`）；历史存档按"挖穿→恢复基岩 / 自建→保留"补齐 | `voxel/blocks.mjs`、`voxel/bedrock.mjs`、`terrain/*.mjs`、`building/rules.mjs`、`src/orbit3-rules.mjs` | `engine3d-bedrock`（44）、`orbit3-rules`（49）、e2e「11 基岩不可破坏」 |
 | 12 | 虚空保护 | **完成**：物理层不再把掉出地图当作接地；引擎层每帧用 `resolveVoidFall` 判定 → 就近螺旋搜索合法站立点（最多 64 格）→ 失败回出生点；恢复动作走 `character.teleport`（会重置跳跃状态机） | `voxel/void-guard.mjs`、`engine/index.mjs`（`_guardVoidFall`）、`physics/index.mjs` | `engine3d-bedrock`（44）、`engine3d-jump`（82） |
-| 13 | 性能与工程约束 | **完成**：体素变更仍走区块级增量（脏区块 + 跨界邻居），不重建整世界；射线是自写 DDA，不遍历场景物体；保留实例化渲染与 LOD 切换（0.25s 节流 + 0.4s 稳定）；未新增常驻定时器；渲染循环单次；未通过关阴影 / 换角色 / 降材质掩盖问题 | `voxel/index.mjs`、`rendering/index.mjs`、`building/rules.mjs`（DDA 迁入且不遍历场景） | e2e 性能采样（fps / drawCalls / triangles / heap）+ 48 项回归 |
+| 13 | 性能与工程约束 | **完成**：体素变更仍走区块级增量（脏区块 + 跨界邻居），不重建整世界；射线是自写 DDA，不遍历场景物体；保留实例化渲染与 LOD 切换（0.25s 节流 + 0.4s 稳定）；未新增常驻定时器；渲染循环单次；未通过关阴影 / 换角色 / 降材质掩盖问题 | `voxel/index.mjs`、`rendering/index.mjs`、`building/rules.mjs`（DDA 迁入且不遍历场景） | e2e 性能采样（fps / drawCalls / triangles / heap）+ 51 项回归 |
 | 14 | 存档兼容与基岩补齐 | **完成**：存档格式仍是 `orbit3d-world/v1`（**零 D1 迁移**）；基岩由种子决定不进存档；历史存档 y=0 按"挖穿→恢复、自建→保留"补齐，且补齐不写进 `edits` | `voxel/bedrock.mjs`、`persistence/index.mjs`、`engine/index.mjs` | `engine3d-bedrock`（44）、e2e「15 刷新后合法建造能恢复」 |
 | 15 | 交付 11 项文档 | **完成**：本报告即交付物（修改文件清单 / 根因分析 / 逐项修复结果 / 配置参数 / 状态机 / 镜头系统 / 放置拆除判定 / 存档兼容与迁移 / 自动化测试结果 / 手机端验收情况 / 未解决问题与建议） | `stage20.3b/REPORT-203B.md` | — |
 
