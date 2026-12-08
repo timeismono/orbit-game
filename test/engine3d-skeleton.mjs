@@ -33,7 +33,8 @@ const IMPLEMENTED_201 = new Set([
   "engine", "rendering", "voxel", "terrain", "physics", "navigation",
   "camera", "character", "interaction", "persistence", "assets", "ui"
 ]);
-const STILL_SKELETON = new Set(["building", "inventory", "multiplayer", "simulation"]);
+// 20.3A：自由建造为真实实现（building 不再是骨架）
+const STILL_SKELETON = new Set(["inventory", "multiplayer", "simulation"]);
 
 let passed = 0;
 function ok(name, cond) {
@@ -63,12 +64,16 @@ const ADVANCED_202B = new Set([
   "engine", "rendering", "voxel", "terrain", "character", "assets", "camera", "ui"
 ]);
 const ADVANCED_202C = new Set(["engine", "terrain", "character", "assets"]);
+// 20.3A：引擎接入建造系统；building 模块本体为真实实现
+const ADVANCED_203A = new Map([["engine", "20.3A"], ["building", "20.3a-free-build"]]);
 ok("implemented modules declare stage 20.1",
   [...IMPLEMENTED_201].every((n) => ADVANCED_202B.has(n) || metas.get(n).stage === "20.1"));
 ok("20.2B advanced modules declare stage 20.2B",
   [...ADVANCED_202B].every((n) => ADVANCED_202C.has(n) || metas.get(n).stage === "20.2B"));
 ok("20.2C advanced modules declare stage 20.2C",
-  [...ADVANCED_202C].every((n) => metas.get(n).stage === "20.2C"));
+  [...ADVANCED_202C].every((n) => ADVANCED_203A.has(n) || metas.get(n).stage === "20.2C"));
+ok("20.3A modules declare their build stage",
+  [...ADVANCED_203A].every(([n, stage]) => metas.get(n).stage === stage));
 ok("untouched modules honestly remain 20.0-skeleton",
   [...STILL_SKELETON].every((n) => metas.get(n).stage === "20.0-skeleton"));
 
@@ -96,9 +101,15 @@ for (const [ns, mod] of Object.entries({ voxel, terrain, physics, navigation, pe
     mod.MODULE && mod.MODULE.name === ns && mod.MODULE.stage === metas.get(ns).stage);
 }
 
-// 骨架模块接口仍显式失败，不冒充实现
-assert.throws(() => building.createBuildSession({}, "x"), (err) => err.code === "NOT_IMPLEMENTED");
-ok("building still throws NOT_IMPLEMENTED (20.2 才开放)", true);
+// 20.3A：building 已从骨架升级为真实实现（自由建造），不再抛
+// NOT_IMPLEMENTED；其余未开放模块仍必须诚实保持骨架。
+ok("building is a real implementation at 20.3A",
+  typeof building.BuildSession === "function" &&
+  building.BUILD_TOOL.PLACE === "place" &&
+  typeof building.createBuildCommand === "function" &&
+  !/NOT_IMPLEMENTED/.test(metas.get("building").text));
+assert.throws(() => multiplayer.joinSession({ coupleId: "x" }), (err) => err.code === "NOT_IMPLEMENTED");
+ok("multiplayer still throws NOT_IMPLEMENTED (未开放)", true);
 
 // 纯逻辑基础行为
 ok("voxel chunkKey is stable", voxel.chunkKey({ x: 1, y: 2, z: 3 }) === "1,2,3" && voxel.CHUNK_SIZE === 16);
@@ -113,7 +124,11 @@ ok("terrain test world size", terrain.TEST_WORLD_SIZE.x === 32 && terrain.TEST_W
   ok("world page loads self-hosted engine bundle", page.includes("/world/engine3d.js"));
   ok("world page has rotate guide + hud slots",
     page.includes('id="guideOverlay"') && page.includes('id="hudCouple"') && page.includes('id="joyBase"'));
-  ok("world page honestly labels unopened building", page.includes("未开放"));
+  ok("world page honestly labels unopened features (联网/资源经济)",
+    page.includes("未开放") && page.includes("双人联网"));
+  ok("world page exposes the 20.3A build controls",
+    page.includes('id="btnBuild"') && page.includes('id="buildPanel"') &&
+    page.includes('id="btnToolPlace"') && page.includes('id="btnUndo"'));
   const inspect = ui.renderInspectPage();
   ok("inspect page wired to its bundle", inspect.includes("/world/engine3d-inspect.js") && inspect.includes('id="fileInput"'));
   const ph = ui.renderWorldPlaceholder();

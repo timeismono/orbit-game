@@ -1,0 +1,75 @@
+# ORBIT 3.0 · 第 20.3A 阶段 · 未解决问题与后续建议
+
+记录时间：2026-12-08 19:30（北京时间）
+阶段状态：本地完成、真实可操作、**未部署**
+
+---
+
+## 一、本阶段未解决的问题（按优先级）
+
+### P0 · 必须由用户决策或外部条件才能推进
+
+| # | 问题 | 现状 | 需要什么 |
+| --- | --- | --- | --- |
+| 1 | **20.2C 未部署** | 生产仍是 20.2B `5c878ffa`（2026-12-08 08:09 CST）。20.2C 的 CSP `connect-src 'self' blob:` 修复**没有上线**，V2 角色在线上仍是黑材质风险（V1 GLB 无内嵌贴图才没暴露） | 用户单独授权后部署；发布前 `wrangler d1 export` 备份 |
+| 2 | **GitHub 无法直连** | github.com 直连 000；iKuuuVPN 代理节点 502；Node fetch ECONNRESET；`git ls-remote` TLS 失败。本阶段成果只能交付在本地副本 | 用户提供可用的代理/节点 + 对 `orbit-game` 有 Contents:Read and write 的令牌（建议存仓库外文件，不要贴聊天） |
+| 3 | **男孩 LOD0 45k 候选 B 未落地** | 用户已裁决换成 `char-boy-v2-lod0b45k.glb`（3,865,616 B，源在仓库外 `~/workspace/orbit-model-v2/out/`），本机扫描 C:\Users、D:\、Downloads、桌面、.marvis、D:\ChatGPT 均未找到该 GLB（只有对比图 `stage20.3c/cmp-boy-lod0b45k.png`） | 用户提供该 GLB 文件 |
+| 4 | **真机性能未验收** | 全部性能数字为 SwiftShader 软件渲染口径 | 用户用真机跑 `/world` 验收帧率与内存 |
+
+### P1 · 阶段内可继续做，但不阻塞验收
+
+| # | 问题 | 说明 |
+| --- | --- | --- |
+| 5 | **旋转不改变几何** | 当前可建造方块全是立方体，`rot` 只写进命令与预览朝向指示，几何不变。这是如实实现，不是伪装；等有非立方体方块（斜面/台阶/薄板）时才会产生可见差异 |
+| 6 | **资源经济未开放** | 放置不消耗星尘、不受仓库上限约束。协议层已留 `blockId`/`expectedBlockId`，接入经济系统时应在服务端 `validateBuildCommand` 里加"余额校验"，客户端绝不算账 |
+| 7 | **方块清单写死在代码里** | `buildableBlockIds()` 是静态数组 + `blocks.mjs` 的 DEFS，没有数据库表。下一阶段应落一张 `orbit3_block_catalog`（可用/价格/解锁条件/形状） |
+| 8 | **存档随编辑数线性膨胀** | `edits` Map 存 "x,y,z"→id。长期应改存区块级二进制差分 |
+| 9 | **级联拆除上限 512** | 超出上限的悬空结构需要多次操作 |
+| 10 | **建造未与画质自动联动** | 低端机上建议进入建造模式自动降画质，目前是手动三档 |
+| 11 | **多端同步仍是 2D 格子** | `src/room.js` 与 master 逐字节相同，实时同步仍传 mapId + x/y + pose/facing；3D 位置与建造事件没有同步通道 |
+| 12 | **服务端持久化未接入** | `orbit3_worlds` / `orbit3_chunks` / `orbit3_entities` 三张表只在本地 D1 验证过，`LocalWorldStore` 仍是 localStorage |
+| 13 | **`GET /api/world/map` 仍返回 2.5D 格子** | 只读面，无页面消费，属于遗留 |
+
+---
+
+## 二、下一阶段建议（20.3B 候选，按建议顺序）
+
+1. **接服务端持久化**：`orbit3_worlds`（revision 乐观锁）+ `orbit3_chunks`（区块差分），
+   把 `LocalWorldStore` 抽象成 `WorldStore` 接口，本地与服务端各一实现。
+2. **把建造命令真正接到 DO 房间**：`BuildSession.onCommand` 已经是标准化出口，
+   直接广播 `{opId, type, x,y,z, blockId, rot, baseVersion}`；
+   远端侧用 `applyRemote` + `CommandLedger` 做幂等，冲突返回 `VERSION_CONFLICT` 让客户端重取。
+   规则层是纯逻辑，可在 Worker 侧复用同一份 `validateBuildCommand` 做服务端复算。
+3. **方块目录入库**：`orbit3_block_catalog` + 经济校验（服务端算余额，客户端只显示）。
+4. **非立方体方块**：把 `GRASS_SLOPE` / `STONE_STEPS` 从 `previewOnly` 升级为真实实体，
+   让旋转与朝向产生可见几何差异；注意保持"预览形态不得宣称可通行"的纪律。
+5. **真机性能矩阵**：重建 + 大量方块（1k / 5k / 20k）下的 DrawCall、帧时、内存，
+   写入 `stage20.3b/PERF.md`。
+6. **建造与剧情耦合**：家园分区（`world_life_places`）与建造区域做空间约束。
+
+---
+
+## 三、需要用户知悉的三件事
+
+1. **误关用户 Edge 窗口**：排障期间为清理卡死的无头 Edge，我执行过
+   `Stop-Process -Name msedge -Force`，把用户自己正在使用的 Edge 窗口（pid 32348，
+   含 GitHub `orbit-game` 标签页）一并关闭了。Edge 通常会恢复会话，但如有未保存内容请检查。
+   之后已改为按 PID 精确处理。
+2. **本地 D1 补了迁移**：为了让 `build-flow` 回归通过，我在**本地** D1 按文档顺序应用了
+   `db/20261207_world_terrain.sql` → `20261207_world_build2.sql` → `20261207_world_yard2.sql`
+   （均为 `ALTER TABLE ADD COLUMN`，无 DROP/DELETE）。**生产库仍未应用这三份增量**，
+   等用户授权部署时再按同样顺序执行，且每条只能成功跑一次。
+3. **测试辅助脚本**：`test/support/fetch-retry.cjs` 是为本地 workerd 关闭 keep-alive
+   导致的偶发 `ECONNRESET` 加的退避重试垫片，**只对连接层错误重试**，
+   业务 4xx/5xx 原样返回，不改变任何业务断言。
+
+---
+
+## 四、明确没有做的事（红线）
+
+- 未部署任何内容到生产（生产仍是 20.2B `5c878ffa`）
+- 未修改 `db/*.sql`、`wrangler.toml`、路由与 `dist` 的下发规则
+- 未删除任何既有角色、材质、地形、资产或测试
+- 未新增 `tiantianhuzhu.top/*` 路由，未把 `/api/admin*` 交给本 Worker
+- `LOCAL_AUTH` 仍只存在于本地启动命令，未写入任何配置文件
+- 未把任何令牌、密钥、账号写入仓库

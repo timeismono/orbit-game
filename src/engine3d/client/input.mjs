@@ -4,6 +4,8 @@
 // - 左下虚拟摇杆（多点触控独立 pointerId，与镜头拖拽并行）
 // - 空白区单指拖拽旋转镜头（俯视模式为平移）、双指捏合缩放
 // - 点按（短时、小位移）与拖拽按阈值分离：点按 -> 点击寻路
+// - 建造模式（20.3A）：命中方块的单指拖拽 -> 连续放置/拆除，
+//   不会旋转镜头；双指仍为缩放；未命中方块时才允许转镜头
 // - PC：WASD/方向键移动、Shift 奔跑、空格跳跃、1/2/3 镜头、
 //   R 复位镜头、鼠标拖拽旋转、滚轮缩放；自由模式 WASD 移镜头
 // 全部监听登记在册，dispose 时逐一移除（多次进出无泄漏）。
@@ -30,6 +32,7 @@ export class InputManager {
     this._joyPointer = null;
     this._lookPointers = new Map(); // pointerId -> {x, y, startX, startY, startT, moved}
     this._pinchDist = 0;
+    this._paintKey = null; // 建造涂抹：上一次落地的目标格
     this._keys = new Set();
     this._disposed = false;
     this._attach();
@@ -97,13 +100,31 @@ export class InputManager {
   }
 
   // ---------- 镜头手势 / 点按 ----------
+  _ndc(e) {
+    const rect = this.surface.getBoundingClientRect();
+    return {
+      x: ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      y: -(((e.clientY - rect.top) / rect.height) * 2 - 1)
+    };
+  }
+
   _pointerDown(e) {
     if (e.target !== this.surface && !this.surface.contains(e.target)) return;
     // 只处理画布空白区：HUD 控件有自己的处理且会 stopPropagation
     if (e.target.closest && e.target.closest("[data-hud]")) return;
+    const buildOn = !!(this.engine.build && this.engine.build.enabled);
+    // 建造模式：命中方块 -> 涂抹手势（不旋转镜头）；未命中 -> 允许转镜头
+    let paint = false;
+    if (buildOn) {
+      const hit = this.engine.probeBuildHit(this._ndc(e));
+      if (hit) {
+        paint = true;
+        this.engine.beginBuildGesture();
+      }
+    }
     this._lookPointers.set(e.pointerId, {
       x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY,
-      startT: performance.now(), moved: 0
+      startT: performance.now(), moved: 0, paint
     });
     if (this._lookPointers.size === 2) {
       const [p1, p2] = [...this._lookPointers.values()];
@@ -127,6 +148,18 @@ export class InputManager {
       this._pinchDist = dist;
       return;
     }
+    // 建造涂抹：命中目标格变化才落地，镜头保持不动
+    if (p.paint && this.engine.build && this.engine.build.enabled) {
+      const res = this.engine.updateBuildPreview(this._ndc(e));
+      if (res && res.cell) {
+        const key = `${res.cell.x},${res.cell.y},${res.cell.z}`;
+        if (key !== this._paintKey) {
+          this._paintKey = key;
+          this.engine.handleBuildAction(this._ndc(e), { continuous: true });
+        }
+      }
+      return;
+    }
     if (cc.mode === "overhead") {
       const scale = this.engine.cameraController.overheadHeight / Math.max(200, this.surface.clientHeight);
       cc.pan(-dx * scale, -dy * scale);
@@ -141,13 +174,16 @@ export class InputManager {
     this._lookPointers.delete(e.pointerId);
     if (this._lookPointers.size < 2) this._pinchDist = 0;
     const dt = performance.now() - p.startT;
-    if (dt <= TAP_MAX_MS && p.moved <= TAP_MAX_PX && this._lookPointers.size === 0) {
-      const rect = this.surface.getBoundingClientRect();
-      const ndc = {
-        x: ((e.clientX - rect.left) / rect.width) * 2 - 1,
-        y: -(((e.clientY - rect.top) / rect.height) * 2 - 1)
-      };
-      this.onTap(ndc);
+    const isTap = dt <= TAP_MAX_MS && p.moved <= TAP_MAX_PX && this._lookPointers.size === 0;
+    // 建造模式：单击直接落地一次（涂抹已落地的格子不重复处理）
+    if (p.paint && this.engine.build && this.engine.build.enabled) {
+      if (isTap) this.engine.handleBuildAction(this._ndc(e), { continuous: false });
+      this.engine.endBuildGesture();
+      this._paintKey = null;
+      return;
+    }
+    if (isTap) {
+      this.onTap(this._ndc(e));
     }
   }
 

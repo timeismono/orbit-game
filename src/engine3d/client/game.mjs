@@ -112,6 +112,11 @@ async function enterWorld() {
         if (type === "context-lost") $("contextOverlay").hidden = false;
         if (type === "context-restored") { $("contextOverlay").hidden = true; hud.toast("画面已恢复", "info"); }
         if (type === "tick") debugPanel.update(engine.debugSnapshot());
+        if (type === "build-mode") {
+          $("buildPanel").hidden = !payload.enabled;
+          $("btnBuild").classList.toggle("on", !!payload.enabled);
+          $("hotbar").style.opacity = payload.enabled ? "1" : ".72";
+        }
       },
       onFrame: (dt) => { if (input) input.updateFreeCamera(dt); }
     });
@@ -137,10 +142,25 @@ async function enterWorld() {
   window.__orbit3dInput = input;
 
   // HUD 接线
-  buildHotbar(hud);
+  buildHotbar(hud, engine);
   $("btnJump").addEventListener("pointerdown", (e) => { e.preventDefault(); input.pressJump(); });
   $("btnInteract").addEventListener("click", () => engine.interactAhead());
-  $("btnBuild").addEventListener("click", () => hud.toast("建造功能尚未开放（后续阶段），当前为未开放状态", "warn"));
+  $("btnBuild").addEventListener("click", () => {
+    const on = engine.toggleBuildMode();
+    hud.toast(on ? "已进入建造模式：拖动方块表面放置，拖空白处转镜头" : "已退出建造模式", "info");
+  });
+  for (const btn of document.querySelectorAll("#buildPanel [data-tool]")) {
+    btn.addEventListener("click", () => {
+      engine.setBuildTool(btn.dataset.tool);
+      for (const b of document.querySelectorAll("#buildPanel [data-tool]")) b.classList.toggle("on", b === btn);
+    });
+  }
+  $("btnRotate90").addEventListener("click", () => {
+    engine.rotateBuild();
+    hud.toast("朝向已旋转 90°", "info", 1200);
+  });
+  $("btnUndo").addEventListener("click", () => engine.undoBuild());
+  $("btnRedo").addEventListener("click", () => engine.redoBuild());
   $("btnExit").addEventListener("click", exitWorld);
   $("btnSettings").addEventListener("click", () => {
     const panel = $("settingsPanel");
@@ -190,7 +210,7 @@ async function enterWorld() {
   hud.toast("点按地面可自动寻路 · 拖动空白处旋转镜头", "info", 3400);
 }
 
-function buildHotbar(hud) {
+function buildHotbar(hud, engine) {
   const bar = $("hotbar");
   const colors = {
     grass: "#77b255", dirt: "#8a6844", stone: "#8d8d94", sand: "#e3d29b",
@@ -206,13 +226,30 @@ function buildHotbar(hud) {
     slot.style.background = colors[def.id] || "#888";
     slot.textContent = def.name;
     slot.setAttribute("data-hud", "");
-    slot.addEventListener("click", () => hud.toast("建造功能尚未开放，快捷栏当前仅展示方块目录", "warn"));
+    slot.dataset.blockId = String(id);
+    slot.addEventListener("click", () => {
+      if (!engine.setBuildBlock(id)) {
+        hud.toast(`${def.name} 暂不可建造`, "warn");
+        return;
+      }
+      engine.setBuildTool("place");
+      for (const b of document.querySelectorAll("#hotbar .slot")) b.classList.toggle("on", b === slot);
+      for (const b of document.querySelectorAll("#buildPanel [data-tool]")) {
+        b.classList.toggle("on", b.dataset.tool === "place");
+      }
+      if (!engine.build.enabled) {
+        engine.setBuildMode(true);
+        $("buildPanel").hidden = false;
+        $("btnBuild").classList.add("on");
+      }
+      hud.toast(`已选择 ${def.name}`, "info", 1200);
+    });
     bar.appendChild(slot);
   }
-  const note = document.createElement("span");
-  note.className = "hb-note";
-  note.textContent = "建造未开放";
-  bar.appendChild(note);
+  // 注意：不要往快捷栏行里再塞任何文字节点。快捷栏是居中的 flex 行，
+  // 右端会伸到右下角操作按钮（#hudActions / #btnBuild）下面，
+  // 那样既挡住真人点按建造按钮，也会让自动化点击被判为被遮挡。
+  // 操作提示统一放在建造面板的 #buildHint 里。
 }
 
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);

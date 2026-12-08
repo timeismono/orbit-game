@@ -41,6 +41,7 @@ const GAME_CSS = `
     border-radius: 999px; background: linear-gradient(180deg, #ffd98a, #f0b85c); color: #3a2a10;
     font-weight: 700; cursor: pointer; box-shadow: 0 8px 24px rgba(0,0,0,.35); min-height: 48px; }
   #enterBtn:active { transform: translateY(1px); }
+  #enterBtn:disabled { opacity: .55; cursor: default; box-shadow: none; transform: none; }
   #landing nav { margin-top: 1.4rem; display: flex; gap: 1.2rem; justify-content: center; flex-wrap: wrap; }
   #landing nav a { color: #a7d08a; font-size: .92rem; }
   .stage-note { margin-top: 1.2rem; font-size: .8rem; color: #8fa583; line-height: 1.7; }
@@ -88,6 +89,16 @@ const GAME_CSS = `
     border: 1.5px solid rgba(255,255,255,.5); pointer-events: none; }
   #hudActions { position: absolute; right: calc(16px + env(safe-area-inset-right));
     bottom: calc(20px + env(safe-area-inset-bottom)); display: flex; align-items: flex-end; gap: 10px; }
+  /* 窄屏 / 矮屏：右下角操作键与居中快捷栏会撞在一起（快捷栏右端会盖住「建造」键），
+     把操作键整体抬到快捷栏上方一行，横屏手机与窄桌面都留出可点区域。 */
+  @media (max-width: 1100px), (max-height: 470px) {
+    #hudActions { bottom: calc(84px + env(safe-area-inset-bottom)); }
+  }
+  /* 竖屏窄手机：摇杆占左下，快捷栏与建造面板依次上移，互不遮挡。 */
+  @media (max-width: 700px) {
+    #hotbar { bottom: calc(160px + env(safe-area-inset-bottom)); max-width: calc(100vw - 32px); }
+    #buildPanel { bottom: calc(232px + env(safe-area-inset-bottom)); }
+  }
   .act-btn { width: 58px; height: 58px; border-radius: 50%; border: 1px solid rgba(255,255,255,.2);
     background: rgba(20,32,22,.55); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
     color: #eef5e6; font-size: .8rem; cursor: pointer; position: relative; }
@@ -95,11 +106,22 @@ const GAME_CSS = `
   .act-btn .tag { position: absolute; top: -7px; right: -10px; background: #8a6d3b; color: #ffe9b8;
     font-size: .6rem; padding: 1px 6px; border-radius: 999px; }
   #hotbar { position: absolute; left: 50%; transform: translateX(-50%);
-    bottom: calc(14px + env(safe-area-inset-bottom)); display: flex; gap: 6px; padding: 7px 9px; align-items: center; }
+    bottom: calc(14px + env(safe-area-inset-bottom)); display: flex; gap: 6px; padding: 7px 9px; align-items: center;
+    max-width: calc(100vw - 200px); overflow-x: auto; scrollbar-width: none; }
+  #hotbar::-webkit-scrollbar { display: none; }
   .slot { width: 40px; height: 40px; border-radius: 10px; border: 1.5px solid rgba(255,255,255,.22);
     display: flex; align-items: flex-end; justify-content: center; font-size: .58rem; color: #fff;
     text-shadow: 0 1px 3px rgba(0,0,0,.7); padding-bottom: 3px; cursor: pointer; }
-  #hotbar .hb-note { font-size: .68rem; color: #ffd98a; margin-left: 4px; white-space: nowrap; }
+  .slot.on { border-color: #f0b85c; box-shadow: 0 0 0 2px rgba(240,184,92,.45); }
+  .slot.on::after { content: ""; position: absolute; }
+  #hotbar .slot { flex: 0 0 auto; }
+  #buildPanel { position: absolute; left: 50%; transform: translateX(-50%);
+    bottom: calc(66px + env(safe-area-inset-bottom)); display: flex; gap: 6px; padding: 7px 9px; align-items: center; }
+  #buildPanel[hidden] { display: none; }
+  .build-btn { min-width: 44px; min-height: 44px; padding: 0 12px; border-radius: 10px; cursor: pointer;
+    border: 1px solid rgba(255,255,255,.22); background: rgba(255,255,255,.08); color: #eef5e6; font-size: .8rem; }
+  .build-btn.on { background: #f0b85c; color: #3a2a10; border-color: transparent; font-weight: 700; }
+  #buildHint { font-size: .7rem; color: #cfe0c0; max-width: 46vw; line-height: 1.5; }
   #hudToast { position: absolute; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom));
     transform: translateX(-50%) translateY(8px); padding: 9px 18px; border-radius: 999px;
     font-size: .85rem; opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none;
@@ -134,7 +156,7 @@ export function renderWorldPage() {
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8">
+<meta charset="utf-8"><link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ORBIT 3.0 · 我们的小世界</title>
 <style>${SHARED_CSS}${GAME_CSS}</style>
@@ -143,7 +165,7 @@ export function renderWorldPage() {
 <div id="landing">
   <main>
     <h1>ORBIT 3.0 · 我们的小世界</h1>
-    <p class="sub">实时 3D 体素世界（第 20.2C 阶段：新一代正式角色、骨骼动画与家园测试地图）</p>
+    <p class="sub">实时 3D 体素世界（第 20.3A 阶段：新一代正式角色、骨骼动画、自由建造与家园测试地图）</p>
     <p id="landingStatus">正在确认登录状态…</p>
     <button id="enterBtn" type="button">进入世界</button>
     <nav>
@@ -159,7 +181,8 @@ export function renderWorldPage() {
     <p class="stage-note">地形已接入软陶风材质图集（非占位色）；男孩、女孩与猫咪为我们自制的
     正式 3D 模型，经资产注册表接入：角色带骨骼动画（待机/行走/奔跑/跳跃/挥手），
     猫咪「蓝铃」同样带骨骼动画（待机/行走/奔跑），会在家园里闲逛、跟随并回到猫屋（均为本地行为，不联网同步）。三个世界（家园/验收/测试）
-    均为本地场景，与情侣真实存档隔离。自由建造、资源经济与双人联网尚未开放，界面中会明确标注「未开放」。</p>
+    均为本地场景，与情侣真实存档隔离。自由建造（第 20.3A 阶段：放置/拆除/旋转、连续涂抹、撤销重做）
+已开放，资源经济与双人联网尚未开放，界面中会明确标注「未开放」。</p>
   </main>
 </div>
 
@@ -209,9 +232,18 @@ export function renderWorldPage() {
     </div>
     <div id="joyBase" class="glass" data-hud><div id="joyKnob"></div></div>
     <div id="hudActions" data-hud>
-      <button class="act-btn" id="btnBuild" type="button">建造<span class="tag">未开放</span></button>
+      <button class="act-btn" id="btnBuild" type="button">建造</button>
       <button class="act-btn" id="btnInteract" type="button">交互</button>
       <button class="act-btn big" id="btnJump" type="button">跳跃</button>
+    </div>
+    <div id="buildPanel" class="glass" data-hud hidden>
+      <button class="build-btn on" id="btnToolPlace" type="button" data-tool="place">放置</button>
+      <button class="build-btn" id="btnToolRemove" type="button" data-tool="remove">拆除</button>
+      <button class="build-btn" id="btnToolRotate" type="button" data-tool="rotate">转向</button>
+      <button class="build-btn" id="btnRotate90" type="button">旋 90°</button>
+      <button class="build-btn" id="btnUndo" type="button">撤销</button>
+      <button class="build-btn" id="btnRedo" type="button">重做</button>
+      <span id="buildHint">建造模式：点按方块表面放置，拖动可连续放置；快捷栏点按切换方块</span>
     </div>
     <div id="hotbar" class="glass" data-hud></div>
     <div id="hudToast" class="glass"></div>
@@ -275,7 +307,7 @@ export function renderInspectPage() {
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8">
+<meta charset="utf-8"><link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ORBIT 3.0 · GLB 模型检验工具</title>
 <style>${SHARED_CSS}${INSPECT_CSS}</style>
@@ -320,7 +352,7 @@ export function renderWorldPlaceholder() {
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8">
+<meta charset="utf-8"><link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ORBIT 3.0 · 开发中</title>
 <style>
