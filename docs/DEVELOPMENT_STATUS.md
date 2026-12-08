@@ -991,3 +991,43 @@ MD5 与本地 home.html 一致；/login 200。
   stage202c 106 / materials 30 / seams 18 **全绿**；本地 e2e **48/0**
   （实体快照 `assetVersion: 2.1.0`、`animMode: clips`、`placeholder: false`、
   `fallback: false`；fps 167 / drawCalls 17 / 三角面 46,589 / 堆 58.4 MB）。
+
+### rev3 部署上线（用户 2026-12-08 21:49 授权，21:53 完成）
+
+- **上线范围**：把用户自制男孩/女孩模型（资产版本 2.1.0）正式推到生产，
+  同时完成 Worker 打包瘦身。**不执行任何 SQL**（三份增量 SQL 早已在生产执行过，
+  重跑会报 duplicate column）；生产库 users=19 / couple_spaces=0 / world_maps=4
+  部署前后一致，未写入任何数据。
+- **部署前备份**：`wrangler d1 export waimai-db --remote --output
+  C:\Temp\orbit-backups\backup-pre-deploy-rev3-20261208.sql` → 6,666,002 B
+  （仓库外路径）。
+- **部署**：`wrangler deploy --message "ORBIT 3.0 stage 20.3A rev3: user-authored
+  boy/girl models (2.1.0) + bundle trim to 9 models"` → **Total Upload
+  17,384.21 KiB / gzip 12,537.18 KiB**，上传 7.45 s，**Current Version ID
+  `8c05f110-4622-433a-852b-0f8002f4c21f`**（2026-12-08 21:53 CST，100% 流量）。
+  对比 20.3A 版 42,263.44 KiB / gzip 25,460.50 KiB → **包体降约 59%**。
+  **回滚目标 = 部署前线上 `ad90ece8-b391-48b2-a574-a1fccf5befb3`（20.3A hotfix3）**。
+- **生产核验（全部通过）**：
+  - `/assets3d/char-boy-v2.glb` = **3,260,988 B**、`char-girl-v2.glb` =
+    **3,006,852 B**（= 用户原件对应资产，2.1.0）；六档 LOD 与猫三档全部 200；
+    归档 `char-boy-v1.glb` → 405（已不在白名单，符合预期）。
+  - `/world/engine3d.js` = **799,653 B**，与本地构建逐字节一致。
+  - 首页 200（`id="lifeGate"`、「星轨」）、`/world` 200（16,731 B，含
+    `id="buildPanel"` / `id="btnBuild"` / 20.3A 文案）、`/world/inspect` 200。
+  - 未登录 `GET /api/world` → 200 `state: guest`；`/api/couple/me` → 401；
+    `/api/orbit-admin/users` → 401；错密码登录 → 401（非 500）。
+  - CSP = `default-src 'self'; script-src 'self' 'unsafe-inline'
+    https://static.cloudflareinsights.com; … connect-src 'self' blob:; …`。
+  - 已知残留（非本次引入）：zone 不经过 Worker，`/favicon.ico` 仍 404，
+    但所有 HTML 页已用 `<link rel="icon" href="data:,">`，浏览器不再请求它。
+- **生产端到端验收**：同一套 Playwright 打 `https://tiantianhuzhu.top`
+  → **48 通过 / 0 失败**，桌面与移动端零控制台错误；用例中的实体快照
+  `assetId: "char-boy"`、`assetVersion: "2.1.0"`、`animMode: "clips"`、
+  `placeholder: false`、`fallback: false` → **生产跑的就是用户这组模型，
+  骨骼动画正常**。报告 `stage20.3a/PRODUCTION-TEST-REPORT.md`，
+  截图 `stage20.3a/PRODUCTION-20.3a-{final,house,mobile-landscape}.png`。
+- **提交链（分支 `feature/20.3a-free-build`）**：`f62fc3c` 基线 → `de06f5a`
+  20.3A 代码 → `0b0d89b` 文档 → `64ec02d` 部署前对账 → `96088ec` 点击竞态热修 →
+  `ccb32f4` CSP beacon + favicon → `51aaa89` data: 图标 → `8ee14d1` 部署收尾文档 →
+  `8d2dbe6` 生产截图 → `a98d1f2` 合并到远端 orbit-3.0 → **`6410314` rev3**
+  （模型复核 + 打包瘦身 + 文档 + 工具补录）→ 部署收尾提交。

@@ -28,6 +28,23 @@
 - **验收**：单测 55/31/37/49/106/30/18 全绿；本地 e2e **48/0**
   （实体快照 `assetVersion: 2.1.0`、`animMode: clips`、
   `placeholder: false`）。
+- **已部署上线**（用户 2026-12-08 21:49 授权）：生产 Worker 版本
+  **`8c05f110-4622-433a-852b-0f8002f4c21f`**（21:53 CST），
+  上传包 **17,384.21 KiB（gzip 12,537.18 KiB）**，较 20.3A 版的
+  42,263.44 KiB（gzip 25,460.50 KiB）**降约 59%**。**无数据库变更**
+  （未执行任何 SQL），部署前备份
+  `C:\Temp\orbit-backups\backup-pre-deploy-rev3-20261208.sql`（6,666,002 B）。
+  回滚目标 = 部署前线上版本 `ad90ece8-b391-48b2-a574-a1fccf5befb3`。
+  生产核验：`/assets3d/char-boy-v2.glb` = 3,260,988 B、
+  `char-girl-v2.glb` = 3,006,852 B（= 用户原件对应资产）、
+  六档 LOD + 猫三档全部 200、归档 `char-boy-v1.glb` → 405、
+  `/world/engine3d.js` = 799,653 B（与本地构建逐字节一致）、
+  未登录 `/api/world` → `state: guest`、`/api/couple/me` 与
+  `/api/orbit-admin/users` → 401、错密码登录 → 401（非 500）、
+  CSP 含 `connect-src 'self' blob:` 与 `static.cloudflareinsights.com`、
+  生产库 users=19 / couple_spaces=0 / world_maps=4 未变。
+  **生产端到端验收 48/0**（同一套 Playwright 打 `https://tiantianhuzhu.top`，
+  报告 `stage20.3a/PRODUCTION-TEST-REPORT.md`）。
 - 生产环境此前跑的是 20.2C 高模减面版（31k 面），
   **用户这组低模模型直到本次才真正进生产**。
 
