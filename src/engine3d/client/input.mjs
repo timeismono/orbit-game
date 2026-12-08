@@ -354,7 +354,12 @@ export class InputManager {
 
   _pointerMove(e) {
     const p = this._pointers.get(e.pointerId);
-    if (!p) return;
+    if (!p) {
+      // 没有按下的指针 = 桌面端「悬停」：建造模式下也要实时显示放置预览，
+      // 否则玩家必须按住鼠标才能看到幽灵方块（20.3A 的老实现同样缺这一环）。
+      this._hoverBuildPreview(e);
+      return;
+    }
     const dx = e.clientX - p.x;
     const dy = e.clientY - p.y;
     p.x = e.clientX; p.y = e.clientY;
@@ -418,6 +423,17 @@ export class InputManager {
     if (!this.engine.build || !this.engine.build.enabled) return;
     if (!this._acceptsBuildInput()) return;
     this.engine.updateBuildPreview(this._ndc(e));
+  }
+
+  /**
+   * 桌面端悬停预览：鼠标没有按键时也要跟随光标显示放置目标。
+   * 只在「鼠标 + 无按键 + 建造模式 + 接受建造输入」时触发，
+   * 触屏（pointerType=touch）不触发，避免与长按拆除/拖动手势抢输入。
+   */
+  _hoverBuildPreview(e) {
+    if (e.pointerType && e.pointerType !== "mouse") return;
+    if (e.buttons) return;
+    this._refreshBuildPreview(e);
   }
 
   // ---------- 拆除长按 ----------

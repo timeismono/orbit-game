@@ -107,7 +107,7 @@
 | 3 | 统一距离限制 | **完成**：放置 5 / 拆除 4 / 交互 2 全部读 `TUNING.range`；距离按角色与目标格的三维实际距离（含垂直分量，`verticalWeight=1`）；拆除必须视线可达（禁穿墙拆）；视线射线从角色**眼高**出发，避免站在台阶上时误判身边地面方块被遮挡；超范围给明确文案；服务端同样按真值位置校验 | `building/rules.mjs`（`distanceToCell/withinReach/isOccluded`）、`engine/index.mjs`（`_buildErrorText`）、`src/orbit3-rules.mjs` | `engine3d-build-rules`（120）、`orbit3-rules`（49）、e2e「3 超远不能拆」 |
 | 4 | 禁止虚空放置 | **完成**：改为**六面邻接**判定（`ATTACH_DIRS` 含正上方），目标格只要与任一实体方块六向相邻即可放置；虚空（六向皆空）一律拒绝；不再使用"下方是否有方块"的一刀切 | `building/rules.mjs`（`hasNeighborSupport`）、`building/session.mjs` | `engine3d-build-rules`（120）、e2e「4 虚空不能放」「7 独立方块下方可建」 |
 | 5 | 降低拆除速度 | **完成**：长按进度系统（草 .45 / 泥土 .55 / 木材 .75 / 普通石材 1.05 / 坚硬石材 1.4 / 基岩 ∞）；长按达时长才拆除；进度环 + 破损 + 6 片碎屑 + 音效 + 触觉 + 消失动画；松开/换目标/超距/退模式/版本变化即取消 | `building/demolition.mjs`、`building/effects.mjs`、`engine/index.mjs`、`ui/index.mjs` | `engine3d-demolition`（69）、e2e「5 长按拆除有进度」 |
-| 6 | 修放置框滞留 | **完成**：预览对象全局只维护一组（ghost/outline/face/rotMark/ring/grid 各一实例），颜色取自 `TUNING.preview`；目标变化立即更新；无合法命中立即隐藏；切物品/退建造/切地图/放置成功后重置；`dispose()` 释放几何体与材质；拆除进行中不刷新放置预览 | `building/preview.mjs`、`engine/index.mjs`（`_exitBuildState`） | `engine3d-build-rules`（120）、e2e「6 快速转视角无放置框残留」 |
+| 6 | 修放置框滞留 | **完成**：预览对象全局只维护一组（ghost/outline/face/rotMark/ring/grid 各一实例），颜色取自 `TUNING.preview`；目标变化立即更新；无合法命中立即隐藏；切物品/退建造/切地图/放置成功后重置；`dispose()` 释放几何体与材质；拆除进行中不刷新放置预览；**桌面端悬停即实时预览**（此前只有按住拖动时才刷新） | `building/preview.mjs`、`engine/index.mjs`（`_exitBuildState`/`clearBuildPreview`）、`client/input.mjs`（`_hoverBuildPreview`） | `engine3d-build-rules`（120）、e2e「6 快速转视角无放置框残留」、`stage20.3b/shots/` |
 | 7 | 完善六面放置 | **完成**：命中面法向量 → 相邻格坐标 → 整数 + inBounds 校验；点方块底面 → 在其下方放置合法（`(5,3,5)` 底面 → `(5,2,5)`）；悬挑/桥梁/多层/屋顶/倒置阶梯均可建；家具类特殊形状按自身连接规则 | `building/rules.mjs`、`building/picker.mjs` | `engine3d-build-rules`（120）、e2e「7 下方一格再放」 |
 | 8 | 重建操作状态机 | **完成**：NORMAL/BUILD/DEMOLISH/INTERACT/UI_MODAL 五态互斥；点建造进 BUILD；点拆除先清建造预览再进 DEMOLISH；点交互自动退出建造/拆除；退建造清预览/描边/未完成操作；遮罩态不处理世界输入；任何状态都允许镜头控制 | `engine/modes.mjs`（实现）+ `client/modes.mjs`（re-export）、`engine/index.mjs`、`client/game.mjs` | `engine3d-input`、e2e「8 点交互立即取消建造」 |
 | 9 | 优化自动跳 | **完成**：仅在**持续朝障碍移动**时触发（八条件逐条判定：朝向 dot ≥ 0.5、确有阻挡、顶面可站立、头部空间 ≥ 2、落点合法、接地、冷却、障碍 ≤ 1 格）；确认时长 220ms、冷却 520ms、最大跨越 1 格；半砖小台阶走平滑抬升而非强制跳跃 | `character/jump.mjs`（`evaluateAutoStep`）、`character/index.mjs`、`physics/index.mjs` | `engine3d-jump`（82）、e2e「9 静止不触发自动跳」 |
@@ -290,6 +290,21 @@ NORMAL ──点「建造」──▶ BUILD ──点「拆除」──▶ DEMOL
 | 3 | 长按拆除永远不启动（进度恒 0） | **视线判定假阳性**：射线从角色脚底出发 → 站在台阶上时钻进脚下支撑方块 → 身边地面全被判 `OCCLUDED` | 射线起点改为**眼高**（客户端 + 服务端同步）+ 3 条回归断言 |
 | 4 | 快速转视角后放置框残留 | HUD 在 `#stage` 内部，指针移到 HUD 上时画布收不到 pointermove | window 级 pointermove + `pointerleave` → `clearBuildPreview()` |
 | 5 | 卸载「建造模式下按下不锁定建造」断言失败 | 我方在 pointerdown 里无条件调 `beginBuildGesture()`，与输入契约冲突 | 撤销该改动（忽略格已改为只在连续涂抹时增长） |
+
+### 9.5 视觉证据（真实浏览器截图）
+
+采集脚本：`test/engine3d-203b-shots.mjs`（Playwright + Edge，9 条断言全绿），产物在 `stage20.3b/shots/`。
+
+| 截图 | 内容 |
+| --- | --- |
+| `203b-01-third-person.png` | 第三人称跟随视角（男孩 / 女孩 / 猫 / 地形） |
+| `203b-02-build-preview-valid.png` | 建造模式：**淡绿半透明合法预览** + 柔和描边 + 建造网格 + 顶部「建造模式」徽标 |
+| `203b-03-build-preview-invalid.png` | 超出 5 格距离的目标：**淡红预览**，规则判定 `OUT_OF_REACH` |
+| `203b-04-demolition-progress.png` | 拆除模式：长按过程中的**环形进度**与破损表现（顶部「拆除模式」徽标） |
+| `203b-05-first-person.png` | 第一人称：眼高视角 + **中心准星**，本地角色整体隐藏（右上按钮变为「第三人称」） |
+| `203b-06-mobile-landscape.png` | 手机横屏（844×390）下的 HUD 与建造模式徽标 |
+
+> 采集过程中发现并修复了一个体验缺口：**桌面端悬停时没有放置预览**（老实现的预览只在「按住鼠标拖动」时才刷新，玩家必须按住才能看到幽灵方块）。修复后建造模式下鼠标移动即实时显示预览（`client/input.mjs` 的 `_hoverBuildPreview`），并重跑了两套 e2e（36/0 与 51/0 仍全绿）。
 
 ---
 
