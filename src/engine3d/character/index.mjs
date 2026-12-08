@@ -15,7 +15,7 @@ import { AnimationController } from "./animation.mjs";
 
 export const MODULE = Object.freeze({
   name: "character",
-  stage: "20.2B",
+  stage: "20.2C",
   dependsOn: Object.freeze(["assets", "physics", "navigation"])
 });
 
@@ -89,8 +89,39 @@ export class CharacterController {
     });
     this.modelPlaceholder = !!loaded.placeholder;
     this.modelFallback = !!loaded.fallback;
+    this._animationConfig = animationConfig || {};
     this._syncModel();
     return wrap;
+  }
+
+  /**
+   * 热替换模型（20.2C LOD 切换）：复用既有 wrap/inner 包装
+   * （位置/朝向/物理体完全不动），仅换 inner 内的模型组并
+   * 重建 AnimationController，再把旧动画状态（移动状态 +
+   * 当前片段播放时间）转移到新控制器，保证 LOD 切换不重置
+   * 动作、不跳位、不改尺寸（各档同原点同比例由资产保证）。
+   * 旧模型几何/材质为缓存共享资源，此处只摘除不释放。
+   */
+  swapModel(loaded, animationConfig = null) {
+    if (!this.modelRoot || !this.anim) return false;
+    const cfg = animationConfig || this._animationConfig || {};
+    const snap = this.anim.snapshotState ? this.anim.snapshotState() : null;
+    this.anim.dispose();
+    const inner = this.modelRoot.children[0];
+    if (!inner) return false;
+    while (inner.children.length) inner.remove(inner.children[0]);
+    inner.add(loaded.group);
+    this.anim = new AnimationController(this.modelRoot, loaded.animations || [], {
+      allowProcedural: !!loaded.placeholder,
+      blendSeconds: cfg.blendSeconds,
+      walkNominalSpeed: cfg.walkNominalSpeed,
+      runNominalSpeed: cfg.runNominalSpeed
+    });
+    if (snap) this.anim.restoreState(snap);
+    this.modelPlaceholder = !!loaded.placeholder;
+    this.modelFallback = !!loaded.fallback;
+    this._animationConfig = cfg;
+    return true;
   }
 
   /** 设置移动意图（摇杆/键盘，x/z 为世界系期望方向，模长 ≤1）。 */

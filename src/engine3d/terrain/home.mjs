@@ -9,6 +9,10 @@
 // 一圈高 1 格的草坡缓丘 + 树线，河流在东侧穿界而出。
 // 住宅为体素方块搭建的原型（prototype），不是正式建筑
 // 资产，已在资产注册表 building-house-prototype 登记标注。
+// 20.2C 增补：猫咪小屋（building-cathouse-prototype，含
+// PetBrain 回猫屋等待点 HOME_CAT_HOUSE）、休息长椅
+// （furniture-bench-prototype）、果树林带（HOME_ORCHARD
+// 规则树阵，仍走实例化树木占位）。均为原型/占位，如实标注。
 // 与验收世界的分工：showcase 是地形/材质测试场（形态展示
 // 台、材质特写），home 是生活场景构图测试场（居住动线、
 // 伙伴活动、镜头构图）；两图并存，互不替代。
@@ -19,7 +23,7 @@ import { TEST_WORLD_SIZE, hashNoise } from "./index.mjs";
 
 export const MODULE = Object.freeze({
   name: "terrain-home",
-  stage: "20.2B",
+  stage: "20.2C",
   dependsOn: Object.freeze(["voxel", "terrain"])
 });
 
@@ -31,6 +35,17 @@ export const HOME_SPAWN = Object.freeze({ x: 6, z: 10 });
 export const HOME_GIRL_SPOT = Object.freeze({ x: 8, z: 10 });
 /** 猫咪出生列（猫咪活动区）。 */
 export const HOME_CAT_SPOT = Object.freeze({ x: 12, z: 5 });
+/**
+ * 猫咪小屋等待点（20.2C）：小屋在猫咪活动区西南（x10..12 /
+ * z7..8，体素原型，见 generateHomeWorld；选址避开高地台地
+ * x≥13 的 +1 层高差），等待点为屋内垫子格。PetController 在
+ * home 场景以此点为 homePoint（回猫屋/等待）。
+ */
+export const HOME_CAT_HOUSE = Object.freeze({ x: 11, z: 8 });
+/** 休息长椅位置（20.2C，中央花园南缘，体素原型）。 */
+export const HOME_BENCH = Object.freeze({ x: 17, z: 18 });
+/** 果树林带（20.2C，高地与花园之间的规则树阵，装饰树点生成）。 */
+export const HOME_ORCHARD = Object.freeze({ x0: 17, z0: 9, x1: 22, z1: 11, label: "果树林" });
 
 /** 家园河流中心线（东侧）。 */
 export function homeRiverCenterX(z) {
@@ -147,6 +162,30 @@ export function generateHomeWorld(seed = HOME_SEED) {
     for (let x = 11; x <= 13; x += 1) world.set(x, 4, z, BLOCK.SAND, false);
   }
 
+  // ---- 猫咪小屋（20.2C，体素原型 building-cathouse-prototype） ----
+  // 占地 x10..12 / z7..8（平坦草地，高地台地自 x=13 起）：木板
+  // 地板、后墙（z=8）与两侧墙（x=10/12）高 1 格、木板平屋顶
+  // （y=6），北侧（z=7）中格留作入口；屋内 (11,8) 铺沙作垫子，
+  // 即 HOME_CAT_HOUSE 等待点。
+  for (let z = 7; z <= 8; z += 1) {
+    for (let x = 10; x <= 12; x += 1) world.set(x, 4, z, BLOCK.PLANK, false);
+  }
+  world.set(11, 4, 8, BLOCK.SAND, false); // 屋内垫子
+  for (let x = 10; x <= 12; x += 1) world.set(x, 5, 8, BLOCK.PLANK, false); // 后墙
+  for (const x of [10, 12]) for (let z = 7; z <= 8; z += 1) {
+    world.set(x, 5, z, BLOCK.PLANK, false); // 两侧墙
+  }
+  for (let z = 7; z <= 8; z += 1) {
+    for (let x = 10; x <= 12; x += 1) world.set(x, 6, z, BLOCK.PLANK, false); // 屋顶
+  }
+
+  // ---- 休息长椅（20.2C，体素原型 furniture-bench-prototype） ----
+  // 中央花园南缘 (17..18, 18)：石腿 y5 + 木板座面 y6。
+  for (const x of [17, 18]) {
+    world.set(x, 5, 18, BLOCK.STONE, false);
+    world.set(x, 6, 18, BLOCK.PLANK, false);
+  }
+
   // ---- 自由建造预留区：木板边框（同层嵌入） ----
   for (let z = Z.reserve.z0; z <= Z.reserve.z1; z += 1) {
     for (let x = Z.reserve.x0; x <= Z.reserve.x1; x += 1) {
@@ -220,6 +259,11 @@ export function generateHomeWorld(seed = HOME_SEED) {
       const n = hashNoise(seed, x * 3 + 1, z * 3 + 7);
       const k = hashNoise(seed, x * 7 + 13, z * 5 + 29);
       const onRim = x === 1 || z === 1 || x === 30 || z === 30;
+      // 果树林（20.2C）：规则树阵（隔格植树），与野生树区分
+      if (inRect(x, z, HOME_ORCHARD) && (x + z) % 2 === 0) {
+        decorSpots.push({ x, z, topY: top, kind: "tree" });
+        continue;
+      }
       // 树木：森林区与边界树线为主，草原零星
       if (inRect(x, z, Z.forest) ? n < 0.5 : (onRim ? n < 0.42 : n < 0.045)) {
         decorSpots.push({ x, z, topY: top, kind: "tree" });

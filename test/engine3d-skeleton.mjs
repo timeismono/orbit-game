@@ -57,13 +57,18 @@ ok("all 16 module dirs present with MODULE meta",
   EXPECTED.every((n) => metas.get(n).name === n));
 // 20.2B：engine/rendering/voxel/terrain/character/assets/camera/ui
 // 推进到 20.2B，其余已实现模块仍为 20.1
+// 20.2C：engine/terrain/character/assets 因 V2 角色替换、LOD
+// 系统、PetBrain 新行为与家园增补推进到 20.2C
 const ADVANCED_202B = new Set([
   "engine", "rendering", "voxel", "terrain", "character", "assets", "camera", "ui"
 ]);
+const ADVANCED_202C = new Set(["engine", "terrain", "character", "assets"]);
 ok("implemented modules declare stage 20.1",
   [...IMPLEMENTED_201].every((n) => ADVANCED_202B.has(n) || metas.get(n).stage === "20.1"));
 ok("20.2B advanced modules declare stage 20.2B",
-  [...ADVANCED_202B].every((n) => metas.get(n).stage === "20.2B"));
+  [...ADVANCED_202B].every((n) => ADVANCED_202C.has(n) || metas.get(n).stage === "20.2B"));
+ok("20.2C advanced modules declare stage 20.2C",
+  [...ADVANCED_202C].every((n) => metas.get(n).stage === "20.2C"));
 ok("untouched modules honestly remain 20.0-skeleton",
   [...STILL_SKELETON].every((n) => metas.get(n).stage === "20.0-skeleton"));
 

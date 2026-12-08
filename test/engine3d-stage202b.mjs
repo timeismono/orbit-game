@@ -45,9 +45,14 @@ for (const slot of ["boy", "girl", "cat"]) {
     && !!getAssetDef(def.placeholderAsset)
     && getAssetDef(def.placeholderAsset).placeholderOf === def.assetId);
 }
-ok("cat honestly declares no animations + fur note",
-  getAssetDef("pet-cat").animations.length === 0
-  && getAssetDef("pet-cat").note.includes("Hair Curves"));
+// 20.2C 取代：现行 pet-cat 为 V2（有骨骼与 Idle/Walk/Run 程序化
+// 片段）；「无动画 + Hair Curves 毛发」事实移到 V1 归档条目验证。
+ok("cat v1 archive honestly declares no animations + fur note",
+  getAssetDef("pet-cat-v1").animations.length === 0
+  && getAssetDef("pet-cat-v1").note.includes("Hair Curves")
+  && getAssetDef("pet-cat-v1").archived === true);
+ok("cat v2 declares skeletal clips",
+  JSON.stringify(getAssetDef("pet-cat").animations) === JSON.stringify(["Idle", "Walk", "Run"]));
 
 // ---- 2) GLB 文件实际内容与登记一致 ----
 function readGlbJson(relPath) {
@@ -71,12 +76,14 @@ for (const id of ["char-boy", "char-girl"]) {
     JSON.stringify(missing) === JSON.stringify(EXPECTED_MISSING));
 }
 {
-  const def = getAssetDef("pet-cat");
+  // 20.2C 取代：V1 归档 GLB 仍是无骨骼无动画（事实保留在归档
+  // 条目上验证）；现行 V2 GLB 的片段/骨骼断言见 stage202c 套件。
+  const def = getAssetDef("pet-cat-v1");
   const { json, bytes } = readGlbJson("src" + def.glb);
-  ok(`pet-cat glb exists (${bytes} bytes), no skin, no animations (as documented)`,
+  ok(`pet-cat-v1 archive glb exists (${bytes} bytes), no skin, no animations (as documented)`,
     bytes > 100000 && !(json.skins || []).length && !(json.animations || []).length);
   const { missing } = mapClipsToStates([]);
-  ok("pet-cat missing list is the full contract", missing.length === ANIM_STATES.length);
+  ok("empty clip set missing list is the full contract", missing.length === ANIM_STATES.length);
 }
 
 // ---- 3) 猫咪行为状态机转移（确定性 rng） ----
@@ -100,7 +107,9 @@ for (const id of ["char-boy", "char-girl"]) {
   for (let i = 0; i < 600; i += 1) {
     b2.update(0.5, { dist: 2, ownerMoving: false, arrived: b2.state === "wander" && i % 3 === 0 });
     if (b2.state === "wander") sawWander = true;
-    assert.ok(["rest", "wander", "follow", "approach", "stay"].includes(b2.state));
+    // 20.2C：契约扩为七态（新增 gohome/wait）；无猫屋注入时
+    // gohome 不会自发触发，此随机游走仍只应落在原五态+契约内。
+    assert.ok(["rest", "wander", "follow", "approach", "stay", "gohome", "wait"].includes(b2.state));
   }
   ok("rest/wander cycle reaches wander and stays in contract", sawWander);
 }

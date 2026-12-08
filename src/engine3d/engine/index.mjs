@@ -17,11 +17,12 @@ import { generateTestWorld, DEFAULT_SEED, SPAWN } from "../terrain/index.mjs";
 import { generateShowcaseWorld, SHOWCASE_WORLD_ID, SHOWCASE_SEED } from "../terrain/showcase.mjs";
 import {
   generateHomeWorld, HOME_WORLD_ID, HOME_SEED,
-  HOME_GIRL_SPOT, HOME_CAT_SPOT
+  HOME_GIRL_SPOT, HOME_CAT_SPOT, HOME_CAT_HOUSE
 } from "../terrain/home.mjs";
 import { AssetManager, CHARACTER_ASSETS, getAssetDef } from "../assets/index.mjs";
 import { CharacterController } from "../character/index.mjs";
 import { PetController, seededRng } from "../character/pet.mjs";
+import { lodLevelFor, lodFilesOf } from "../character/lod.mjs";
 import { CameraController } from "../camera/index.mjs";
 import { pickBlock, interact } from "../interaction/index.mjs";
 import { raycast } from "../physics/index.mjs";
@@ -30,7 +31,7 @@ import { createLocalStore } from "../persistence/index.mjs";
 
 export const MODULE = Object.freeze({
   name: "engine",
-  stage: "20.2B",
+  stage: "20.2C",
   dependsOn: Object.freeze([])
 });
 
@@ -73,6 +74,9 @@ export class Engine {
       geometries: 0, textures: 0, chunks: 0, heapMB: null
     };
     this._raf = 0;
+    /** 20.2C LOD 跟踪：controller -> {assetId, level, candidate, since, busy} */
+    this.lodState = new Map();
+    this._lodTimer = 0;
     this._lastTs = 0;
     this._statAccum = 0;
     this._statFrames = 0;
@@ -153,6 +157,7 @@ export class Engine {
     this._charWrap = wrap;
     this.renderer.entityGroup.add(wrap);
     this.characterAssetId = assetId;
+    this._trackLod(this.character, assetId);
   }
 
   /** 在指定列生成一个角色控制器并挂载槽位模型（女孩/猫咪共用）。 */
@@ -173,7 +178,66 @@ export class Engine {
     });
     const wrap = controller.attachModel(loaded, def ? def.animationConfig : undefined);
     this.renderer.entityGroup.add(wrap);
+    this._trackLod(controller, assetId);
     return { controller, wrap, assetId };
+  }
+
+  /** 登记 LOD 跟踪（仅对注册表启用了三档文件的资产）。 */
+  _trackLod(controller, assetId) {
+    if (!controller) return;
+    const def = getAssetDef(assetId);
+    if (!lodFilesOf(def)) { this.lodState.delete(controller); return; }
+    this.lodState.set(controller, { assetId, level: 0, candidate: -1, since: 0, busy: false });
+  }
+
+  /** 执行一次 LOD 换模（异步加载变体 + 状态保持热替换）。 */
+  async _applyLod(entry, controller, level) {
+    const def = getAssetDef(entry.assetId);
+    const files = lodFilesOf(def);
+    if (!files || entry.busy) return;
+    entry.busy = true;
+    try {
+      const loaded = await this.assets.loadModelFile(entry.assetId, files[level]);
+      if (this.disposed) return;
+      if (controller.swapModel(loaded, def ? def.animationConfig : undefined)) {
+        entry.level = level;
+      }
+    } catch (err) {
+      console.warn(`[orbit3d] LOD 切换失败，保持当前档位：${entry.assetId} -> LOD${level}`, err);
+    } finally {
+      entry.busy = false;
+    }
+  }
+
+  /**
+   * LOD 周期检查（0.25s 节流）：按相机距离 + 画质档判定目标
+   * 档位；候选档位需稳定 ≥0.4s 才切换，避免临界距离来回跳
+   * 档造成闪烁。切换本身经 swapModel 保持动画状态与播放
+   * 时间，位置/尺寸不变。
+   */
+  _updateLod(dt) {
+    if (!this.camera || this.lodState.size === 0) return;
+    this._lodTimer += dt;
+    if (this._lodTimer < 0.25) return;
+    const step = this._lodTimer;
+    this._lodTimer = 0;
+    const camPos = this.camera.position;
+    for (const [controller, entry] of this.lodState) {
+      if (entry.busy) continue;
+      const def = getAssetDef(entry.assetId);
+      if (!def || !def.lod) continue;
+      const p = controller.position;
+      const dist = Math.hypot(camPos.x - p.x, camPos.y - p.y, camPos.z - p.z);
+      const desired = lodLevelFor(dist, def.lod.distances, this.quality);
+      if (desired === entry.level) { entry.candidate = -1; entry.since = 0; continue; }
+      if (entry.candidate !== desired) { entry.candidate = desired; entry.since = 0; continue; }
+      entry.since += step;
+      if (entry.since >= 0.4) {
+        entry.candidate = -1;
+        entry.since = 0;
+        this._applyLod(entry, controller, desired);
+      }
+    }
   }
 
   /**
@@ -203,7 +267,12 @@ export class Engine {
     this.pet = new PetController({
       world: this.world,
       character: this.cat,
-      rng: seededRng((this.worldSeed || 0) + 7)
+      rng: seededRng((this.worldSeed || 0) + 7),
+      // 20.2C：home 场景有猫咪小屋，注入等待点启用回猫屋/等待
+      // 行为；其他场景无猫屋，homePoint 为 null（行为不触发）。
+      homePoint: this.sceneKind === "home"
+        ? { x: HOME_CAT_HOUSE.x + 0.5, z: HOME_CAT_HOUSE.z + 0.5 }
+        : null
     });
   }
 
@@ -281,6 +350,7 @@ export class Engine {
       }
     }
     this.cameraController.update(dt, c.position);
+    this._updateLod(dt);
     this.renderer.update(dt);
     if (this.onFrame) this.onFrame(dt);
     if (!this.contextLost) this.renderer.render(this.camera);
@@ -440,6 +510,8 @@ export class Engine {
     const entityInfo = (slot, controller, assetId) => controller ? {
       slot,
       assetId,
+      assetVersion: (getAssetDef(assetId) || {}).version || null,
+      lod: this.lodState.has(controller) ? this.lodState.get(controller).level : null,
       x: Math.round(controller.position.x * 10) / 10,
       y: Math.round(controller.position.y * 10) / 10,
       z: Math.round(controller.position.z * 10) / 10,

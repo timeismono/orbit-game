@@ -147,6 +147,42 @@ export class AnimationController {
   /** 当前状态（供 Debug/验收读取）。 */
   get state() { return this.active; }
 
+  /**
+   * 状态快照（20.2C LOD 切换用）：记录移动状态、当前实际
+   * 状态、一次性动作标记与当前片段播放时间。LOD 换模后用
+   * restoreState 在新模型上恢复，保证切换不重置动作/进度。
+   */
+  snapshotState() {
+    return {
+      loco: this.loco,
+      active: this.active,
+      sitHeld: this.sitHeld,
+      oneshot: !!this._oneshot,
+      time: this.currentAction ? this.currentAction.time : 0,
+      speed: this.speed
+    };
+  }
+
+  /** 在新模型上恢复 snapshotState 的状态（片段按新模型映射）。 */
+  restoreState(snap) {
+    if (!snap) return;
+    this.loco = snap.loco || "idle";
+    this.speed = snap.speed || 0;
+    if (!this.mixer) { this.active = this.loco; return; }
+    if (snap.sitHeld && this.actions.has("sit")) {
+      this.sitHeld = true;
+      this._switchTo("sit");
+    } else if (snap.oneshot && ONESHOT_STATES.includes(snap.active) && this.actions.has(snap.active)) {
+      this._switchTo(snap.active, { once: true });
+    } else {
+      this._switchTo(this.loco);
+    }
+    if (this.currentAction) {
+      const dur = this.currentAction.getClip ? this.currentAction.getClip().duration : 0;
+      if (dur > 0 && snap.time > 0) this.currentAction.time = snap.time % dur;
+    }
+  }
+
   update(dt) {
     if (this.mixer) {
       // 播放速度同步：walk/run 按实际速度与标称速度之比缩放

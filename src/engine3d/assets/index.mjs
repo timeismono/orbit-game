@@ -18,7 +18,7 @@ import {
 
 export const MODULE = Object.freeze({
   name: "assets",
-  stage: "20.2B",
+  stage: "20.2C",
   dependsOn: Object.freeze([])
 });
 
@@ -141,6 +141,38 @@ export class AssetManager {
     };
   }
 
+  /**
+   * 按显式 GLB 路径加载同一资产的变体（20.2C LOD 档位文件）。
+   * 缓存键为 assetId@path，与 loadModel 的主文件缓存分离；
+   * 接入变换仍按 assetId 的注册表条目（LOD 各档共享同一
+   * scale/朝向/原点约定）。变体加载失败时回退主文件（LOD0）
+   * 并 console.warn 如实标注，不静默。
+   */
+  async loadModelFile(assetId, glbPath) {
+    if (!this._fileCache) this._fileCache = new Map();
+    const key = `${assetId}@${glbPath}`;
+    const def = getAssetDef(assetId);
+    if (this._fileCache.has(key)) {
+      const loaded = cloneLoaded(await this._fileCache.get(key));
+      loaded.group = applyDefTransform(loaded.group, def);
+      return loaded;
+    }
+    const promise = (async () => {
+      const gltf = await this.loader.loadAsync(glbPath);
+      return { group: gltf.scene, animations: gltf.animations || [], placeholder: false };
+    })();
+    this._fileCache.set(key, promise);
+    try {
+      const loaded = cloneLoaded(await promise);
+      loaded.group = applyDefTransform(loaded.group, def);
+      return loaded;
+    } catch (err) {
+      this._fileCache.delete(key);
+      console.warn(`[orbit3d] LOD 变体加载失败，回退主文件：${key}`, err);
+      return this.loadModel(assetId);
+    }
+  }
+
   /** 解析内存 GLB（检验工具/测试用）。返回 {group, animations, info}。 */
   async loadModelFromBuffer(buffer) {
     const gltf = await this.loader.parseAsync(buffer, "");
@@ -150,6 +182,7 @@ export class AssetManager {
   dispose() {
     this.disposed = true;
     this.cache.clear();
+    if (this._fileCache) this._fileCache.clear();
     this.overrides.clear();
   }
 }

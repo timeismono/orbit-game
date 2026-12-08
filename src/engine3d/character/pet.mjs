@@ -1,25 +1,34 @@
 // ============================================================
-// ORBIT 3.0 · character/pet —— 猫咪伙伴（本地行为，20.2B）
+// ORBIT 3.0 · character/pet —— 猫咪伙伴（本地行为，20.2B；
+// 20.2C 新增 gohome 回猫屋 / wait 指定地点等待）
 // 两层结构：
 // - PetBrain：纯逻辑行为状态机（rest 休息 / wander 闲逛 /
-//   follow 跟随 / approach 互动接近 / stay 附近停留），只做
-//   决策，不依赖 three/物理，可独立单元测试。随机源可注入
-//   （测试用确定性 rng，运行时用种子 rng）。
+//   follow 跟随 / approach 互动接近 / stay 附近停留 /
+//   gohome 回猫屋 / wait 在指定点等待），只做决策，不依赖
+//   three/物理，可独立单元测试。随机源可注入（测试用确定性
+//   rng，运行时用种子 rng）。
 // - PetController：把大脑决策落到 CharacterController（独立
 //   碰撞尺寸、较低速度、无跳跃）+ Navigation 寻路避障。
-// 边界（如实）：仅本地行为，不做联网同步；猫咪模型无骨骼
-// 动画，移动为整体平移 + 平滑转向，不伪造骨骼动作；互动
-// 反馈 = 主动接近 + 面向主人 + 引擎侧名牌气泡/toast。
+// 边界（如实）：仅本地行为，不做联网同步；20.2C 起猫咪有
+// 程序化骨骼动画（Idle/Walk/Run），移动状态由动画状态机按
+// 控制器速度真实驱动；互动反馈 = 主动接近 + 面向主人 +
+// 引擎侧名牌气泡/toast。
 // ============================================================
 import { isWalkable } from "../navigation/index.mjs";
 
-export const PET_STATES = Object.freeze(["rest", "wander", "follow", "approach", "stay"]);
+export const PET_STATES = Object.freeze([
+  "rest", "wander", "follow", "approach", "stay", "gohome", "wait"
+]);
 
 export class PetBrain {
   constructor({ rng = Math.random } = {}) {
     this.rng = rng;
     this.state = "rest";
     this.timer = 2 + rng() * 2;
+    /** 猫屋等待点（世界坐标 {x,z}），由控制器经 setHome 注入。 */
+    this.homePoint = null;
+    /** wait 状态的目标点（世界坐标 {x,z}）。 */
+    this.waitPoint = null;
   }
 
   /** 玩家点击猫咪：进入 approach（主动接近主人）。 */
@@ -29,9 +38,32 @@ export class PetBrain {
     return this.state;
   }
 
+  /** 登记猫屋位置（有猫屋的场景才注入；无猫屋时 gohome 不可用）。 */
+  setHome(point) {
+    this.homePoint = point ? { x: point.x, z: point.z } : null;
+    return this.homePoint;
+  }
+
+  /** 命令回猫屋：无猫屋登记时返回 false（不伪造行为）。 */
+  goHome() {
+    if (!this.homePoint) return false;
+    this._to("gohome", 25);
+    return true;
+  }
+
+  /** 命令到指定点等待 seconds 秒（到点后回落 rest/wander 循环）。 */
+  waitAt(point, seconds = 8) {
+    if (!point) return false;
+    this.waitPoint = { x: point.x, z: point.z };
+    this._to("wait", seconds);
+    return true;
+  }
+
   /**
    * @param {number} dt
-   * @param {{dist: number, ownerMoving: boolean, arrived: boolean}} env
+   * @param {{dist: number, ownerMoving: boolean, arrived: boolean,
+   *          homeDist?: number|null}} env homeDist 为到猫屋的距离
+   *          （无猫屋时为 null/undefined，gohome 分支不触发）
    * @returns {string} 当前状态
    */
   update(dt, env) {
@@ -40,7 +72,14 @@ export class PetBrain {
     switch (this.state) {
       case "rest":
         if (env.dist > 4.2) this._to("follow");
-        else if (this.timer <= 0) this._to(r() < 0.6 ? "wander" : "rest", 2 + r() * 3);
+        else if (this.timer <= 0) {
+          // 有猫屋且离屋较远时，偶尔自己回屋休息（20.2C）
+          if (this.homePoint && env.homeDist != null && env.homeDist > 3 && r() < 0.3) {
+            this._to("gohome", 25);
+          } else {
+            this._to(r() < 0.6 ? "wander" : "rest", 2 + r() * 3);
+          }
+        }
         break;
       case "wander":
         if (env.dist > 5.2) this._to("follow");
@@ -58,6 +97,17 @@ export class PetBrain {
         else if (this.timer <= 0 && !env.ownerMoving) {
           this._to(r() < 0.5 ? "wander" : "rest", 2 + r() * 3);
         }
+        break;
+      case "gohome":
+        // 已到猫屋：在屋里等待休息一阵；超时未达则放弃回普通循环
+        if (env.homeDist != null && env.homeDist <= 0.9) {
+          this.waitPoint = this.homePoint ? { ...this.homePoint } : null;
+          this._to("wait", 6 + r() * 6);
+        } else if (this.timer <= 0) this._to("rest", 2);
+        break;
+      case "wait":
+        if (env.dist > 6.5) this._to("follow"); // 主人走远才离开等待点
+        else if (this.timer <= 0) this._to("rest", 2 + r() * 3);
         break;
       default:
         this._to("rest", 2);
@@ -93,12 +143,15 @@ export class PetController {
    * @param {CharacterController} options.character 已按猫咪碰撞体/速度配置
    * @param {() => number} [options.rng]
    */
-  constructor({ world, character, rng }) {
+  constructor({ world, character, rng, homePoint = null }) {
     this.world = world;
     this.character = character;
     this.brain = new PetBrain({ rng: rng || seededRng(20261208) });
     this._repath = 0;
     this._hasTarget = false;
+    /** 猫屋等待点（世界坐标中心 {x,z}）；null = 本场景无猫屋。 */
+    this.homePoint = homePoint ? { x: homePoint.x, z: homePoint.z } : null;
+    if (this.homePoint) this.brain.setHome(this.homePoint);
   }
 
   get state() { return this.brain.state; }
@@ -106,6 +159,26 @@ export class PetController {
   interact() {
     this.brain.interact();
     this._repath = 0;
+  }
+
+  /** 命令回猫屋（无猫屋返回 false）。 */
+  goHome() {
+    const ok = this.brain.goHome();
+    if (ok) this._repath = 0;
+    return ok;
+  }
+
+  /** 命令到指定点等待（世界坐标 {x,z}）。 */
+  waitAt(point, seconds = 8) {
+    const ok = this.brain.waitAt(point, seconds);
+    if (ok) this._repath = 0;
+    return ok;
+  }
+
+  _distTo(point) {
+    if (!point) return null;
+    const p = this.character.position;
+    return Math.hypot(point.x - p.x, point.z - p.z);
   }
 
   /** 随机挑一个可达的闲逛目标列（世界坐标中心），失败返回 null。 */
@@ -134,15 +207,43 @@ export class PetController {
     const op = owner.position;
     const sp = c.position;
     const dist = Math.hypot(op.x - sp.x, op.z - sp.z);
+    const homeDist = this._distTo(this.homePoint);
     const arrived = !c.followingPath && this._hasTarget;
     const state = this.brain.update(dt, {
       dist,
       ownerMoving: owner.speed2d > 0.3,
-      arrived
+      arrived,
+      homeDist
     });
     this._repath -= dt;
 
-    if (state === "follow" || state === "approach") {
+    if (state === "gohome" && this.homePoint) {
+      // 回猫屋：寻路到猫屋等待点；大脑按 homeDist 判定到达
+      c.pathRun = homeDist !== null && homeDist > 5.5;
+      if (homeDist !== null && homeDist <= 0.9) {
+        if (c.followingPath) c.cancelPath();
+        this._hasTarget = false;
+      } else if (this._repath <= 0) {
+        const res = c.moveTo({ x: this.homePoint.x, z: this.homePoint.z });
+        this._hasTarget = res.ok;
+        this._repath = 0.6;
+      }
+    } else if (state === "wait") {
+      // 在指定点等待：先走到等待点（容差 1.1），到位后原地停留
+      c.pathRun = false;
+      const wp = this.brain.waitPoint;
+      const wd = this._distTo(wp);
+      if (wp && wd !== null && wd > 1.1) {
+        if (this._repath <= 0) {
+          const res = c.moveTo({ x: wp.x, z: wp.z });
+          this._hasTarget = res.ok;
+          this._repath = 0.6;
+        }
+      } else {
+        if (c.followingPath) c.cancelPath();
+        this._hasTarget = false;
+      }
+    } else if (state === "follow" || state === "approach") {
       c.pathRun = dist > 5.5; // 落后太多时小跑追赶
       if (dist < 1.45) {
         if (c.followingPath) c.cancelPath();
