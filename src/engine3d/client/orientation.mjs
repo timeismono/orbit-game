@@ -12,6 +12,11 @@
 // - exit()：释放方向锁、退出由游戏开启的全屏、移除监听。
 // 兼容性：iOS Safari 无 orientation.lock、iPhone 无元素全屏，
 // 均走「引导 + 手动横放后自动进入」的降级路径。
+// 20.3B：横竖屏逻辑本身不变（引导/全屏/方向锁行为与回调契约保持
+// 原样，game.mjs 的 onGuide(isGuide, info) 消费方式不受影响）；
+// 仅新增只读的 blocking 状态（引导页展示时为 true），供输入层
+// 在竖屏引导期间忽略镜头手势。第一人称不改变 DOM/HUD 的命中测试，
+// 因此第一人称下 HUD 仍可点击——本模块无需为此改动行为。
 // ============================================================
 
 export class OrientationManager {
@@ -40,6 +45,11 @@ export class OrientationManager {
 
   isLandscape() {
     return window.innerWidth >= window.innerHeight;
+  }
+
+  /** 是否处于「阻塞输入」状态（竖屏引导页展示中）。 */
+  get blocking() {
+    return this.state === "guide";
   }
 
   /** 由用户点击手势直接调用。返回最终状态。 */

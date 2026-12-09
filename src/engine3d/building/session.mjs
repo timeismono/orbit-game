@@ -14,9 +14,12 @@ import {
   createBuildCommand, commandHash, validateBuildCommand, parseCommand
 } from "./protocol.mjs";
 import {
-  buildableBlockIds, canPlace, canRemove, cascadeRemoval, isBuildableBlock
+  buildableBlockIds, canPlace, canRemove, cascadeRemoval, isBuildableBlock,
+  isIndestructibleBlock, isOccluded
 } from "./rules.mjs";
-import { BLOCK } from "../voxel/blocks.mjs";
+import { DemolitionTracker, DEMOLISH_REASONS, removalSecondsForBlock } from "./demolition.mjs";
+import { TUNING } from "../config/tuning.mjs";
+import { BLOCK, isLiquid } from "../voxel/blocks.mjs";
 
 /** 建造工具。 */
 export const BUILD_TOOL = Object.freeze({
@@ -24,6 +27,14 @@ export const BUILD_TOOL = Object.freeze({
   REMOVE: "remove",
   ROTATE: "rotate"
 });
+
+/** 全部合法工具名（供外部做「工具 ↔ 模式」强耦合校验）。 */
+export const BUILD_TOOL_VALUES = Object.freeze(Object.values(BUILD_TOOL));
+
+/** 工具名是否合法。 */
+export function isBuildTool(tool) {
+  return typeof tool === "string" && BUILD_TOOL_VALUES.includes(tool);
+}
 
 export class BuildSession {
   /**
@@ -33,6 +44,8 @@ export class BuildSession {
    * @param {Function} [opts.getActors] 返回参与占位检测的角色控制器数组
    * @param {Function} [opts.onCommand] 命令出口（本地/远端命令都会回调）
    * @param {Function} [opts.onChange] 落地回调 ({cells, chunks, command})
+   * @param {{x:number,y:number,z:number}} [opts.actorOrigin] 本地玩家脚底位置
+   *   （距离判定的基准；未设置 → 跳过距离/遮挡判定，保持旧行为）
    */
   constructor({
     world,
@@ -40,7 +53,8 @@ export class BuildSession {
     getActors = () => [],
     onCommand = null,
     onChange = null,
-    allowedBlocks = null
+    allowedBlocks = null,
+    actorOrigin = null
   } = {}) {
     this.world = world;
     this.actorId = actorId;
@@ -48,6 +62,8 @@ export class BuildSession {
     this.onCommand = onCommand;
     this.onChange = onChange;
     this.allowedBlocks = allowedBlocks || buildableBlockIds();
+    /** 本地玩家脚底位置（距离/遮挡判定基准）；null = 不做距离判定。 */
+    this.actorOrigin = actorOrigin ? { ...actorOrigin } : null;
 
     this.revision = 0;
     this.tool = BUILD_TOOL.PLACE;
@@ -61,11 +77,37 @@ export class BuildSession {
     this.stats = { placed: 0, removed: 0, rotated: 0, commands: 0, cascades: 0 };
   }
 
-  /** 切换建造工具。 */
+  /**
+   * 切换建造工具。
+   *
+   * 合法性校验（20.3B-02）：工具名必须是 BUILD_TOOL 中的字符串，
+   * 非法工具名**一律拒绝且不改变现状**（tool / blockId / rot 全部保持）。
+   * 这样「模式 ↔ 工具」的强耦合可以放在引擎层（唯一操作状态源），
+   * 而会话层不再依赖「调用方记住了当前工具」的隐含约定。
+   *
+   * @param {string} tool "place" | "remove" | "rotate"
+   * @returns {boolean} 是否切换成功
+   */
   setTool(tool) {
-    if (!Object.values(BUILD_TOOL).includes(tool)) return false;
+    if (!isBuildTool(tool)) return false;
     this.tool = tool;
     return true;
+  }
+
+  /**
+   * 当前操作状态快照（只读）。
+   * 引擎层用它把「模式 ↔ 工具」对齐到唯一状态源：
+   * mode=build -> tool ∈ {place, rotate}；mode=demolish -> tool=remove；
+   * mode=normal/interact/ui-modal -> tool 归一化为 place。
+   * @returns {{tool:string, blockId:number, rot:number, revision:number}}
+   */
+  operationState() {
+    return {
+      tool: this.tool,
+      blockId: this.blockId,
+      rot: this.rot,
+      revision: this.revision
+    };
   }
 
   /** 选择当前建造方块（非法方块拒绝）。 */
@@ -82,16 +124,65 @@ export class BuildSession {
   }
 
   /**
+   * 更新本地玩家脚底位置（距离/遮挡判定的基准）。
+   * 引擎每帧或每次操作前调用；传 null 表示「未接线」→ 跳过距离判定。
+   * @param {{x:number,y:number,z:number}|null} origin
+   */
+  setActorOrigin(origin) {
+    this.actorOrigin = origin
+      ? { x: Number(origin.x) || 0, y: Number(origin.y) || 0, z: Number(origin.z) || 0 }
+      : null;
+    return this.actorOrigin;
+  }
+
+  /** 当前本地玩家位置（可能为 null）。 */
+  getActorOrigin() {
+    return this.actorOrigin ? { ...this.actorOrigin } : null;
+  }
+
+  /**
+   * 组装规则层 opts。
+   * @param {"place"|"remove"} kind
+   */
+  _ruleOpts(kind) {
+    const isPlace = kind === "place";
+    const opts = {
+      actors: this.getActors(),
+      maxDistance: isPlace ? TUNING.range.place : TUNING.range.remove,
+      requireLineOfSight: isPlace
+        ? TUNING.range.requireLineOfSightForPlace
+        : TUNING.range.requireLineOfSightForRemove,
+      verticalWeight: TUNING.range.verticalWeight
+    };
+    // 未设置本地玩家位置 → 不传 origin → 规则层跳过距离/遮挡判定（降级兼容）
+    if (this.actorOrigin) opts.origin = { ...this.actorOrigin };
+    return opts;
+  }
+
+  /**
    * 预演：给定目标格，判断放置是否合法（不落地）。
    * @returns {{ok:boolean, reason?:string, code?:string}}
    */
   previewPlace(cell, blockId = this.blockId) {
-    return canPlace(this.world, cell, blockId, { actors: this.getActors() });
+    return canPlace(this.world, cell, blockId, this._ruleOpts("place"));
   }
 
   /** 预演：判断拆除是否合法。 */
   previewRemove(cell) {
-    return canRemove(this.world, cell);
+    return canRemove(this.world, cell, this._ruleOpts("remove"));
+  }
+
+  /**
+   * 按「当前工具」预演（20.3B-02）。
+   * 调用方不必自己记住当前工具该用放置规则还是拆除规则：
+   *   tool=remove -> 拆除规则；tool=place/rotate -> 放置规则。
+   * @param {{x:number,y:number,z:number}} cell
+   * @returns {{ok:boolean, reason?:string, code?:string}}
+   */
+  previewFor(cell) {
+    return this.tool === BUILD_TOOL.REMOVE
+      ? this.previewRemove(cell)
+      : this.previewPlace(cell);
   }
 
   /**
@@ -99,10 +190,27 @@ export class BuildSession {
    * @returns {{ok:boolean, reason?:string, code?:string, command?:object, cells?:Array}}
    */
   place({ cell, face = null, blockId = this.blockId, opId = null, rot = this.rot } = {}) {
+    const prepared = this.preparePlace({ cell, face, blockId, opId, rot });
+    if (!prepared.ok) return prepared;
+    return this._applyLocal(prepared.command);
+  }
+
+  /**
+   * 20.4A：**只准备、不落地**一条放置命令。
+   *
+   * 服务端权威模式（RemoteWorldProvider）下必须走
+   *   preparePlace → provider.submit() → 服务端确认 → applyRemote()
+   * 这样「服务端确认之前本地世界不发生任何写入」（契约 §6）。
+   * 本地模式（游客）直接 place() 即可（内部同样复用本方法，规则不分叉）。
+   *
+   * @param {object} opts {cell, face, blockId, opId, rot}
+   * @returns {{ok:boolean, reason?:string, code?:string, command?:object, cell?:object, face?:object, blockId?:number, rot?:number}}
+   */
+  preparePlace({ cell, face = null, blockId = this.blockId, opId = null, rot = this.rot } = {}) {
     if (!cell) return { ok: false, reason: "无效目标格", code: "INVALID" };
-    const check = canPlace(this.world, cell, blockId, { actors: this.getActors() });
+    const check = canPlace(this.world, cell, blockId, this._ruleOpts("place"));
     if (!check.ok) return check;
-    const cmd = createBuildCommand({
+    const command = createBuildCommand({
       type: BUILD_CMD.PLACE,
       opId: opId || undefined,
       actor: this.actorId,
@@ -115,23 +223,55 @@ export class BuildSession {
       affected: [{ x: cell.x, y: cell.y, z: cell.z, id: blockId }],
       ts: Date.now()
     });
-    return this._applyLocal(cmd);
+    return { ok: true, command, cell: { ...cell }, face, blockId, rot };
   }
 
   /**
    * 拆除方块（连带失去支撑的悬空方块级联移除）。
+   *
+   * @param {object} opts
+   * @param {{x:number,y:number,z:number}} opts.cell 目标格
+   * @param {string} [opts.opId] 命令 id（幂等账本）
+   * @param {boolean} [opts.revalidate] 是否重新做「距离 + 视线」全量校验，
+   *   默认 true。**长按拆除完成时应当传 false**（复算视线会因为拆除
+   *   过程中目标自身的变化而误判为 OCCLUDED，出现「进度满了却拆不掉」）。
+   *   传 false 时仍会校验：格是否为空 / 是否是水体 / 是否不可破坏，
+   *   以及（若提供）expectedBlockId 是否仍与该格一致。
+   * @param {number} [opts.expectedBlockId] 期望的方块 id（长按开始时锁定）
+   * @returns {{ok:boolean, reason?:string, code?:string, cells?:Array, chunks?:Array, revision?:number}}
    */
-  remove({ cell, opId = null } = {}) {
+  remove({ cell, opId = null, revalidate = true, expectedBlockId = null } = {}) {
+    const prepared = this.prepareRemove({ cell, opId, revalidate, expectedBlockId });
+    if (!prepared.ok) {
+      return { ...prepared, cells: [], chunks: [], revision: this.revision };
+    }
+    const result = this._applyLocal(prepared.command, { skipReach: !revalidate });
+    if (result.ok && prepared.chain && prepared.chain.length > 1) {
+      this.stats.cascades += prepared.chain.length - 1;
+    }
+    return result;
+  }
+
+  /**
+   * 20.4A：**只准备、不落地**一条拆除命令（与 preparePlace 同理）。
+   *
+   * @param {object} opts {cell, opId, revalidate, expectedBlockId}
+   * @returns {{ok:boolean, reason?:string, code?:string, command?:object, cell?:object, chain?:Array, affected?:Array}}
+   */
+  prepareRemove({ cell, opId = null, revalidate = true, expectedBlockId = null } = {}) {
     if (!cell) return { ok: false, reason: "无效目标格", code: "INVALID" };
-    const check = canRemove(this.world, cell);
+    const check = revalidate
+      ? canRemove(this.world, cell, this._ruleOpts("remove"))
+      : this._canRemoveUnchecked(cell, expectedBlockId);
     if (!check.ok) return check;
     const current = this.world.get(cell.x, cell.y, cell.z);
-    const chain = cascadeRemoval(this.world, cell);
+    // 级联清单不受距离限制（否则拆柱子时级联会卡住），但排除不可破坏方块
+    const chain = cascadeRemoval(this.world, cell, TUNING.demolition.cascadeLimit);
     // affected 的 id = 被拆除前的方块 id（撤销时据此还原）
     const affected = chain.map((c) => ({
       x: c.x, y: c.y, z: c.z, id: this.world.get(c.x, c.y, c.z)
     }));
-    const cmd = createBuildCommand({
+    const command = createBuildCommand({
       type: BUILD_CMD.REMOVE,
       opId: opId || undefined,
       actor: this.actorId,
@@ -142,9 +282,62 @@ export class BuildSession {
       affected,
       ts: Date.now()
     });
-    const result = this._applyLocal(cmd);
-    if (result.ok && chain.length > 1) this.stats.cascades += chain.length - 1;
-    return result;
+    return { ok: true, command, cell: { ...cell }, chain, affected };
+  }
+
+  /**
+   * 长按拆除完成后的落地入口（20.3B-01）。
+   *
+   * 与 remove() 的差别：**不重复做距离 / 视线复算** —— 长按开始时已经
+   * 通过一次 canRemove，长按期间由 DemolitionTracker 的 validate 回调
+   * 持续校验（目标是否还在 / 视线是否仍成立）。这里只做：
+   *   ① 该格当前方块 id === expectedBlockId（目标没被改过）
+   *   ② 该格非空 / 非水体 / 非不可破坏
+   * 因此「同一个目标只可能生效一次」：拆完该格变成空气，第二次调用
+   * 会因 id 不匹配返回 {ok:false, code:"TARGET_MODIFIED"}。
+   *
+   * @param {object} opts
+   * @param {{x:number,y:number,z:number}} opts.cell
+   * @param {number} opts.expectedBlockId 长按开始时锁定的方块 id
+   * @param {string} [opts.opId]
+   * @returns {{ok:boolean, reason?:string, code?:string, cells?:Array, chunks?:Array, revision?:number}}
+   */
+  removeLocked({ cell, expectedBlockId = null, opId = null } = {}) {
+    if (!cell) return { ok: false, reason: "无效目标格", code: "INVALID" };
+    return this.remove({ cell, opId, revalidate: false, expectedBlockId });
+  }
+
+  /**
+   * 「跳过距离 / 视线复算」的拆除前置校验。
+   * 只做：坐标有效 / 在界内 / 目标未被修改 / 非空 / 非水体 / 非不可破坏。
+   * @private
+   */
+  _canRemoveUnchecked(cell, expectedBlockId = null) {
+    const { x, y, z } = cell;
+    if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(z)) {
+      return { ok: false, reason: "坐标不是整数格", code: "INVALID" };
+    }
+    if (!this.world.inBounds(x, y, z)) {
+      return { ok: false, reason: "超出世界范围", code: "OUT_OF_BOUNDS" };
+    }
+    const current = this.world.get(x, y, z);
+    // 目标锁定校验：该格已被改成别的东西（甚至已被拆空）-> 拒绝
+    if (expectedBlockId !== null && current !== expectedBlockId) {
+      // 该格已被清空 = 「同一个目标已经拆过一次」：明确标记，防止重复掉落
+      const alreadyRemoved = current === 0;
+      return {
+        ok: false,
+        reason: alreadyRemoved ? "目标已被拆除（不可重复提交）" : "目标已被修改",
+        code: "TARGET_MODIFIED",
+        alreadyRemoved
+      };
+    }
+    if (current === 0) return { ok: false, reason: "该格没有方块", code: "EMPTY" };
+    if (isLiquid(current)) return { ok: false, reason: "水域不可拆除", code: "LIQUID" };
+    if (isIndestructibleBlock(current)) {
+      return { ok: false, reason: "基岩无法破坏", code: "INDESTRUCTIBLE" };
+    }
+    return { ok: true };
   }
 
   /**
@@ -152,11 +345,22 @@ export class BuildSession {
    * 不改变几何；命令携带 rot 供未来非立方体扩展）。
    */
   rotateBlock({ cell, opId = null, rot = null } = {}) {
+    const prepared = this.prepareRotate({ cell, opId, rot });
+    if (!prepared.ok) return prepared;
+    this.rot = prepared.rot;
+    return this._applyLocal(prepared.command);
+  }
+
+  /**
+   * 20.4A：**只准备、不落地**一条旋转命令。
+   * 旋转不改几何（当前方块均为立方体），只更新朝向元数据。
+   */
+  prepareRotate({ cell, opId = null, rot = null } = {}) {
     if (!cell) return { ok: false, reason: "无效目标格", code: "INVALID" };
     const current = this.world.get(cell.x, cell.y, cell.z);
     if (current === 0) return { ok: false, reason: "该格没有方块", code: "EMPTY" };
     const nextRot = rot === null ? ((this.rot + 1) % 4) : ((rot % 4) + 4) % 4;
-    const cmd = createBuildCommand({
+    const command = createBuildCommand({
       type: BUILD_CMD.ROTATE,
       opId: opId || undefined,
       actor: this.actorId,
@@ -168,14 +372,97 @@ export class BuildSession {
       affected: [{ x: cell.x, y: cell.y, z: cell.z, id: current }],
       ts: Date.now()
     });
-    this.rot = nextRot;
-    return this._applyLocal(cmd);
+    return { ok: true, command, cell: { ...cell }, rot: nextRot };
+  }
+
+  /**
+   * 某格的拆除耗时（秒）；不可破坏返回 Infinity。
+   * @param {{x:number,y:number,z:number}} cell
+   */
+  demolitionSecondsForCell(cell) {
+    if (!cell) return TUNING.demolition.unbreakable;
+    return removalSecondsForBlock(this.world.get(cell.x, cell.y, cell.z));
+  }
+
+  /**
+   * 创建与本会话绑定的拆除进度跟踪器。
+   * 引擎用法：pointerdown → tracker.begin(cell, blockId, session.demolitionSecondsForCell(cell))
+   *          每帧 → tracker.tick(dt)；完成后回调里调用
+   *          session.removeLocked({cell, expectedBlockId})（长按期间已持续校验，
+   *          落地时不必再复算距离/视线）。
+   *
+   * hooks 会原样透传给 DemolitionTracker 构造器，可传：
+   *   - onComplete(cell, blockId) / onCancel(reason, cell) / onProgress(progress, cell)
+   *   - **validate(target)** → 返回 null 继续，返回理由字符串则取消拆除
+   *     （引擎侧可在这里校验「目标是否还在」「视线是否仍成立」，
+   *      理由字符串取 DEMOLISH_REASONS：target-modified / lost-sight / mode-blocked 等）
+   *   - lockTarget（默认 true）：长按期间目标锁定，不因射线重算而改变
+   * @param {object} [hooks] {onComplete, onCancel, onProgress, validate, lockTarget}
+   */
+  createDemolitionTracker(hooks = {}) {
+    // 默认校验器（长按期间持续校验目标）：
+    //   ① 目标格内容变了 / 没了 -> target-modified
+    //      （被换成另一种**可拆**方块、或直接被清空，都属于「目标被改」）
+    //   ② 目标变成了不可破坏方块（基岩）-> target-modified
+    //   ③ 目标不再满足视线（被新方块挡住）-> lost-sight
+    // 距离由 DemolitionTracker 自己判定（out-of-range）。
+    // hooks.validate 若存在则覆盖本默认实现。
+    const defaultValidate = (locked) => {
+      if (!locked || !locked.cell) return DEMOLISH_REASONS.INVALID_TARGET;
+      const current = this.world.get(locked.cell.x, locked.cell.y, locked.cell.z);
+      // 目标格被清空 / 被换成别的方块 -> 目标被修改
+      if (current !== locked.blockId) return DEMOLISH_REASONS.TARGET_MODIFIED;
+      // 目标变成不可破坏方块（基岩）-> 同样视为目标被修改（不可拆）
+      if (isIndestructibleBlock(current)) return DEMOLISH_REASONS.TARGET_MODIFIED;
+      if (!this.actorOrigin) return null;
+      if (!TUNING.range.requireLineOfSightForRemove) return null;
+      const occluded = isOccluded(this.world, this.actorOrigin, locked.cell, {
+        maxDistance: TUNING.range.remove
+      });
+      return occluded ? DEMOLISH_REASONS.LOST_SIGHT : null;
+    };
+    return new DemolitionTracker({
+      getRevision: () => this.revision,
+      getActorPosition: () => this.actorOrigin,
+      maxDistance: TUNING.range.remove,
+      verticalWeight: TUNING.range.verticalWeight,
+      validate: defaultValidate,
+      ...hooks
+    });
+  }
+
+  /**
+   * 协议校验上下文（服务端与本地同口径）。
+   * 未设置本地玩家位置时不传 actorPosition → 跳过距离/遮挡判定。
+   *
+   * @param {string} type 命令类型
+   * @param {object} [options]
+   * @param {boolean} [options.skipReach] true = 不做距离/遮挡判定
+   *   （长按拆除落地时用：长按开始时已校验过一次，期间由 DemolitionTracker
+   *    持续校验，落地时复算会把「刚要拆的目标」误判成被遮挡）
+   */
+  _protocolCtx(type, options = {}) {
+    const isPlace = type === BUILD_CMD.PLACE;
+    const ctx = {
+      world: this.world,
+      allowedBlocks: this.allowedBlocks,
+      revision: this.revision,
+      maxDistance: isPlace ? TUNING.range.place : TUNING.range.remove,
+      requireLineOfSight: isPlace
+        ? TUNING.range.requireLineOfSightForPlace
+        : TUNING.range.requireLineOfSightForRemove,
+      verticalWeight: TUNING.range.verticalWeight
+    };
+    if (this.actorOrigin && !options.skipReach) ctx.actorPosition = { ...this.actorOrigin };
+    return ctx;
   }
 
   /**
    * 应用一条本地命令（校验 -> 幂等 -> 落地 -> 记账）。
+   * @param {object} draft 命令
+   * @param {object} [options] {skipReach} 透传给 _protocolCtx（跳过距离/遮挡复算）
    */
-  _applyLocal(draft) {
+  _applyLocal(draft, options = {}) {
     const hash = commandHash(draft);
     const verdict = this.ledger.check(draft.opId, hash);
     if (verdict === "duplicate") {
@@ -184,11 +471,7 @@ export class BuildSession {
     if (verdict === "conflict") {
       return { ok: false, reason: "opId 冲突（载荷不一致）", code: "OP_CONFLICT" };
     }
-    const validation = validateBuildCommand(draft, {
-      world: this.world,
-      allowedBlocks: this.allowedBlocks,
-      revision: this.revision
-    });
+    const validation = validateBuildCommand(draft, this._protocolCtx(draft.type, options));
     if (!validation.ok) return validation;
 
     const action = this._resolveAction(draft);
@@ -220,8 +503,14 @@ export class BuildSession {
   /**
    * 应用远端命令（20.4 联网入口）。本地同样走校验与幂等，
    * 保证「两端判定一致」；远端命令不进本地撤销栈。
+   *
+   * 20.4A：新增 `skipReach` 选项 —— 服务端已经做过距离 / 视线校验，
+   * 落地时不再复算（否则长按拆除完成后会因本地视线差异而落地失败）。
+   *
+   * @param {object} raw 远端命令（内部命令或可解析的原始结构）
+   * @param {object} [options] {skipReach}
    */
-  applyRemote(raw) {
+  applyRemote(raw, options = {}) {
     let cmd = null;
     if (raw && raw.protocol && raw.opId && raw.type) {
       cmd = createBuildCommand(raw);
@@ -239,11 +528,7 @@ export class BuildSession {
     if (verdict === "conflict") {
       return { ok: false, reason: "opId 冲突（载荷不一致）", code: "OP_CONFLICT" };
     }
-    const validation = validateBuildCommand(cmd, {
-      world: this.world,
-      allowedBlocks: this.allowedBlocks,
-      revision: this.revision
-    });
+    const validation = validateBuildCommand(cmd, this._protocolCtx(cmd.type, options));
     if (!validation.ok) return validation;
 
     const action = this._resolveAction(cmd, { remote: true });

@@ -1,183 +1,104 @@
 // ============================================================
-// ORBIT 3.0 · engine3d/building/rules —— 建造合法性规则（纯逻辑）
-// 职责：放置/拆除/旋转的规则判定，与渲染完全解耦。
-//   放置：目标格必须为空 + 六个方向至少有一个实体支撑 + 不得与
-//         角色/猫咪的 AABB 重叠 + 方块类型必须在可建造白名单内。
-//   拆除：目标格必须是实体方块；拆除后失去支撑的方块级联移除
-//         （避免出现悬空方块）。
-//   旋转：命令携带 rot(0..3)；当前可建造方块均为立方体，旋转
-//         不改变几何，仅作为朝向元数据保存（未来非立方体扩展点）。
+// ORBIT 3.0 · engine3d/building/rules —— 建造合法性规则（客户端入口）
+// ------------------------------------------------------------
+// 20.4A-2b：**规则实现已上移到共享核心** src/orbit3-rules-core.mjs，
+// 客户端与服务端（src/orbit3-rules.mjs）现在 import 同一份实现，
+// 消除「两套建造规则引擎」造成的分叉（契约 §6：客户端与服务端规则不得分叉）。
+//
+// 本文件保留：
+//   ① 对外导出名完全不变（引擎 / UI / 既有单测都按这些名字引用）；
+//   ② 客户端特有的「角色占位」判定（角色控制器用 actor.body，
+//      缺 body 就不算占位 —— 与 20.3B 行为逐位一致）。
+//
+// 共享核心负责（两端同一份实现）：
+//   放置（20.3B 第八节）：目标格由「命中面法线」算出；依附判定为
+//         「六面任一相邻实体面」（ATTACH_DIRS，含正上方）-> 点方块底面
+//         可在其下方放置；六向都无实体 -> NO_SUPPORT（虚空放置被拒）。
+//         严禁用「目标格下方是否有方块」一刀切（桥梁/悬挑/屋顶）。
+//   距离与遮挡（第四节）：放置 TUNING.range.place 格、拆除
+//         TUNING.range.remove 格；拆除默认要求视线通畅（禁止穿墙拆）；
+//         视线判定：眼高 + 忽略角色同一竖直列 + 目标格最近可见点。
+//   拆除：目标格必须是实体方块；不可破坏方块（def.indestructible）
+//         一律不可拆；拆除后失去「下方+四侧」支撑的方块级联移除。
+//   拾取用途（20.3B-02）：PICK_PURPOSE.REMOVE 下水面永远不是命中面。
+//
 // 该模块不 import three，可在 Node 中直接单测。
+// 所有可调参数一律取自 config/tuning.mjs 的 TUNING。
 // ============================================================
 
-import { BLOCK, isSolid, isLiquid, shapeOf, blockDef } from "../voxel/blocks.mjs";
+import {
+  FACE_DIRS,
+  NEIGHBORS,
+  SUPPORT_DIRS,
+  ATTACH_DIRS,
+  BUILD_MESSAGES,
+  NEUTRAL_CODES,
+  PICK_PURPOSE,
+  registerIndestructible,
+  unregisterIndestructible,
+  isIndestructibleBlock,
+  isBedrockBlock,
+  isPrototypeShape,
+  buildableBlockIds,
+  isBuildableBlock,
+  targetCellFromHit,
+  hasSupport,
+  hasNeighborSupport,
+  cellCenter,
+  distanceToCell,
+  withinReach,
+  hitLiquidForPurpose,
+  pickPurposeForTool,
+  pickRayOptions,
+  raycastCells,
+  raycastIgnore,
+  pickCell,
+  nearestVisiblePoint,
+  isOccluded,
+  bedrockLayerThickness,
+  cascadeRemoval,
+  canRotate,
+  canPlace as coreCanPlace,
+  canRemove as coreCanRemove
+} from "../../orbit3-rules-core.mjs";
 
-/** 六个面方向（放置吸附用）。 */
-export const FACE_DIRS = Object.freeze([
-  Object.freeze({ x: 1, y: 0, z: 0, name: "east" }),
-  Object.freeze({ x: -1, y: 0, z: 0, name: "west" }),
-  Object.freeze({ x: 0, y: 1, z: 0, name: "top" }),
-  Object.freeze({ x: 0, y: -1, z: 0, name: "bottom" }),
-  Object.freeze({ x: 0, y: 0, z: 1, name: "south" }),
-  Object.freeze({ x: 0, y: 0, z: -1, name: "north" })
-]);
+export {
+  FACE_DIRS,
+  NEIGHBORS,
+  SUPPORT_DIRS,
+  ATTACH_DIRS,
+  BUILD_MESSAGES,
+  NEUTRAL_CODES,
+  PICK_PURPOSE,
+  registerIndestructible,
+  unregisterIndestructible,
+  isIndestructibleBlock,
+  isBedrockBlock,
+  isPrototypeShape,
+  buildableBlockIds,
+  isBuildableBlock,
+  targetCellFromHit,
+  hasSupport,
+  hasNeighborSupport,
+  cellCenter,
+  distanceToCell,
+  withinReach,
+  hitLiquidForPurpose,
+  pickPurposeForTool,
+  pickRayOptions,
+  raycastCells,
+  raycastIgnore,
+  pickCell,
+  nearestVisiblePoint,
+  isOccluded,
+  bedrockLayerThickness,
+  cascadeRemoval,
+  canRotate
+};
 
-/** 六邻偏移。 */
-export const NEIGHBORS = Object.freeze([
-  Object.freeze({ x: 1, y: 0, z: 0 }),
-  Object.freeze({ x: -1, y: 0, z: 0 }),
-  Object.freeze({ x: 0, y: 1, z: 0 }),
-  Object.freeze({ x: 0, y: -1, z: 0 }),
-  Object.freeze({ x: 0, y: 0, z: 1 }),
-  Object.freeze({ x: 0, y: 0, z: -1 })
-]);
-
-/**
- * 支撑方向：正下方 + 四个水平方向。
- * 正上方不算支撑 —— 否则竖直柱子会互相「支撑」，
- * 拆掉底部时整根柱子不会塌落。
- */
-export const SUPPORT_DIRS = Object.freeze([
-  Object.freeze({ x: 0, y: -1, z: 0 }),
-  Object.freeze({ x: 1, y: 0, z: 0 }),
-  Object.freeze({ x: -1, y: 0, z: 0 }),
-  Object.freeze({ x: 0, y: 0, z: 1 }),
-  Object.freeze({ x: 0, y: 0, z: -1 })
-]);
-
-/**
- * 可建造方块白名单：实体、非液体、非仅预览、非原型形态。
- * 实际产出：GRASS / DIRT / STONE / SAND / PLANK / SNOW /
- *          FARMLAND_DRY / FARMLAND_WET / STONE_BRICK / MOSS_ROCK
- * 排除：AIR、WATER（液体）、STONE_PATH / GRASS_SLOPE /
- *      STONE_STEPS（原型形态，仅预览）。
- */
-export function buildableBlockIds() {
-  const ids = new Set();
-  for (const id of Object.values(BLOCK)) {
-    if (isBuildableBlock(id)) ids.add(id);
-  }
-  return ids;
-}
-
-/** 单个方块 id 是否可建造。 */
-export function isBuildableBlock(blockId) {
-  const def = blockDef(blockId);
-  if (!def) return false;
-  if (!def.solid || def.liquid || def.previewOnly) return false;
-  const shape = shapeOf(blockId);
-  if (shape && shape.prototype) return false;
-  return true;
-}
-
-/** 由命中面推出放置目标格（面法线方向的一格）。 */
-export function targetCellFromHit(hit) {
-  if (!hit || !hit.block) return null;
-  const face = hit.face || (hit.nx !== undefined ? { x: hit.nx, y: hit.ny, z: hit.nz } : null);
-  if (!face) return null;
-  return { x: hit.block.x + face.x, y: hit.block.y + face.y, z: hit.block.z + face.z };
-}
-
-/** 该格是否被实体方块支撑（正下方或四侧任意一个实体即可）。 */
-export function hasSupport(world, x, y, z, ignore = null) {
-  for (const n of SUPPORT_DIRS) {
-    const id = world.get(x + n.x, y + n.y, z + n.z);
-    if (ignore && ignore.has(`${x + n.x},${y + n.y},${z + n.z}`)) continue;
-    if (isSolid(id)) return true;
-  }
-  return false;
-}
-
-/**
- * 放置合法性判定。
- * @returns {{ok:boolean, reason?:string, code?:string}}
- */
-export function canPlace(world, cell, blockId, opts = {}) {
-  if (!cell) return { ok: false, reason: "无效目标格", code: "INVALID" };
-  if (!isBuildableBlock(blockId)) {
-    return { ok: false, reason: "该方块不可建造", code: "BLOCK_NOT_BUILDABLE" };
-  }
-  const { x, y, z } = cell;
-  if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(z)) {
-    return { ok: false, reason: "坐标不是整数格", code: "INVALID" };
-  }
-  if (!world.inBounds(x, y, z)) {
-    return { ok: false, reason: "超出世界范围", code: "OUT_OF_BOUNDS" };
-  }
-  const current = world.get(x, y, z);
-  if (current !== 0) {
-    return { ok: false, reason: "目标格已被占用", code: "OCCUPIED" };
-  }
-  if (!hasSupport(world, x, y, z)) {
-    return { ok: false, reason: "缺少支撑（需贴靠已有方块）", code: "NO_SUPPORT" };
-  }
-  const actors = opts.actors || [];
-  for (const actor of actors) {
-    if (actorOverlapsCell(actor, x, y, z)) {
-      return { ok: false, reason: "该位置被角色占据", code: "ACTOR_OCCUPIED" };
-    }
-  }
-  return { ok: true };
-}
-
-/**
- * 拆除合法性判定（水体与非实体格不可拆）。
- */
-export function canRemove(world, cell) {
-  if (!cell) return { ok: false, reason: "无效目标格", code: "INVALID" };
-  const { x, y, z } = cell;
-  if (!world.inBounds(x, y, z)) {
-    return { ok: false, reason: "超出世界范围", code: "OUT_OF_BOUNDS" };
-  }
-  const current = world.get(x, y, z);
-  if (current === 0) return { ok: false, reason: "该格没有方块", code: "EMPTY" };
-  if (isLiquid(current)) return { ok: false, reason: "水域不可拆除", code: "LIQUID" };
-  if (!isSolid(current)) return { ok: false, reason: "该方块不可拆除", code: "NOT_SOLID" };
-  return { ok: true };
-}
-
-/**
- * 级联拆除：拆除目标格后，扫描受影响的支撑链，把失去全部支撑的
- * 方块一并移除（避免悬空）。返回需要一并移除的格子列表
- * （含目标格自身，按高度由低到高排序）。
- */
-export function cascadeRemoval(world, cell, limit = 512) {
-  const removed = new Map();
-  removed.set(`${cell.x},${cell.y},${cell.z}`, { x: cell.x, y: cell.y, z: cell.z });
-  let changed = true;
-  while (changed && removed.size < limit) {
-    changed = false;
-    // 收集被移除格四周的候选方块
-    const candidates = new Map();
-    for (const cur of removed.values()) {
-      for (const n of NEIGHBORS) {
-        const nx = cur.x + n.x, ny = cur.y + n.y, nz = cur.z + n.z;
-        const key = `${nx},${ny},${nz}`;
-        if (removed.has(key)) continue;
-        if (!world.inBounds(nx, ny, nz)) continue;
-        const id = world.get(nx, ny, nz);
-        if (id === 0 || !isSolid(id)) continue;
-        candidates.set(key, { x: nx, y: ny, z: nz });
-      }
-    }
-    for (const [key, cand] of candidates) {
-      // 还在原地的支撑（正下方 + 四侧）全部消失 -> 该方块失去支撑
-      let supported = false;
-      for (const d of SUPPORT_DIRS) {
-        const sx = cand.x + d.x, sy = cand.y + d.y, sz = cand.z + d.z;
-        if (removed.has(`${sx},${sy},${sz}`)) continue;
-        if (isSolid(world.get(sx, sy, sz))) { supported = true; break; }
-      }
-      if (!supported) {
-        removed.set(key, cand);
-        changed = true;
-      }
-    }
-  }
-  const list = [...removed.values()];
-  list.sort((a, b) => (a.y - b.y) || (a.x - b.x) || (a.z - b.z));
-  return list;
-}
+// ------------------------------------------------------------
+// 角色占位（客户端特有：角色控制器带 actor.body）
+// ------------------------------------------------------------
 
 /** 角色 AABB 覆盖到的格子集合（由下至上展开）。 */
 export function actorCells(actor) {
@@ -208,4 +129,51 @@ export function actorOverlapsCell(actor, x, y, z) {
   if (position.z + halfWidth <= z || position.z - halfWidth >= z + 1) return false;
   if (position.y + height <= y || position.y >= y + 1) return false;
   return true;
+}
+
+// ------------------------------------------------------------
+// 放置 / 拆除（共享核心 + 客户端角色占位判定）
+// ------------------------------------------------------------
+
+/**
+ * 放置合法性判定（实现见共享核心 orbit3-rules-core.mjs）。
+ *
+ * 判定顺序：白名单 -> 整数格 -> 界内 -> 受保护层 -> 目标占用 -> 距离
+ *           -> 视线 -> 六面依附支撑 -> 角色占位。
+ *
+ * @param {object} world
+ * @param {{x:number,y:number,z:number}} cell 目标格（整数格）
+ * @param {number} blockId 待放置方块 id
+ * @param {object} [opts]
+ * @param {Array} [opts.actors] 占位检测用的角色控制器数组
+ * @param {{x:number,y:number,z:number}} [opts.origin] 角色脚底位置（给了才做距离/视线判定）
+ * @param {number} [opts.maxDistance] 最大距离，默认 TUNING.range.place
+ * @param {boolean} [opts.requireLineOfSight] 是否要求视线通畅，默认 TUNING.range.requireLineOfSightForPlace
+ * @param {number} [opts.verticalWeight] 垂直权重，默认 TUNING.range.verticalWeight
+ * @param {Set<string>} [opts.ignore] 忽略格集合（依附判定用）
+ * @returns {{ok:boolean, reason?:string, code?:string}}
+ */
+export function canPlace(world, cell, blockId, opts = {}) {
+  return coreCanPlace(world, cell, blockId, {
+    ...opts,
+    // 客户端角色占位判定用控制器自己的 body（保持 20.3B 行为一致）
+    actorOverlap: typeof opts.actorOverlap === "function" ? opts.actorOverlap : actorOverlapsCell
+  });
+}
+
+/**
+ * 拆除合法性判定（水体与空格不可拆；不可破坏方块不可拆；
+ * 距离与遮挡用「角色位置」判定）。
+ *
+ * @param {object} world
+ * @param {{x:number,y:number,z:number}} cell 目标格
+ * @param {object} [opts]
+ * @param {{x:number,y:number,z:number}} [opts.origin] 角色脚底位置
+ * @param {number} [opts.maxDistance] 最大距离，默认 TUNING.range.remove
+ * @param {boolean} [opts.requireLineOfSight] 是否要求视线通畅，默认 TUNING.range.requireLineOfSightForRemove
+ * @param {number} [opts.verticalWeight] 垂直权重，默认 TUNING.range.verticalWeight
+ * @returns {{ok:boolean, reason?:string, code?:string}}
+ */
+export function canRemove(world, cell, opts = {}) {
+  return coreCanRemove(world, cell, opts);
 }

@@ -25,11 +25,18 @@ export function createDebugPanel(root) {
       const s = snapshot.stats || {};
       const c = snapshot.character || {};
       const f = (v, d = 1) => (v === null || v === undefined ? "—" : Number(v).toFixed(d));
+      // 20.4A §17：网络往返 / 待确认命令 / 最近失败原因 / 区块重建耗时
+      const rtt = s.netRttMs === null || s.netRttMs === undefined ? "—" : `${f(s.netRttMs)}ms`;
+      const fail = s.lastFailure
+        ? `${s.lastFailure.code} ${s.lastFailure.message || ""}`.trim() : "无";
       el.innerHTML =
         `<b>DEBUG · 性能</b>` +
-        `<span>FPS ${s.fps ?? "—"} · 帧时 ${f(s.frameMs)}ms</span>` +
+        `<span>FPS ${s.fps ?? "—"} · 帧时 ${f(s.frameMs)}ms · P95 ${f(s.frameMsP95)}ms</span>` +
         `<span>DrawCall ${s.drawCalls ?? "—"} · 三角面 ${s.triangles ?? "—"}</span>` +
         `<span>几何 ${s.geometries ?? "—"} · 纹理 ${s.textures ?? "—"} · 区块 ${s.chunks ?? "—"}</span>` +
+        `<span>区块重建 ${f(s.chunkRebuildMs)}ms（${s.chunkRebuilds ?? 0} 次）</span>` +
+        `<span>网络往返 ${rtt} · 待确认命令 ${s.pendingOps ?? 0}</span>` +
+        `<span>最近失败：${fail}</span>` +
         `<span>JS 堆 ${s.heapMB === null || s.heapMB === undefined ? "—" : s.heapMB + "MB"} · 画质 ${snapshot.quality}</span>` +
         `<span>实体 ${snapshot.entityCount ?? "—"} · 骨骼动画 ${snapshot.activeAnimations ?? "—"} · 法线 ${snapshot.material ? snapshot.material.normalStrength : "—"}</span>` +
         `<span>角色 ${f(c.x)}, ${f(c.y)}, ${f(c.z)} · ${snapshot.cameraMode} · ` +

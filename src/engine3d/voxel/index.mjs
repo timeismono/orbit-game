@@ -163,6 +163,27 @@ export class VoxelWorld {
 
   *allChunks() { yield* this.chunks.values(); }
 
+  /**
+   * 过滤装饰点位：**支撑方块已被挖掉的点位不再生成装饰**。
+   *
+   * 20.3B-01「幽灵方块」修复：装饰（草簇/小花/碎石/占位树）的点位
+   * 由地形生成器在生成期确定性给出，之前渲染层只按点位生成装饰，
+   * 玩家挖掉支撑方块后装饰会悬空留在空中（视觉幽灵）。
+   * 这里以**世界数据**为准过滤：支撑方块不实心了就不画装饰。
+   *
+   * @param {Array<{x:number,y:number,topY:number,kind:string}>} [spots]
+   * @returns {Array} 仍然有支撑的点位
+   */
+  supportedDecorSpots(spots = this.decorSpots) {
+    const out = [];
+    if (!Array.isArray(spots)) return out;
+    for (const spot of spots) {
+      if (!spot) continue;
+      if (isSolid(this.get(spot.x, spot.topY, spot.z))) out.push(spot);
+    }
+    return out;
+  }
+
   /** 编辑增量序列化（存档用，格式见 docs/VOXEL-FORMAT.md）。 */
   serializeEdits() {
     const out = {};
