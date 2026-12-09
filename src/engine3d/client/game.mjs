@@ -133,10 +133,17 @@ async function enterWorld() {
   try {
     setProgress("生成体素世界…", 0.3);
     const sceneParam = new URLSearchParams(location.search).get("scene");
+    // 20.4A：世界归属由服务端按登录会话决定（契约 §2）。
+    //   游客（未登录）→ LocalWorldProvider：存档只在本浏览器，绝不写正式世界表。
+    //   已登录（情侣 / 个人）→ RemoteWorldProvider：世界 id 由服务端下发，客户端不自选。
+    // 两种模式**共用同一套**渲染 / 网格 / 碰撞寻路 / 建造预览 / 状态机 /
+    // 角色猫模型 / 镜头与输入 —— 差异只在数据访问层。
+    const useRemote = !!(coupleData && coupleData.state && coupleData.state !== "guest");
     engine = new Engine({
       canvas: $("gl"),
       quality: "medium",
       scene: sceneParam || "test",
+      remote: useRemote,
       onEvent: (type, payload) => {
         if (type === "toast") hud.toast(payload.text, payload.kind);
         if (type === "path") hud.toast("正在前往目的地…", "info", 1400);
@@ -163,6 +170,11 @@ async function enterWorld() {
           hud.setViewMode(payload.viewMode);
           hud.setCrosshair(payload.viewMode === "first");
         }
+        // 20.4A：世界状态位（游客试玩 / 情侣共享世界 / 正在连接 / 正在保存 /
+        // 已保存 / 网络已断开 / 正在恢复世界状态 / 操作冲突）。
+        // 只有一行短提示，**不出现阻挡画面的连接弹窗**。
+        if (type === "net-state") hud.setWorldState({ ...payload, netState: payload.state });
+        if (type === "save-state") hud.setWorldState({ ...payload, saveState: payload.state });
       },
       onFrame: (dt) => { if (input) input.updateFreeCamera(dt); }
     });
