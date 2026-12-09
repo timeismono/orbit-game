@@ -1,35 +1,45 @@
 // ============================================================
-// ORBIT 3.0 · engine3d/building
-// 职责：自由建造：体素放置/拆除/旋转的会话与预览。所有落盘变更必须经服务端权威校验（沿用旧世界 UNTRUSTED 纪律：客户端不决定余额、数量与归属）。
-// 依赖方向：voxel、physics、inventory、persistence。
-// 阶段：第 20.0 骨架——只有接口签名与职责边界，不含实现；
-// 调用任意接口都会抛 NOT_IMPLEMENTED，禁止以假数据冒充功能。
+// ORBIT 3.0 · engine3d/building —— 自由建造系统（第 20.3A 真实实现）
+// 职责：体素放置 / 拆除 / 旋转的完整闭环 ——
+//   规则层 rules.mjs   ：放置/拆除/级联/占位的纯逻辑判定
+//   协议层 protocol.mjs：标准化建造命令（opId/类型/坐标/朝向/版本）
+//   会话层 session.mjs ：revision 乐观锁 + 幂等账本 + 撤销重做 + 同步出口
+//   预览层 preview.mjs ：半透明幽灵方块、绿/红提示、朝向指示、建造网格
+//     （preview.mjs 依赖 three，故不在本聚合入口导出，避免 Node 侧
+//       与 Worker 侧引入渲染依赖；请从 "./preview.mjs" 直接引入。）
+// 依赖方向：voxel（唯一数据源）、navigation（建造后重算路径）。
+// 20.4 双人联网预留：命令即同步单元，服务端复用 protocol 的
+// 校验与幂等逻辑；客户端不决定归属、数量与余额（UNTRUSTED 纪律）。
 // ============================================================
-import { notImplemented} from "../not-implemented.mjs";
 
 export const MODULE = Object.freeze({
-name: "building",
-stage: "20.0-skeleton",
-dependsOn: Object.freeze(["voxel", "physics", "inventory", "persistence"])
+  name: "building",
+  stage: "20.3a-free-build",
+  dependsOn: Object.freeze(["voxel", "physics", "navigation", "persistence"])
 });
 
-/**
-* 开启建造会话。
-* @param {object} world @param {string} actorId
-*/
-export function createBuildSession(world, actorId) {
-return notImplemented("building", "createBuildSession");
-}
-
-/**
-* 请求放置方块（仅产生待校验操作，服务端裁决后才生效）。
-* @param {object} session @param {{x:number,y:number,z:number}} pos @param {number} blockId
-*/
-export function requestPlace(session, pos, blockId) {
-return notImplemented("building", "requestPlace");
-}
-
-/** 请求拆除方块。 @param {object} session @param {{x:number,y:number,z:number}} pos */
-export function requestRemove(session, pos) {
-return notImplemented("building", "requestRemove");
-}
+export {
+  BUILD_PROTOCOL_VERSION, LEGACY_PROTOCOL_VERSIONS, SUPPORTED_PROTOCOL_VERSIONS,
+  isSupportedProtocol,
+  BUILD_CMD, BUILD_CMD_TYPES, FACE_NORMALS,
+  normalizeFace, normalizeRot, nextOpId, createBuildCommand,
+  serializeCommand, commandHash, parseCommand, CommandLedger,
+  validateBuildCommand, conflictResponse
+} from "./protocol.mjs";
+export {
+  FACE_DIRS, NEIGHBORS, SUPPORT_DIRS, ATTACH_DIRS, BUILD_MESSAGES,
+  buildableBlockIds, isBuildableBlock, isIndestructibleBlock,
+  registerIndestructible, unregisterIndestructible,
+  targetCellFromHit, hasSupport, hasNeighborSupport,
+  cellCenter, distanceToCell, withinReach, raycastIgnore, isOccluded,
+  bedrockLayerThickness, nearestVisiblePoint, isPrototypeShape,
+  canPlace, canRemove, cascadeRemoval,
+  actorCells, actorOverlapsCell,
+  // 拾取用途（20.3B-02）：拆除取样时水面永远不是命中面
+  PICK_PURPOSE, hitLiquidForPurpose, pickPurposeForTool, pickRayOptions, pickCell
+} from "./rules.mjs";
+export {
+  DEMOLISH_REASONS, DemolitionTracker, removalProgress,
+  removalSecondsForBlock, isUnbreakableBlock
+} from "./demolition.mjs";
+export { BuildSession, BUILD_TOOL, BUILD_TOOL_VALUES, isBuildTool } from "./session.mjs";

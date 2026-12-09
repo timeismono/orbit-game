@@ -149,6 +149,16 @@ zone_name = "tiantianhuzhu.top"
 pattern = "www.tiantianhuzhu.top/api/auth/password*"
 zone_name = "tiantianhuzhu.top"
 
+# 20.3B：3D 世界服务端权威校验端点（/api/orbit3/world、/api/orbit3/build）。
+# 未登录须返回 401 而非落到「页面已迁移」兜底页；回滚代码时勿删。
+[[routes]]
+pattern = "tiantianhuzhu.top/api/orbit3*"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "www.tiantianhuzhu.top/api/orbit3*"
+zone_name = "tiantianhuzhu.top"
+
 # 20.0 清理：map-engine.mjs 与 assets/*.webp 已随旧引擎删除，规则同步摘除；
 # 路由、绑定、DO 迁移不变。pet-atlas.png 为保留的宠物领域资产，Data 规则保留。
 # 20.1：引擎打包产物（src/engine3d/dist/*.js，由 tools/build-engine.mjs 生成）

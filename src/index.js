@@ -15,13 +15,18 @@ import { handleFarm } from "./farm.js";
 import { handlePet } from "./pet.js";
 import { handleCoop } from "./coop.js";
 import { handleLife } from "./life.js";
+// 20.3B：3D 体素世界服务端权威接口
+import { handleOrbit3Request } from "./orbit3-api.mjs";
 import petAtlas from "./pet-atlas.png";
 import terrainAlbedo from "./engine3d/assets/terrain-v2/atlas/terrain_albedo.png";
 import terrainNormal from "./engine3d/assets/terrain-v2/atlas/terrain_normal.png";
 import terrainRoughness from "./engine3d/assets/terrain-v2/atlas/terrain_roughness.png";
-import charBoyGlb from "./assets3d/char-boy-v1.glb";
-import charGirlGlb from "./assets3d/char-girl-v1.glb";
-import petCatGlb from "./assets3d/pet-cat-v1.glb";
+// 20.3A rev3：Worker 只打包「在用」的九件模型（男孩/女孩/猫的
+// V2 三档 LOD）。V1 三件与 20.2C 高模减面版 v2dec 六件保留在
+// src/assets3d/ 仓库内作对照归档，但不再 import —— 未被 import
+// 的文件不会进入上传包（实测：去掉 v2dec 六件后 Total Upload
+// 由 53,591 KiB 降到 41,693 KiB）。生产包体积因此从
+// ~42 MB 降到 ~17 MB，为后续新增角色/道具留出余量。
 import charBoyV2Glb from "./assets3d/char-boy-v2.glb";
 import charBoyV2Lod1Glb from "./assets3d/char-boy-v2-lod1.glb";
 import charBoyV2Lod2Glb from "./assets3d/char-boy-v2-lod2.glb";
@@ -31,12 +36,6 @@ import charGirlV2Lod2Glb from "./assets3d/char-girl-v2-lod2.glb";
 import petCatV2Glb from "./assets3d/pet-cat-v2.glb";
 import petCatV2Lod1Glb from "./assets3d/pet-cat-v2-lod1.glb";
 import petCatV2Lod2Glb from "./assets3d/pet-cat-v2-lod2.glb";
-import charBoyV2decGlb from "./assets3d/char-boy-v2dec.glb";
-import charBoyV2decLod1Glb from "./assets3d/char-boy-v2dec-lod1.glb";
-import charBoyV2decLod2Glb from "./assets3d/char-boy-v2dec-lod2.glb";
-import charGirlV2decGlb from "./assets3d/char-girl-v2dec.glb";
-import charGirlV2decLod1Glb from "./assets3d/char-girl-v2dec-lod1.glb";
-import charGirlV2decLod2Glb from "./assets3d/char-girl-v2dec-lod2.glb";
 
 
 import { handleLive } from "./room.js";
@@ -50,6 +49,11 @@ import {
 const ORIGIN = "https://waimai-web.pages.dev";
 const RESET_TTL_MS = 20 * 60 * 1000;
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+// 1×1 透明 PNG（占位 favicon，避免 /favicon.ico 404）
+const FAVICON_PNG = Uint8Array.from(
+  atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="),
+  (c) => c.charCodeAt(0)
+);
 
 const SECURITY = [
   ["X-Content-Type-Options", "nosniff"],
@@ -58,7 +62,7 @@ const SECURITY = [
   ["Permissions-Policy", "geolocation=(), microphone=(), camera=(), payment=()"],
   ["Cross-Origin-Opener-Policy", "same-origin"],
   ["Strict-Transport-Security", "max-age=31536000; includeSubDomains"],
-  ["Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"],
+  ["Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"],
   ["Cache-Control", "no-store"]
 ];
 
@@ -87,7 +91,7 @@ async function sweepAttempts(env) {
   await env.DB.prepare("DELETE FROM auth_attempts WHERE created_at < ?1")
     .bind(Date.now() - 24 * 60 * 60 * 1000).run();
 }
-const HOME_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tiantianhuzhu.top https://www.tiantianhuzhu.top; media-src 'self' https://tiantianhuzhu.top https://www.tiantianhuzhu.top; font-src 'self' data:; connect-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
+const HOME_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tiantianhuzhu.top https://www.tiantianhuzhu.top; media-src 'self' https://tiantianhuzhu.top https://www.tiantianhuzhu.top; font-src 'self' data:; connect-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
 
 async function legacyAdmin(head) {
   const upstream = await fetch("https://waimai-web.pages.dev/admin/");
@@ -142,7 +146,10 @@ async function guardedProxy(request, env, kind) {
   try {
     await sweepAttempts(env);
     const local = localAuthEnabled(request, env);
-    const ipLimit = kind === "register" ? (local ? 40 : 5) : (local ? 40 : 8);
+    // 本地开发/测试环境放宽注册限额：计数存在 D1 的 auth_attempts 里、跨运行不消失，
+    // 40/小时 会被反复执行的 e2e 与业务回归套件（每轮十几个账号）迅速耗尽。
+    // 生产（local=false）保持 5/小时 不变。
+    const ipLimit = kind === "register" ? (local ? 200 : 5) : (local ? 40 : 8);
     if (await tooMany(env, ipScope, ipLimit, kind === "register" ? 60 * 60 * 1000 : windowMs)) {
       return fail("尝试过于频繁，请稍后再试", 429, "RATE_LIMIT");
     }
@@ -249,6 +256,13 @@ export default {
     if ((request.method === "GET" || head) && (path === "/profile" || path === "/profile.html")) {
       return htmlResponse(profilePage, HOME_CSP, head);
     }
+    // 占位 favicon（1×1 透明 PNG）：浏览器默认请求 /favicon.ico，
+    // 没有它就是 404，会在控制台留噪声；品牌图标尚未设计，先用占位。
+    if ((request.method === "GET" || head) && path === "/favicon.ico") {
+      return new Response(head ? null : FAVICON_PNG, {
+        headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff" }
+      });
+    }
     if ((request.method === "GET" || head) && path === "/world/pet-atlas.png") {
       return new Response(head ? null : petAtlas, {
         headers: { "Content-Type": "image/png", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
@@ -267,14 +281,11 @@ export default {
     }
     // 20.2B：正式角色 GLB 同源下发（白名单，与资产注册表
     // registry.mjs 的 glb 路径逐一对应）
-    // 20.2C：默认下发 V2 三角色 × 三档 LOD 共九件；V1 三件为
-    // 归档回退资源保留路由（不随首屏加载，仅开发回退时请求）。
-    // rev2：男孩/女孩 V2 内容已换为用户自制低模版（文件名不变）；
-    // 20.2C 高模减面版改名 v2dec 六件，同 V1 例保留归档路由。
+    // 20.2C：默认下发 V2 三角色 × 三档 LOD 共九件。
+    // rev2：男孩/女孩 V2 内容已换为用户自制低模版（文件名不变）。
+    // 20.3A rev3：V1 三件与 v2dec 六件归档文件保留在仓库内，但
+    // 不再随 Worker 下发（不进白名单、不 import），以压缩上传包。
     const MODEL_FILES = {
-      "/assets3d/char-boy-v1.glb": charBoyGlb,
-      "/assets3d/char-girl-v1.glb": charGirlGlb,
-      "/assets3d/pet-cat-v1.glb": petCatGlb,
       "/assets3d/char-boy-v2.glb": charBoyV2Glb,
       "/assets3d/char-boy-v2-lod1.glb": charBoyV2Lod1Glb,
       "/assets3d/char-boy-v2-lod2.glb": charBoyV2Lod2Glb,
@@ -283,13 +294,7 @@ export default {
       "/assets3d/char-girl-v2-lod2.glb": charGirlV2Lod2Glb,
       "/assets3d/pet-cat-v2.glb": petCatV2Glb,
       "/assets3d/pet-cat-v2-lod1.glb": petCatV2Lod1Glb,
-      "/assets3d/pet-cat-v2-lod2.glb": petCatV2Lod2Glb,
-      "/assets3d/char-boy-v2dec.glb": charBoyV2decGlb,
-      "/assets3d/char-boy-v2dec-lod1.glb": charBoyV2decLod1Glb,
-      "/assets3d/char-boy-v2dec-lod2.glb": charBoyV2decLod2Glb,
-      "/assets3d/char-girl-v2dec.glb": charGirlV2decGlb,
-      "/assets3d/char-girl-v2dec-lod1.glb": charGirlV2decLod1Glb,
-      "/assets3d/char-girl-v2dec-lod2.glb": charGirlV2decLod2Glb
+      "/assets3d/pet-cat-v2-lod2.glb": petCatV2Lod2Glb
     };
     if ((request.method === "GET" || head) && Object.prototype.hasOwnProperty.call(MODEL_FILES, path)) {
       return new Response(head ? null : MODEL_FILES[path], {
@@ -323,6 +328,12 @@ export default {
     if (path === "/api/world/coop" || path.startsWith("/api/world/coop/")) return handleCoop(request, env, path);
     if (path === "/api/world/life") return handleLife(request, env);
     if (path === "/api/world" || path === "/api/world/map" || path === "/api/world/upgrade") return handleWorld(request, env, path);
+    // 20.4A：3D 体素世界的服务端权威接口（归属校验/幂等/并发/拆除会话，未绑定 D1 时优雅降级 503）
+    // 统一分发器覆盖 /api/orbit3/world|/world/map|/world/init|/world/deltas|/world/status
+    // | /build | /demolition/{start,complete,cancel} | /operations/<id> | /position
+    if (path.startsWith("/api/orbit3/")) {
+      return handleOrbit3Request(request, env, { path, method: request.method });
+    }
     if ((request.method === "GET" || head) && path === "/admin/legacy") {
       return legacyAdmin(head);
     }

@@ -1,0 +1,148 @@
+{
+  "generatedAt": "2026-12-09T06:11:23.686Z",
+  "base": "http://127.0.0.1:8788",
+  "persist": "C:\\Temp\\orbit-state-test",
+  "flavor": "protocol",
+  "flavorProbes": [
+    {
+      "flavor": "protocol",
+      "status": 200,
+      "code": "TELEPORT",
+      "ok": true
+    }
+  ],
+  "worlds": [
+    {
+      "couple": "A",
+      "worldId": "couple-cpl_556c5bfa0582405a",
+      "actorA": {
+        "x": 12,
+        "y": 8,
+        "z": 1
+      },
+      "actorB": {
+        "x": 11,
+        "y": 7,
+        "z": 2
+      },
+      "gap": null,
+      "commonTargets": 170,
+      "targetsA": 193,
+      "targetsB": 171,
+      "primed": {
+        "a": [
+          "BEDROCK_LOCKED",
+          "BEDROCK_LOCKED"
+        ],
+        "b": [
+          "BEDROCK_LOCKED",
+          "BEDROCK_LOCKED"
+        ]
+      }
+    },
+    {
+      "couple": "B",
+      "worldId": "couple-cpl_e6cc4b2f6349440f",
+      "actorA": {
+        "x": 29,
+        "y": 9,
+        "z": 2
+      },
+      "actorB": {
+        "x": 10,
+        "y": 13,
+        "z": 4
+      },
+      "gap": 19,
+      "commonTargets": 0,
+      "targetsA": 100,
+      "targetsB": 95,
+      "primed": {
+        "a": [
+          "BEDROCK_LOCKED",
+          "BEDROCK_LOCKED"
+        ],
+        "b": [
+          "BEDROCK_LOCKED",
+          "BEDROCK_LOCKED"
+        ]
+      }
+    },
+    {
+      "couple": "C",
+      "worldId": "couple-cpl_cda1fb8c57034f74",
+      "actorA": {
+        "x": 26,
+        "y": 7,
+        "z": 3
+      },
+      "actorB": {
+        "x": 26,
+        "y": 8,
+        "z": 4
+      },
+      "gap": null,
+      "commonTargets": 213,
+      "targetsA": 216,
+      "targetsB": 250,
+      "primed": {
+        "a": [
+          "BEDROCK_LOCKED",
+          "BEDROCK_LOCKED"
+        ],
+        "b": [
+          "BEDROCK_LOCKED",
+          "BEDROCK_LOCKED"
+        ]
+      }
+    }
+  ],
+  "iterations": {
+    "sameTarget": 100,
+    "independent": 100,
+    "idempotent": 50
+  },
+  "freshWorlds": [
+    {
+      "group": "B",
+      "coupleId": "cpl_19ef01a1818f4774",
+      "worldId": "couple-cpl_19ef01a1818f4774",
+      "targets": 0
+    }
+  ],
+  "counts": {
+    "sameTarget": {
+      "iterations": 100,
+      "oneWinner": 100,
+      "bothOk": 0,
+      "bothRejected": 0,
+      "other": 0,
+      "noTarget": 0,
+      "skipped": 0
+    },
+    "independent": {
+      "iterations": 100,
+      "bothOk": 100,
+      "oneConflict": 0,
+      "bothRejected": 0,
+      "other": 0,
+      "noTarget": 0,
+      "skipped": 0
+    },
+    "idempotent": {
+      "iterations": 50,
+      "submitted": 50,
+      "duplicateHit": 50,
+      "rejected": 0,
+      "revisionAdvanced": 0,
+      "noTarget": 0,
+      "skipped": 0
+    }
+  },
+  "summary": {
+    "pass": 4,
+    "fail": 0,
+    "blocked": 0,
+    "total": 4
+  }
+}

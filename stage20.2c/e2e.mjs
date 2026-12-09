@@ -61,10 +61,10 @@ const boy = s.entities.find((e) => e.slot === "boy");
 const girl = s.entities.find((e) => e.slot === "girl");
 const cat0 = s.entities.find((e) => e.slot === "cat");
 ok("boy uses V2 formal GLB with skeletal clips",
-  boy && boy.assetVersion === "2.0.0" && boy.animMode === "clips" && !boy.placeholder && !boy.fallback,
+  boy && boy.assetVersion === "2.1.0" && boy.animMode === "clips" && !boy.placeholder && !boy.fallback,
   JSON.stringify(boy));
 ok("girl uses V2 formal GLB with skeletal clips",
-  girl && girl.assetVersion === "2.0.0" && girl.animMode === "clips" && !girl.placeholder && !girl.fallback,
+  girl && girl.assetVersion === "2.1.0" && girl.animMode === "clips" && !girl.placeholder && !girl.fallback,
   JSON.stringify(girl));
 ok("cat uses V2 formal GLB with skeletal clips (no longer static)",
   cat0 && cat0.assetVersion === "2.0.0" && cat0.animMode === "clips" && !cat0.placeholder && !cat0.fallback,

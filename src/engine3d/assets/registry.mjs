@@ -50,6 +50,13 @@ const DEFS = [
   // 减面版转入下方 v2dec 归档。归一化（脚底原点、+Z 朝向、
   // 人高 1.75 / 猫高 0.45）已烘入网格，scale 恒为 1。详见
   // stage20.2c/MODEL-REPORT-V2.md（含 rev2 修订节）。
+  // 20.3A rev3（2026-12-08）：用户再次提供同名原件
+  // （20261208134800_52831831.glb / 20261208133851_7488692e.glb，
+  // SHA-256 与 2.1.0 源逐字节一致：男孩 283527557027bfa4…
+  // / 女孩 3287f2e80ab95821…），复核确认本仓库在用的
+  // char-boy-v2 / char-girl-v2 即该组模型（48,166/48,366 面、
+  // 17 骨 5 动画、2048 贴图），故不做替换，只做来源复核与
+  // 打包瘦身（V1 与 v2dec 归档文件不再随 Worker 下发）。
   {
     assetId: "char-boy",
     name: "男孩（V2 正式模型）",
@@ -162,7 +169,7 @@ const DEFS = [
     lod: { enabled: false, distances: [] },
     placeholder: false,
     archived: true,
-    note: "20.2B 正式资产（Rigify 骨骼，256k 面，11.0MB），20.2C 起归档为开发回退，不随首屏加载。"
+    note: "20.2B 正式资产（Rigify 骨骼，256k 面，11.0MB），20.2C 起归档为开发回退，不随首屏加载。20.3A rev3 起文件保留在 src/assets3d/ 仓库内，但不再随 Worker 下发（未 import、不在白名单），仅供本地对照。"
   },
   {
     assetId: "char-girl-v1",
@@ -187,7 +194,7 @@ const DEFS = [
     lod: { enabled: false, distances: [] },
     placeholder: false,
     archived: true,
-    note: "20.2B 正式资产（17 骨 + 5 程序化片段，171k 面，6.15MB），20.2C 起归档为开发回退，不随首屏加载。"
+    note: "20.2B 正式资产（17 骨 + 5 程序化片段，171k 面，6.15MB），20.2C 起归档为开发回退，不随首屏加载。20.3A rev3 起文件保留在仓库内，不再随 Worker 下发，仅供本地对照。"
   },
   {
     assetId: "pet-cat-v1",
@@ -212,7 +219,7 @@ const DEFS = [
     lod: { enabled: false, distances: [] },
     placeholder: false,
     archived: true,
-    note: "20.2B 正式资产（无骨骼静态模型，382k 面，7.73MB；Hair Curves 毛发未进 GLB），20.2C 起归档为开发回退，不随首屏加载。"
+    note: "20.2B 正式资产（无骨骼静态模型，382k 面，7.73MB；Hair Curves 毛发未进 GLB），20.2C 起归档为开发回退，不随首屏加载。20.3A rev3 起文件保留在仓库内，不再随 Worker 下发，仅供本地对照。"
   },
   // ---------- V2 减面版归档（20.2C 高模减面资产，rev2 起回退） ----------
   // 20.2C 由约 200 万面高模减面得到的男孩/女孩运行资产；
@@ -242,7 +249,7 @@ const DEFS = [
     lod: { enabled: false, distances: [] },
     placeholder: false,
     archived: true,
-    note: "20.2C 正式资产（源高模 1,982,076 面 → Decimate 31,000/16,000/7,500 三档，文件 char-boy-v2dec*.glb 含三档原件），rev2 起归档为开发回退，不随首屏加载。"
+    note: "20.2C 正式资产（源高模 1,982,076 面 → Decimate 31,000/16,000/7,500 三档，文件 char-boy-v2dec*.glb 含三档原件），rev2 起归档为开发回退，不随首屏加载。20.3A rev3 起文件保留在仓库内，不再随 Worker 下发（这六件是 20.3A 之前生产环境在用的资产，回滚 20.2C 版本即可恢复）。"
   },
   {
     assetId: "char-girl-v2dec",
@@ -267,7 +274,7 @@ const DEFS = [
     lod: { enabled: false, distances: [] },
     placeholder: false,
     archived: true,
-    note: "20.2C 正式资产（源高模 1,990,398 面 → Decimate 29,999/16,000/10,961 三档，文件 char-girl-v2dec*.glb 含三档原件），rev2 起归档为开发回退，不随首屏加载。"
+    note: "20.2C 正式资产（源高模 1,990,398 面 → Decimate 29,999/16,000/10,961 三档，文件 char-girl-v2dec*.glb 含三档原件），rev2 起归档为开发回退，不随首屏加载。20.3A rev3 起文件保留在仓库内，不再随 Worker 下发。"
   },
   // ---------- 开发占位（正式资产的降级目标） ----------
   {

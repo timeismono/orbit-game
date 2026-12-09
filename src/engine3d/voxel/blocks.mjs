@@ -26,7 +26,9 @@ export const BLOCK = Object.freeze({
   STONE_BRICK: 11,
   MOSS_ROCK: 12,
   GRASS_SLOPE: 13,
-  STONE_STEPS: 14
+  STONE_STEPS: 14,
+  // ---- 20.3B 追加（不得改动上方既有 ID） ----
+  BEDROCK: 15
 });
 
 /**
@@ -136,6 +138,22 @@ const DEFS = {
     id: "stone_steps", name: "石阶（原型·预览）", solid: false, opaque: false, liquid: false,
     editable: false, previewOnly: true, colors: { top: 0xa9a49a, side: 0x9d988f, bottom: 0x8a857c },
     tiles: BLOCK_TILES.stone_brick, shape: "steps", lip: null
+  },
+  // ---- 20.3B 追加：基岩（世界最底层的保护层） ----
+  // 语义：solid 参与碰撞（角色站在 y=1 上），opaque 参与隐藏面剔除，
+  // 但 indestructible 使其永不可拆、不可放置、不可掉落、不进背包、
+  // 无配方。building/rules.mjs 用 def.indestructible === true 判定
+  // 「不可破坏方块」，级联拆除据此排除基岩。
+  // 材质：图集已满 16 槽（禁止扩图），因此复用岩石贴图 rock，
+  // 视觉上以深灰 colors 区分（colors 仅在图集缺失的 flat 降级模式
+  // 生效，正常运行时由贴图决定，见 voxel/mesher.mjs 的 mkV）。
+  [BLOCK.BEDROCK]: {
+    id: "bedrock", name: "基岩", solid: true, opaque: true, liquid: false,
+    editable: false, indestructible: true, bedrock: true,
+    breakable: false, placeable: false,
+    dropItems: false, inInventory: false, craftable: false,
+    colors: { top: 0x4b4b52, side: 0x40404a, bottom: 0x36363f },
+    tiles: BLOCK_TILES.stone, shape: "cube", lip: null
   }
 };
 
