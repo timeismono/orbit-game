@@ -1031,3 +1031,59 @@ MD5 与本地 home.html 一致；/login 200。
   `ccb32f4` CSP beacon + favicon → `51aaa89` data: 图标 → `8ee14d1` 部署收尾文档 →
   `8d2dbe6` 生产截图 → `a98d1f2` 合并到远端 orbit-3.0 → **`6410314` rev3**
   （模型复核 + 打包瘦身 + 文档 + 工具补录）→ 部署收尾提交。
+
+---
+
+## 第 20.3B 阶段补充：建造系统修复与操作体验重构（2026-12-09，**已部署生产**）
+
+### 阶段内容
+
+用户 15 条规格全项落地：跳跃五相位（起跳/上升/滞空/下降/落地）、镜头与建造解耦、
+统一距离限制（放置 5 / 拆除 4 / 交互 2，集中配置于 `src/engine3d/config/tuning.mjs`）、
+六面依附放置、长按进度拆除、放置预览生命周期、玩家操作状态机
+（NORMAL/BUILD/DEMOLISH/INTERACT/UI_MODAL）、自动跳优化、第一/第三人称切换、
+不可破坏基岩层 + 虚空保护、服务端 3D 权威校验地基。
+完整交付见 `stage20.3b/REPORT-203B.md`（11 项交付物）。
+
+### 部署记录
+
+- **生产版本**：`cccf348a-1d9c-4dff-9afa-9cedfd69b83c`（2026-12-09 07:57 CST，100% 流量）。
+  **回滚目标 = `8c05f110-4622-433a-852b-0f8002f4c21f`（20.3A rev3）**。
+- 分三次发布：`7b7e6bda`（主发布）→ `217cb1ac`（世界页阶段文案 20.3A→20.3B）→
+  `cccf348a`（补加 zone 路由 `/api/orbit3*`）。
+- **上传包** 17,525.29 KiB / gzip 12,577.18 KiB（20.3A rev3 为 17,384 / 12,537 KiB）。
+- **零 D1 迁移**：生产已存在 `orbit3_worlds` / `orbit3_chunks` / `orbit3_entities`；
+  部署前备份 `C:\Temp\orbit-backups\backup-pre-deploy-20.3b-20261209.sql`（6,664,301 B）。
+- 部署前基线：users 19 / couple_spaces 0 / couple_builds 0 / world_maps 4 /
+  orbit3_worlds 0 / orbit3_chunks 0 / orbit3_entities 0。
+
+### 验收结果
+
+- 本地单测 **769 条断言全绿**（build-rules 120 / demolition 69 / jump 82 / camera 70 /
+  input 61 / bedrock 44 / world 40 / skeleton 31 / materials 30 / seams 18 /
+  stage202b 49 / stage202c 106 / orbit3-rules 49）。
+- **生产核验 29/29 通过**：`/world` 200 且含 btnDemolish / btnViewMode / crosshair /
+  hudOpMode 与「第 20.3B 阶段」；`/world/engine3d.js` = **862,422 B** 与本地构建逐字节一致；
+  `char-boy-v2.glb` 3,260,988 B / `char-girl-v2.glb` 3,006,852 B；归档件 405；
+  `/api/world` guest 200；`/api/couple/me`、`/api/orbit-admin/users`、
+  错密码登录、`/api/orbit3/*` 全部 401；CSP 含 cloudflareinsights 与 `connect-src 'self' blob:`。
+- **生产端到端**：20.3B 套件 **36 通过 / 0 失败**，20.3A 回归套件 **51 通过 / 0 失败**。
+  生产实体快照：男孩/女孩 `assetVersion 2.1.0` + `animMode: clips` + `placeholder/fallback false`，
+  猫 `pet-cat 2.0.0`；`jumpPhase: land`，跳跃峰值 男孩 1.336 / 女孩 1.351 / 猫 0.987。
+- 生产性能采样（SwiftShader 软渲染口径）：建造后 fps 103 / drawCalls 11 /
+  triangles 46,535 / heap 56.3 MB；手机横屏 fps 130 / triangles 76,831 / heap 29.8 MB。
+- 生产库部署前后行数完全一致 → **未写入任何数据**。
+- 报告与证据：`stage20.3b/PRODUCTION-TEST-REPORT.md`、
+  `stage20.3b/PRODUCTION-E2E-REPORT-203B.md`、
+  `stage20.3b/PRODUCTION-REGRESSION-REPORT-203A.md`、
+  `stage20.3b/PRODUCTION-20.3b-{final,house,mobile-landscape}.png`。
+
+### 部署期发现并当场修复的两处生产专属问题
+
+1. `/api/orbit3/*` 在 zone 上 **404**（缺 `wrangler.toml` 路由）→ 补两条路由后重发。
+2. 世界页阶段文案仍写「第 20.3A 阶段」→ 改 `src/engine3d/ui/index.mjs` 后重发。
+
+### 提交链（分支 `feature/20.3b-build-fixes`，PR #2）
+
+`e2fc834` 15 条规格全项落地 → `18d5a2f` 桌面悬停预览 + 截图脚本 → `bd9e293` 报告补例 →
+`9f499b6` 刷新 e2e 报告 → `e32b2f4` 报告定稿 → 部署收尾提交（本次）。
