@@ -9,6 +9,9 @@
 //   - 不可破坏方块（基岩）拒绝开始
 //   - 目标锁定（20.3B-01）：begin 之后目标与进度不再被射线重算改写；
 //     tick() 自身不做任何射线检测，视线/存在性由外部 validate 回调负责。
+//   - 进度不可被外部状态重置（20.3B-02）：begin/retarget 之后，
+//     每帧 tick() 只累加 elapsed；重复 begin（同一目标或换目标）
+//     在 lockTarget 模式下都被拒绝，进度原样保留。
 // 该模块不 import three，可在 Node 中直接单测。
 // 引擎接线方式见同目录 README 注释与最终报告（§⑤）。
 // ============================================================
@@ -186,6 +189,22 @@ export class DemolitionTracker {
 
   /** 当前目标已用时间（秒）。 */
   get elapsed() { return this.active ? this.active.elapsed : 0; }
+
+  /**
+   * 状态快照（调试面板 / HUD 用）。
+   * 20.3B-02：便于引擎确认「进度是否被外部状态重置」——
+   * 快照里的 elapsed 只增不减（除取消/完成后归零）。
+   */
+  snapshot() {
+    return {
+      isActive: this.isActive,
+      progress: this.progress,
+      elapsed: this.elapsed,
+      target: this.target,
+      locked: this.locked,
+      lastReason: this.lastReason
+    };
+  }
 
   /**
    * 开始一次拆除。

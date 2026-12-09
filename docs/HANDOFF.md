@@ -1,5 +1,44 @@
 # 星轨空间交接说明
 
+## 2026-12-09 第 20.3B-02：【独立试玩】六项 Bug 修复（**未部署生产**，先读这一节）
+
+- **本阶段主题**：在生产环境游客测试世界独立试玩发现的六个可复现问题，全部定位到源码根因并修复。
+- **六个根因（详见 `stage20.3b-02/REPORT-203B02.md` 第二节）**：
+  1. **模式与工具是两份状态**（`engine.modes.mode` 与 `build.tool` 各写各的）→
+     「拆除→交互→建造→点方块」时模式已被改写而工具仍是 `remove` → 状态分叉，报"不在拆除模式"。
+  2. **UI 自行维护高亮**：引擎先发 `op-state`(tool=remove) 再发 `op-mode`(mode=demolish)，
+     `op-mode` 把工具栏高亮改回"放置" → 建造与拆除同时高亮、右侧按钮与工具栏不同步。
+  3. **紧凑横屏布局冲突**：`#hotbar`/`#buildPanel` 居中 + 右侧四键横排 276px → 844×390 下互相遮挡
+     （390×844 实测 `#hudActions×#joyBase` 重叠 **3168 px²**）。
+  4. **落落页隐藏后仍占文档流**（`#landing` 的 `display:flex` 盖过 UA 的 `[hidden]{display:none}`）
+     → 390px 高视口 document 实际 496px，触屏拖动连带滚动。
+  5. **拾取口径分叉**：`pickBuildTarget` 固定 `hitLiquid:true` → 水面永远先被命中，
+     水后的方块点不到 → "偶发拆不掉"；且口径写在三个调用点，规则层管不住。
+  6. **three r186+ 移除 `PCFSoftShadowMap` 常量** → 首次阴影渲染打印兼容性警告。
+- **主要修复**：
+  1. **唯一操作状态源**：新增 `op-state` 事件 + `engine._applyOperation({mode,tool,reason})` 唯一写入口
+     + `_normalizeToolForMode()`（demolish→remove；build 且 tool=remove→place）；
+     `setBuildMode/toggleBuildMode/setBuildTool/setBuildBlock/rotateBuild` 全部改走该入口。
+  2. **HUD 只读状态**：`hud.setOperationState()` 统一驱动高亮；`setOpMode()` 只改徽标与右侧动作按钮；
+     快捷栏点击不再自行 toggle / 自行进建造模式。
+  3. **紧凑横屏 HUD**：≤480px 高时右侧四键改竖排（视觉自下而上），快捷栏与建造面板锚定在
+     摇杆与操作键之间的空白带；`body.in-game` 全屏不滚动；补全竖屏媒体查询（置于紧凑横屏块之后，
+     修掉"前部竖屏块被后部基础规则覆盖"的隐性缺陷）。
+  4. **拾取用途下沉规则层**：`PICK_PURPOSE` + `hitLiquidForPurpose()` —— **REMOVE 用途强制不把水当命中面**，
+     调用方绕不过；三处调用统一传 `tool`。
+  5. **输入层订阅操作模式**：模式切换即结束长按（`mode-exit` / `modal-open`）并**作废手势**，
+     抬手不再发"迟到的拆除请求"；第一/三人称统一走 `_aimNdc()`。
+  6. **渲染兼容**：`THREE.PCFSoftShadowMap` → `THREE.PCFShadowMap`（three 官方回退目标，视觉等价）。
+- **验收**：单元测试 18 个文件 **1301 条断言全绿**；e2e 新套件 `test/engine3d-203b02-e2e.mjs` **34/0**
+  （50 轮模式切换、5 种视口布局、第一·三人称放置拆除、移动端点按/长按/拖动）；
+  回归 `engine3d-build-e2e` **51/0**、`engine3d-203b-e2e` **36/0**、`engine3d-203b01-e2e` **25/0**、
+  `engine3d-203b-shots` **9/0**。报告见 `stage20.3b-02/REPORT-203B02.md`。
+- **状态**：**未部署生产**（按约定未经授权不发布）。分支 `feature/20.3b02-playtest-fixes`，
+  基于 `feature/20.3b-build-fixes`。
+- **未改动**：距离限制（放置 5 / 拆除 4 / 交互 2）、基岩保护、碰撞与视线判定**原样保留**；
+  存档格式仍 `orbit3d-world/v1`，**无新增 D1 迁移**。
+- **遗留**：**未做真机测试**（全部为模拟视口 + 合成 PointerEvent）；服务端 3D 校验端点仍未接客户端。
+
 ## 2026-12-09 第 20.3B-01：方块拆除系统专项修复（**未部署生产**，先读这一节）
 
 - **本阶段主题**：玩家反馈「方块有时能拆、有时不能拆」→ 直接查源码、复现、修复、回归。

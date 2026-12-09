@@ -33,6 +33,11 @@ export class GameHud {
     this.viewBtn = root.querySelector("#btnViewMode");
     this.buildBtn = root.querySelector("#btnBuild");
     this.demolishBtn = root.querySelector("#btnDemolish");
+    this.interactBtn = root.querySelector("#btnInteract");
+    this.buildPanelEl = root.querySelector("#buildPanel");
+    this.hotbarEl = root.querySelector("#hotbar");
+    this.toolBtns = Array.from(root.querySelectorAll("#buildPanel [data-tool]"));
+    this.slotBtns = [];
     this._toastTimer = 0;
   }
 
@@ -66,8 +71,19 @@ export class GameHud {
   /**
    * 操作状态机（NORMAL / BUILD / DEMOLISH / INTERACT / UI_MODAL）的
    * HUD 反馈：三态互斥，建造与拆除按钮的选中态互斥，遮罩态下两者都熄灭。
+   *
+   * 20.3B-02 修复：这里只更新**与模式有关**的部分（徽标 + 右侧三个
+   * 动作按钮高亮）。此前它转调 setOperationState({mode})，而后者会
+   * 把缺失的 tool 兜底成 "place"，于是在 op-state（工具=remove）之后
+   * 跟发的 op-mode 事件又把工具栏高亮改回「放置」—— 这正是
+   * 「右侧显示拆除、工具栏却亮着放置」不同步的根因。
    */
   setOpMode(mode) {
+    this._applyModeHighlight(mode || "normal");
+  }
+
+  /** 模式高亮（徽标文案 + 右侧动作按钮互斥高亮）。 */
+  _applyModeHighlight(mode) {
     const label = {
       normal: "探索",
       build: "建造模式",
@@ -76,8 +92,59 @@ export class GameHud {
       "ui-modal": "面板打开"
     }[mode] || "探索";
     if (this.opModeEl) this.opModeEl.textContent = label;
+    // 右侧动作按钮：模式互斥（建造 / 拆除 / 交互 只有一个亮）
     if (this.buildBtn) this.buildBtn.classList.toggle("on", mode === "build");
     if (this.demolishBtn) this.demolishBtn.classList.toggle("on", mode === "demolish");
+    if (this.interactBtn) this.interactBtn.classList.toggle("on", mode === "interact");
+  }
+
+  /**
+   * 20.3B-02：**唯一操作状态的应用点**。
+   * 引擎广播的 op-state 是唯一状态源，HUD 只负责把状态画出来 ——
+   * 右侧动作按钮、建造面板里的工具按钮、快捷栏选中方块、建造面板可见性
+   * 全部由这一份状态推导，UI 侧不再自行 toggle（那正是「建造与拆除
+   * 同时高亮」「界面显示建造模式却报不在拆除模式」的根因）。
+   *
+   * @param {{mode?:string, tool?:string, buildEnabled?:boolean,
+   *          blockId?:number, viewMode?:string}} state
+   */
+  setOperationState(state = {}) {
+    const mode = state.mode || "normal";
+    const tool = state.tool || "place";
+    const buildEnabled = state.buildEnabled !== undefined
+      ? !!state.buildEnabled
+      : (mode === "build" || mode === "demolish");
+    const label = {
+      normal: "探索",
+      build: "建造模式",
+      demolish: "拆除模式",
+      interact: "交互模式",
+      "ui-modal": "面板打开"
+    }[mode] || "探索";
+    if (this.opModeEl) this.opModeEl.textContent = label;
+    // 右侧动作按钮：模式互斥（建造 / 拆除 / 交互 只有一个亮）
+    if (this.buildBtn) this.buildBtn.classList.toggle("on", mode === "build");
+    if (this.demolishBtn) this.demolishBtn.classList.toggle("on", mode === "demolish");
+    if (this.interactBtn) this.interactBtn.classList.toggle("on", mode === "interact");
+    // 建造面板里的工具按钮：跟随 tool（拆除模式只亮「拆除」）
+    for (const b of this.toolBtns) {
+      b.classList.toggle("on", buildEnabled && b.dataset.tool === tool);
+    }
+    // 快捷栏：当前选中的方块
+    if (state.blockId !== undefined && state.blockId !== null) {
+      for (const s of this.slotBtns) {
+        s.classList.toggle("on", Number(s.dataset.blockId) === Number(state.blockId));
+      }
+    }
+    // 建造面板可见性（建造 / 拆除时显示）
+    if (this.buildPanelEl) this.buildPanelEl.hidden = !buildEnabled;
+    if (this.hotbarEl) this.hotbarEl.style.opacity = buildEnabled ? "1" : ".72";
+    return { mode, tool, buildEnabled };
+  }
+
+  /** 快捷栏建成之后登记按钮引用（供 setOperationState 高亮选中方块）。 */
+  registerSlots(slots) {
+    this.slotBtns = Array.from(slots || []);
   }
 
   /** 视角（第一 / 第三人称）切换反馈：按钮文案随状态改变，并同步准星显隐。 */

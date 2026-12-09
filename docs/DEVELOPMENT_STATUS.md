@@ -1115,3 +1115,40 @@ MD5 与本地 home.html 一致；/login 200。
 
 **状态**：分支 `feature/20.3b01-demolition-fix`（基于 `feature/20.3b-build-fixes`），
 **未部署生产**。报告 `stage20.3b-01/REPORT-203B01.md`。
+
+### 第 20.3B-02 阶段补充：【独立试玩】六项 Bug 修复（未部署生产）
+
+在生产环境游客测试世界独立试玩发现的六个可复现问题，全部定位到源码根因并修复。
+
+**六个根因**
+
+| # | 现象 | 根因 |
+|---|---|---|
+| 1 | 拆除→交互→建造→点方块报"不在拆除模式" | **模式与工具是两份状态**：`engine.modes.mode` 与 `build.tool` 各写各的，路径切换后模式已被改写而工具仍是 `remove` → 状态分叉 |
+| 2 | 右侧按钮与工具栏不同步、建造与拆除同时高亮 | **UI 自行维护高亮**：引擎先发 `op-state`(tool=remove) 再发 `op-mode`(mode=demolish)，`op-mode` 把工具栏高亮改回"放置" |
+| 3 | 844×390 建造工具栏与右侧按钮重叠、遮挡角色 | `#hotbar`/`#buildPanel` 居中 + 右侧四键横排 276px；390×844 实测 `#hudActions×#joyBase` 重叠 3168 px² |
+| 4 | 390px 高视口 document 滚动高度 496px | `#landing` 的 `display:flex` 盖过 UA 的 `[hidden]{display:none}` → 落落页隐藏后仍占文档流 |
+| 5 | 偶发拆不掉 | `pickBuildTarget` 固定 `hitLiquid:true` → 水面永远先被命中，水后的方块点不到；且口径写在三个调用点，规则层管不住 |
+| 6 | PCFSoftShadowMap 兼容性警告 | three r186+ 移除该常量，`rendering/index.mjs:95` 仍用旧值 |
+
+**修复要点**
+
+| # | 修复 | 落点 |
+|---|---|---|
+| 1 | **唯一操作状态源**：`op-state` 事件 + `_applyOperation({mode,tool,reason})` 唯一写入口 + `_normalizeToolForMode()`（demolish→remove；build 且 tool=remove→place） | `engine/index.mjs` |
+| 2 | HUD 只读状态：`setOperationState()` 统一驱动高亮；`setOpMode()` 只改徽标与右侧动作按钮；快捷栏点击不再自行 toggle | `client/hud.mjs`、`client/game.mjs` |
+| 3 | 紧凑横屏 HUD：≤480px 高右侧四键改竖排，快捷栏与建造面板锚定摇杆与操作键之间的空白带；`body.in-game` 全屏不滚动；补全竖屏媒体查询（置于紧凑横屏块之后） | `ui/index.mjs` |
+| 4 | 拾取用途下沉规则层：`PICK_PURPOSE` + `hitLiquidForPurpose()` —— REMOVE 用途强制不把水当命中面，调用方绕不过 | `building/rules.mjs`、`building/picker.mjs` |
+| 5 | 输入层订阅操作模式：模式切换即结束长按并作废手势（不再发"迟到的拆除请求"）；第一/三人称统一走 `_aimNdc()` | `client/input.mjs` |
+| 6 | `THREE.PCFSoftShadowMap` → `THREE.PCFShadowMap`（官方回退目标，视觉等价） | `rendering/index.mjs` |
+
+**验收**：单元测试 18 文件 **1301 条断言全绿**；e2e 新套件 `test/engine3d-203b02-e2e.mjs`
+**34/0**（50 轮模式切换、5 种视口布局、第一·三人称放置拆除、移动端点按/长按/拖动）；
+回归 `engine3d-build-e2e` **51/0**、`engine3d-203b-e2e` **36/0**、`engine3d-203b01-e2e` **25/0**、
+`engine3d-203b-shots` **9/0**。全程无 console.error。
+
+**未改动**：距离限制（放置 5 / 拆除 4 / 交互 2）、基岩保护、碰撞与视线判定原样保留；
+存档格式仍 `orbit3d-world/v1`，无新增 D1 迁移。
+
+**状态**：分支 `feature/20.3b02-playtest-fixes`（基于 `feature/20.3b-build-fixes`），
+**未部署生产**。报告 `stage20.3b-02/REPORT-203B02.md`。**未做真机测试**（全部为模拟视口）。

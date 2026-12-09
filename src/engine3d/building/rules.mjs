@@ -9,6 +9,8 @@
 //         TUNING.range.remove 格；拆除默认要求视线通畅（禁止穿墙拆）。
 //   拆除：目标格必须是实体方块；不可破坏方块（def.indestructible）
 //         一律不可拆；拆除后失去「下方+四侧」支撑的方块级联移除。
+//   拾取用途（20.3B-02）：PICK_PURPOSE.REMOVE 下水面永远不是命中面，
+//         射线穿过水面打到水面之后的实体方块（水面后的方块必须点得到）。
 // 该模块不 import three，可在 Node 中直接单测。
 // 所有可调参数一律取自 config/tuning.mjs 的 TUNING。
 // ============================================================
@@ -222,6 +224,65 @@ export function withinReach(origin, cell, maxDistance, verticalWeight = TUNING.r
   return distanceToCell(origin, cell, verticalWeight) <= maxDistance;
 }
 
+// ------------------------------------------------------------
+// 拾取用途与命中体一致性（20.3B-02）
+// ------------------------------------------------------------
+
+/**
+ * 拾取用途：决定「射线是否把水体当作命中面」。
+ *
+ * 背景（bug：「有时能拆、有时不能拆」）：
+ *   拆除取样时如果把水体当作命中面，水会先被射线命中，
+ *   水面后的方块根本点不到（玩家看到的却是「这块怎么拆不动」）。
+ *   因此规则层把「用途」显式化：REMOVE 用途下水面**永远不是**命中面。
+ *
+ * - PLACE：水面是合法命中面（可以在水面上方 / 水边放置方块）。
+ * - REMOVE：水面不是命中面（拆除永远取样水面之后的实体方块）。
+ */
+export const PICK_PURPOSE = Object.freeze({
+  PLACE: "place",
+  REMOVE: "remove"
+});
+
+/** 某用途下是否把水体当作命中面。 */
+export function hitLiquidForPurpose(purpose) {
+  return purpose !== PICK_PURPOSE.REMOVE;
+}
+
+/**
+ * 工具名 -> 拾取用途（建造工具名与拾取用途解耦，字符串兼容）。
+ * @param {string} tool "place" | "remove" | "rotate"
+ * @returns {string} PICK_PURPOSE 之一
+ */
+export function pickPurposeForTool(tool) {
+  return tool === "remove" ? PICK_PURPOSE.REMOVE : PICK_PURPOSE.PLACE;
+}
+
+/**
+ * 解析拾取射线选项（用途 + 显式覆盖）。
+ * 优先级：REMOVE 用途 > 显式 hitLiquid > 用途默认。
+ * 也就是说「拆除取样永远不把水当命中面」这条规则在规则层是强制的，
+ * 调用方无法用 hitLiquid=true 把它改回去（水面后的方块必须点得到）。
+ * @param {string} [purpose] PICK_PURPOSE 之一
+ * @param {object} [opts]
+ * @param {boolean|null} [opts.hitLiquid] 显式覆盖（null = 按用途决定；REMOVE 用途下无效）
+ * @param {Set<string>|null} [opts.ignore] 忽略格集合
+ * @param {number} [opts.maxDistance]
+ */
+export function pickRayOptions(purpose = PICK_PURPOSE.PLACE, {
+  hitLiquid = null, ignore = null, maxDistance = 60
+} = {}) {
+  const liquid = purpose === PICK_PURPOSE.REMOVE
+    ? false
+    : (hitLiquid === null ? hitLiquidForPurpose(purpose) : !!hitLiquid);
+  return {
+    purpose,
+    hitLiquid: liquid,
+    ignore,
+    maxDistance
+  };
+}
+
 /**
  * 体素 DDA 遍历：按进入顺序返回格子列表，命中第一个实体格即停止。
  * 每项 {x,y,z,nx,ny,nz,t,blockId,solid}（nx/ny/nz = 命中面法线）。
@@ -277,6 +338,40 @@ export function raycastIgnore(world, origin, direction, maxDistance, {
     nx: hit.nx, ny: hit.ny, nz: hit.nz,
     distance: hit.t,
     blockId: hit.blockId
+  };
+}
+
+/**
+ * 按「用途」取样命中格（纯 DDA；不依赖 three，可在 Node 中单测）。
+ *
+ * 这是拆除取样的唯一口径：purpose = PICK_PURPOSE.REMOVE 时
+ * 水面永远不会被命中，射线会穿过水面打到水面之后的实体方块。
+ *
+ * @param {object} world
+ * @param {{x:number,y:number,z:number}} origin 射线起点
+ * @param {{x:number,y:number,z:number}} direction 射线方向（无需归一化）
+ * @param {object} [opts]
+ * @param {string} [opts.purpose] PICK_PURPOSE 之一（默认 PLACE）
+ * @param {boolean|null} [opts.hitLiquid] 显式覆盖水体命中语义
+ * @param {Set<string>|null} [opts.ignore] 忽略格集合
+ * @param {number} [opts.maxDistance] 最大距离（默认 60）
+ * @returns {null|{x:number,y:number,z:number,blockId:number,face:{x:number,y:number,z:number},distance:number}}
+ */
+export function pickCell(world, origin, direction, {
+  purpose = PICK_PURPOSE.PLACE, hitLiquid = null, ignore = null, maxDistance = 60
+} = {}) {
+  if (!world || !origin || !direction) return null;
+  const opts = pickRayOptions(purpose, { hitLiquid, ignore, maxDistance });
+  const hit = raycastIgnore(world, origin, direction, opts.maxDistance, {
+    hitLiquid: opts.hitLiquid,
+    ignore: opts.ignore
+  });
+  if (!hit) return null;
+  return {
+    x: hit.x, y: hit.y, z: hit.z,
+    blockId: hit.blockId,
+    face: { x: hit.nx, y: hit.ny, z: hit.nz },
+    distance: hit.distance
   };
 }
 

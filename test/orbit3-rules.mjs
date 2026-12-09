@@ -12,20 +12,30 @@ import { TUNING } from "../src/engine3d/config/tuning.mjs";
 import {
   ORBIT3_CODES,
   demolitionSecondsForId,
+  eyeOrigin,
   isOccluded,
   isPlaceableBlock,
+  nearestVisiblePoint,
   orbit3Message,
   serverRaycast,
   validateActorPosition,
   validateOrbit3Command
 } from "../src/orbit3-rules.mjs";
-import { isOccluded as clientIsOccluded } from "../src/engine3d/building/rules.mjs";
+import {
+  isOccluded as clientIsOccluded,
+  nearestVisiblePoint as clientNearestVisiblePoint
+} from "../src/engine3d/building/rules.mjs";
 import { handleOrbit3Build, handleOrbit3World } from "../src/orbit3-api.mjs";
 import { decodeChunkBase64, encodeChunkBase64 } from "../src/orbit3-store.mjs";
 
 let passed = 0;
 function ok(name, cond) {
   assert.ok(cond, name);
+  passed += 1;
+  console.log("ok -", name);
+}
+function eq(name, a, b) {
+  assert.deepStrictEqual(a, b, `${name}: ${JSON.stringify(a)} !== ${JSON.stringify(b)}`);
   passed += 1;
   console.log("ok -", name);
 }
@@ -473,6 +483,35 @@ function occlusionScenarios() {
       opts: { maxDistance: 1 }, expect: false
     });
   }
+  // ⑥ 显式关闭「忽略同列」-> 两端必须同时把同列支撑块算作遮挡
+  //    （角色站在 1 格高的方块上、目标在斜下方；默认忽略同列 -> 可见，
+  //      关掉忽略 -> 脚下的支撑块挡住视线 -> 遮挡）
+  {
+    const world = new VoxelWorld({ sizeX: 16, sizeY: 16, sizeZ: 16 });
+    world.set(5, 2, 5, BLOCK.STONE, false);   // 角色脚下的支撑块（同列）
+    world.set(6, 1, 5, BLOCK.STONE, false);   // 斜下方的目标
+    list.push({
+      name: "ignoreColumn disabled (same column counts as blocker)",
+      world, origin: { x: 5.5, y: 3, z: 5.5 }, cell: { x: 6, y: 1, z: 5 },
+      opts: { ignoreColumn: false }, expect: true
+    });
+    list.push({
+      name: "ignoreColumn enabled (default, support block ignored)",
+      world, origin: { x: 5.5, y: 3, z: 5.5 }, cell: { x: 6, y: 1, z: 5 },
+      expect: false
+    });
+  }
+  // ⑦ 显式眼高 -> 两端都必须用传入的眼高
+  {
+    const world = new VoxelWorld({ sizeX: 16, sizeY: 16, sizeZ: 16 });
+    world.set(7, 2, 5, BLOCK.STONE, false);   // 墙
+    world.set(8, 1, 5, BLOCK.STONE, false);   // 目标
+    list.push({
+      name: "explicit eye height",
+      world, origin: { x: 5.5, y: 2, z: 5.5 }, cell: { x: 8, y: 1, z: 5 },
+      opts: { eyeHeight: 3.0 }, expect: true
+    });
+  }
   return list;
 }
 for (const sc of occlusionScenarios()) {
@@ -480,6 +519,27 @@ for (const sc of occlusionScenarios()) {
   const serverVerdict = isOccluded(sc.world, sc.origin, sc.cell, sc.opts || {});
   ok(`occlusion consistency (client == server): ${sc.name}`, clientVerdict === serverVerdict);
   ok(`occlusion expectation: ${sc.name}`, serverVerdict === sc.expect);
+}
+
+// —— 眼高起点：服务端 eyeOrigin 必须与客户端内联的 `origin.y + eye` 一致 ——
+{
+  const eye = Number.isFinite(TUNING.camera?.follow?.targetHeight) ? TUNING.camera.follow.targetHeight : 1.55;
+  const origin = { x: 5.5, y: 2, z: 5.5 };
+  const p = eyeOrigin(origin);
+  ok("eye origin x/z keep the actor position", p.x === origin.x && p.z === origin.z);
+  ok("eye origin uses the configured eye height", p.y === origin.y + eye);
+  eq("eye origin falls back to 1.55 without tuning", eyeOrigin(origin, { eyeHeight: undefined }).y, origin.y + eye);
+  eq("eye origin honours an explicit eye height", eyeOrigin(origin, { eyeHeight: 3 }).y, origin.y + 3);
+}
+
+// —— 最近可见点：两端逐值相等（钳制进目标格 AABB 内缩 1e-4） ——
+{
+  const cell = { x: 6, y: 1, z: 6 };
+  const s = nearestVisiblePoint(cell, 5.5, 3.55, 5.5);
+  const c = clientNearestVisiblePoint(cell, 5.5, 3.55, 5.5);
+  eq("nearest visible point matches the client implementation", s, c);
+  ok("nearest visible point lies inside the target cell",
+    s.x > cell.x && s.x < cell.x + 1 && s.y > cell.y && s.y < cell.y + 1 && s.z > cell.z && s.z < cell.z + 1);
 }
 
 // ------------------------------------------------------------

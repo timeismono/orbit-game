@@ -6,6 +6,7 @@
 //   4) 隐形碰撞：碰撞查询直接读世界数据，移除后不再命中该格
 //   5) 存档链路：world.set(...,true) -> localStorage 存档 -> 重载后该格为空
 import assert from "node:assert";
+import path from "node:path";
 
 import { BLOCK, CHUNK_SIZE, VoxelWorld, chunkKey } from "../src/engine3d/voxel/index.mjs";
 import { buildChunkMeshData } from "../src/engine3d/voxel/mesher.mjs";
@@ -259,6 +260,86 @@ function freshWorld() {
   const spots = world.supportedDecorSpots();
   eq("decor: removing the support drops that decoration", spots.length, 1);
   ok("decor: the untouched spot survives", spots[0].x === 4 && spots[0].kind === "flower");
+}
+
+// ------------------------------------------------------------
+// 9) 区块边界方块拆除的完整链路（bug5）：
+//    拆掉边界方块 -> 该格 get()=0 + 渲染网格不再有它 + 邻块接触面重建
+//    + 角色能立刻走过去（不再挡路）
+// ------------------------------------------------------------
+{
+  const world = freshWorld();
+  // 边界列 x=15 与 x=16 分属两个区块；这里在 x=15 放一堵 2 格高的墙
+  world.set(15, 5, 5, BLOCK.STONE, false);
+  world.set(15, 6, 5, BLOCK.STONE, false);
+  world.set(16, 5, 5, BLOCK.STONE, false);   // 邻块里的方块（用来验证接触面重建）
+  const left = world.chunkAt(15, 5, 5, false);
+  const right = world.chunkAt(16, 5, 5, false);
+  ok("boundary: the two cells live in different chunks", chunkKey(left.coord) !== chunkKey(right.coord));
+
+  // 拆除前：角色被这堵墙挡住
+  const body = createBody({ position: { x: 14.5, y: 5, z: 5.5 } });
+  moveHorizontal(world, body, 0.2, 0);
+  eq("boundary: character is blocked before removal", body.position.x, 14.5);
+
+  const before = meshOf(world, left.coord);
+  ok("boundary: wall renders before removal", cellHasGeometry(before.opaque, { x: 15, y: 5, z: 5 }));
+
+  // 拆除边界方块
+  left.dirty = false;
+  right.dirty = false;
+  const touched = world.set(15, 5, 5, BLOCK.AIR, true);
+  world.set(15, 6, 5, BLOCK.AIR, true);
+  eq("boundary: world data is empty right after removal", world.get(15, 5, 5), BLOCK.AIR);
+  ok("boundary: both chunks are dirtied", left.dirty === true && right.dirty === true);
+  ok("boundary: touched list contains the neighbour chunk", touched.includes(chunkKey(right.coord)));
+
+  // 渲染网格：目标格不再有几何，邻块接触面重新生成
+  const after = meshOf(world, left.coord);
+  const neighbour = meshOf(world, right.coord);
+  ok("boundary: removed cell has no ghost geometry", !cellHasGeometry(after.opaque, { x: 15, y: 5, z: 5 }));
+  ok("boundary: neighbour contact face is regenerated",
+    hasFaceOnPlane(neighbour.opaque, "x", 16, { y: 5, z: 5 }));
+
+  // 碰撞：拆掉之后角色立刻能走过去
+  const body2 = createBody({ position: { x: 14.5, y: 5, z: 5.5 } });
+  moveHorizontal(world, body2, 0.2, 0);
+  ok("boundary: character walks through the removed cell", body2.position.x > 14.5);
+}
+
+// ------------------------------------------------------------
+// 10) three 兼容设置：源码里不能出现会触发 three 警告的选项
+//     （20.3B-02：PCFSoftShadowMap 已在 three r186 移除）
+// ------------------------------------------------------------
+{
+  const fs = await import("node:fs");
+  const url = await import("node:url");
+  const here = url.fileURLToPath(import.meta.url);
+  const root = path.resolve(path.dirname(here), "..");
+  const renderingSrc = fs.readFileSync(path.join(root, "src/engine3d/rendering/index.mjs"), "utf8");
+  const vendorSrc = fs.readFileSync(path.join(root, "src/engine3d/vendor/three/three.module.js"), "utf8");
+
+  ok("renderer: no PCFSoftShadowMap usage left in the source",
+    !renderingSrc.includes("THREE.PCFSoftShadowMap"));
+  ok("renderer: shadow map type is PCFShadowMap",
+    renderingSrc.includes("shadowMap.type = THREE.PCFShadowMap"));
+  ok("renderer: logarithmicDepthBuffer is not enabled (three would warn)",
+    !renderingSrc.includes("logarithmicDepthBuffer"));
+  ok("renderer: reversedDepthBuffer is not enabled (three would warn)",
+    !renderingSrc.includes("reversedDepthBuffer"));
+  ok("renderer: outputColorSpace uses the supported SRGBColorSpace",
+    renderingSrc.includes("outputColorSpace = THREE.SRGBColorSpace"));
+  ok("renderer: toneMapping uses the supported ACESFilmicToneMapping",
+    renderingSrc.includes("toneMapping = THREE.ACESFilmicToneMapping"));
+  ok("vendor three still ships the removed-constant warning (reason for the fix)",
+    vendorSrc.includes("PCFSoftShadowMap has been removed"));
+
+  const THREE = await import("../src/engine3d/vendor/three/three.module.js");
+  ok("vendor three exports PCFShadowMap", typeof THREE.PCFShadowMap === "number");
+  ok("vendor three still exports the deprecated PCFSoftShadowMap",
+    typeof THREE.PCFSoftShadowMap === "number" && THREE.PCFSoftShadowMap !== THREE.PCFShadowMap);
+  ok("vendor three supports the color space we use", typeof THREE.SRGBColorSpace === "string");
+  ok("vendor three supports the tone mapping we use", typeof THREE.ACESFilmicToneMapping === "number");
 }
 
 console.log(`\n${passed} assertions passed.`);

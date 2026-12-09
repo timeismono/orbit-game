@@ -92,7 +92,11 @@ export class GameRenderer {
     this.renderer.toneMappingExposure = 1.12;
     if (preset.shadows) {
       this.renderer.shadowMap.enabled = true;
-      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      // 20.3B-02：three r186 起 PCFSoftShadowMap 已移除，强行设置会在首次
+      // 阴影渲染时打印 "WebGLShadowMap: PCFSoftShadowMap has been removed.
+      // Using PCFShadowMap instead."（用户明确要求消除该警告）。
+      // 直接使用 PCFShadowMap：three 内部本来就会回退到它，观感等价。
+      this.renderer.shadowMap.type = THREE.PCFShadowMap;
     }
   }
 

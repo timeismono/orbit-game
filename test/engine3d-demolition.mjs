@@ -13,6 +13,7 @@ import {
 import {
   registerIndestructible, unregisterIndestructible, canRemove, cascadeRemoval
 } from "../src/engine3d/building/rules.mjs";
+import { BuildSession } from "../src/engine3d/building/session.mjs";
 
 let passed = 0;
 function ok(name, cond) {
@@ -292,6 +293,44 @@ function makeWorld() {
   world.set(1, 2, 1, BLOCK.PLANK, true);
   const chain = cascadeRemoval(world, { x: 1, y: 1, z: 1 });
   ok("正常方块级联会带上悬空方块", chain.length === 2);
+}
+
+// ---------- 20.3B-02：拆除完成只提交一次（防重复拆除 / 重复掉落） ----------
+{
+  const world = makeWorld();
+  world.set(1, 1, 1, BLOCK.STONE, true);
+  const session = new BuildSession({ world, actorId: "local" });
+  session.setActorOrigin({ x: 1.5, y: 1, z: 1.5 });
+  const first = session.removeLocked({ cell: { x: 1, y: 1, z: 1 }, expectedBlockId: BLOCK.STONE });
+  ok("removeLocked 第一次提交成功", first.ok === true);
+  ok("目标格已清空", world.get(1, 1, 1) === 0);
+  const rev = session.revision;
+  const removed = session.stats.removed;
+  const second = session.removeLocked({ cell: { x: 1, y: 1, z: 1 }, expectedBlockId: BLOCK.STONE });
+  ok("removeLocked 第二次提交被拒", second.ok === false);
+  ok("第二次提交返回明确 code", second.code === "TARGET_MODIFIED");
+  ok("第二次提交没有改动世界", world.get(1, 1, 1) === 0);
+  ok("第二次提交没有推进 revision", session.revision === rev);
+  ok("第二次提交没有重复计数掉落", session.stats.removed === removed);
+}
+
+// ---------- 20.3B-02：目标被换成另一种可拆方块 -> 立即取消 ----------
+{
+  const world = makeWorld();
+  world.set(2, 1, 2, BLOCK.STONE, true);
+  const session = new BuildSession({ world, actorId: "local" });
+  session.setActorOrigin({ x: 2.5, y: 1, z: 2.5 });
+  const reasons = [];
+  const tracker = session.createDemolitionTracker({ onCancel: (r) => reasons.push(r) });
+  tracker.begin({ x: 2, y: 1, z: 2 }, BLOCK.STONE, 1.05);
+  tracker.tick(0.3);
+  ok("进度已开始", tracker.progress > 0);
+  world.set(2, 1, 2, BLOCK.PLANK, true);   // 目标被换成另一种可拆方块
+  tracker.tick(0.1);
+  ok("目标被改后拆除被取消", tracker.isActive === false);
+  ok("取消理由为 target-modified", tracker.lastReason === "target-modified");
+  ok("onCancel 收到 target-modified",
+    reasons.length === 1 && reasons[0] === "target-modified");
 }
 
 console.log(`ALL ENGINE3D DEMOLITION TESTS PASSED (${passed})`);

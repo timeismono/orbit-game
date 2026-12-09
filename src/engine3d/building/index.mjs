@@ -32,12 +32,14 @@ export {
   registerIndestructible, unregisterIndestructible,
   targetCellFromHit, hasSupport, hasNeighborSupport,
   cellCenter, distanceToCell, withinReach, raycastIgnore, isOccluded,
-  bedrockLayerThickness,
+  bedrockLayerThickness, nearestVisiblePoint, isPrototypeShape,
   canPlace, canRemove, cascadeRemoval,
-  actorCells, actorOverlapsCell
+  actorCells, actorOverlapsCell,
+  // 拾取用途（20.3B-02）：拆除取样时水面永远不是命中面
+  PICK_PURPOSE, hitLiquidForPurpose, pickPurposeForTool, pickRayOptions, pickCell
 } from "./rules.mjs";
 export {
   DEMOLISH_REASONS, DemolitionTracker, removalProgress,
   removalSecondsForBlock, isUnbreakableBlock
 } from "./demolition.mjs";
-export { BuildSession, BUILD_TOOL } from "./session.mjs";
+export { BuildSession, BUILD_TOOL, BUILD_TOOL_VALUES, isBuildTool } from "./session.mjs";

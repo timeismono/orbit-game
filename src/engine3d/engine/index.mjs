@@ -52,7 +52,10 @@ export const MODULE = Object.freeze({
 export const ENGINE_EVENTS = Object.freeze([
   "boot", "tick", "resize", "shutdown",
   "toast", "path", "quality", "camera-mode", "context-lost", "context-restored",
-  "build", "build-mode", "op-mode", "view-mode", "demolition"
+  // 20.3B-02：op-state 是**唯一的操作状态事件**（模式 + 工具 + 选中方块），
+  // 所有按钮高亮、建造面板可见性、快捷栏选中态都必须由它驱动，
+  // 不允许 UI 侧自行 toggle（那正是 bug2「建造与拆除同时高亮」的根因）。
+  "build", "build-mode", "op-mode", "op-state", "view-mode", "demolition"
 ]);
 
 export class Engine {
@@ -141,6 +144,8 @@ export class Engine {
     this._statAccum = 0;
     this._statFrames = 0;
     this._statTime = 0;
+    /** 20.3B-02：_applyOperation 同步期间抑制中间态事件（只广播最终态） */
+    this._opSyncing = false;
     this._boundLoop = (ts) => this._loop(ts);
     this._onContextLost = (e) => {
       e.preventDefault();
@@ -446,18 +451,91 @@ export class Engine {
   _onModeChange(mode, prev, reason) {
     const building = mode === OPERATION_MODE.BUILD || mode === OPERATION_MODE.DEMOLISH;
     this.build.enabled = building;
+    // 20.3B-02：模式与工具强耦合 —— 离开/进入建造类模式时按模式归一化工具，
+    // 杜绝「界面显示建造模式、系统却走拆除分支」的分叉状态。
+    this._normalizeToolForMode(mode);
     if (this.build.preview) {
       this.build.preview.setGridVisible(building, this.character ? this.character.position : null);
       if (!building) this.build.preview.hide();
     }
-    this.emit("op-mode", { mode, prev, reason });
-    this.emit("build-mode", {
-      enabled: building,
+    if (!this._opSyncing) this._emitOperationState(reason, prev);
+  }
+
+  /**
+   * 20.3B-02：按操作模式归一化建造工具（模式与工具的唯一耦合规则）。
+   *   demolish            → remove（拆除模式一定是拆除工具）
+   *   build               → 不得是 remove（进入建造模式即回到放置/转向）
+   *   normal/interact/modal → 工具不参与判定，保持原值
+   */
+  _normalizeToolForMode(mode) {
+    const session = this.build.session;
+    if (!session) return;
+    let target = this.build.tool;
+    if (mode === OPERATION_MODE.DEMOLISH) {
+      target = BUILD_TOOL.REMOVE;
+    } else if (mode === OPERATION_MODE.BUILD && target === BUILD_TOOL.REMOVE) {
+      target = BUILD_TOOL.PLACE;
+    }
+    if (target === this.build.tool && session.tool === this.build.tool) return;
+    if (session.setTool(target)) this.build.tool = session.tool;
+  }
+
+  /**
+   * 20.3B-02：当前操作状态快照（唯一状态源）。
+   * mode = normal|build|demolish|interact|ui-modal
+   * tool = place|remove|rotate
+   */
+  operationState() {
+    const mode = this.modes ? this.modes.mode : OPERATION_MODE.NORMAL;
+    return {
+      mode,
       tool: this.build.tool,
+      buildEnabled: !!this.build.enabled,
       blockId: this.build.blockId,
       rot: this.build.rot,
-      mode
+      viewMode: this.viewMode
+    };
+  }
+
+  /**
+   * 20.3B-02：广播唯一操作状态（op-state 是 UI 高亮的唯一依据）。
+   * 同时保留 op-mode / build-mode 两个旧事件以兼容既有调用方。
+   */
+  _emitOperationState(reason = "operation", prev = null) {
+    const state = this.operationState();
+    this.emit("op-state", state);
+    this.emit("op-mode", { mode: state.mode, prev, reason });
+    this.emit("build-mode", {
+      enabled: state.buildEnabled,
+      tool: state.tool,
+      blockId: state.blockId,
+      rot: state.rot,
+      mode: state.mode
     });
+  }
+
+  /**
+   * 20.3B-02：**唯一的操作状态写入口**。
+   * 模式与工具在这里强耦合一次写完，UI / 事件监听 / 建造预览 /
+   * 拆除计时全部由同一次调用派生，不再各自维护状态。
+   * @param {{mode?:string, tool?:string, reason?:string}} next
+   */
+  _applyOperation({ mode = null, tool = null, reason = "operation" } = {}) {
+    if (!this.build.session) return false;
+    const targetMode = mode || this.modes.mode;
+    const targetTool = tool || this.build.tool;
+    this._opSyncing = true;
+    try {
+      if (targetMode !== this.modes.mode) this.modes.set(targetMode, reason);
+      if (this.build.session.setTool(targetTool)) {
+        this.build.tool = this.build.session.tool;
+      }
+      this.build.lastPaintCell = null;
+    } finally {
+      this._opSyncing = false;
+    }
+    this._emitOperationState(reason);
+    return true;
   }
 
   /**
@@ -802,41 +880,51 @@ export class Engine {
   /** 开关建造模式（网格与幽灵预览仅在建造模式出现）。 */
   setBuildMode(on) {
     const enabled = !!on;
-    this.build.lastPaintCell = null;
     if (enabled) {
-      this.modes.enterBuild("set-build-mode");
+      this._applyOperation({
+        mode: OPERATION_MODE.BUILD, tool: BUILD_TOOL.PLACE, reason: "set-build-mode"
+      });
     } else {
-      this.modes.exitToNormal("set-build-mode");
+      this._applyOperation({
+        mode: OPERATION_MODE.NORMAL, tool: BUILD_TOOL.PLACE, reason: "set-build-mode"
+      });
     }
     return this.modes.isBuilding;
   }
 
-  toggleBuildMode() { return this.setBuildMode(!this.build.enabled); }
+  /**
+   * 建造按钮的三态语义（20.3B-02）：
+   *   建造模式 → 退出建造，回到探索
+   *   拆除模式 → 切回放置模式（不是退出建造）
+   *   其它     → 进入建造（放置工具）
+   */
+  toggleBuildMode() {
+    if (this.modes.isBuild) return this.setBuildMode(false);
+    return this.setBuildMode(true);
+  }
 
-  /** 切换建造工具（放置 / 拆除 / 旋转）。 */
+  /**
+   * 切换建造工具（放置 / 拆除 / 转向）。
+   * 20.3B-02：工具与模式强耦合 —— 拆除工具 ⇔ 拆除模式，放置/转向 ⇔ 建造模式。
+   */
   setBuildTool(tool) {
-    if (!this.build.session || !this.build.session.setTool(tool)) return false;
-    this.build.tool = this.build.session.tool;
-    this.build.lastPaintCell = null;
-    // 20.3B：工具切换即模式切换（拆除 / 放置互斥，状态机负责清理）
-    if (tool === BUILD_TOOL.REMOVE) this.modes.enterDemolish("set-build-tool");
-    else if (tool === BUILD_TOOL.PLACE) this.modes.enterBuild("set-build-tool");
-    this.emit("build-mode", {
-      enabled: this.build.enabled, tool: this.build.tool,
-      blockId: this.build.blockId, rot: this.build.rot,
-      mode: this.modes.mode
+    if (!this.build.session) return false;
+    if (!Object.values(BUILD_TOOL).includes(tool)) return false;
+    if (tool === BUILD_TOOL.REMOVE) {
+      return this._applyOperation({
+        mode: OPERATION_MODE.DEMOLISH, tool: BUILD_TOOL.REMOVE, reason: "set-build-tool"
+      });
+    }
+    return this._applyOperation({
+      mode: OPERATION_MODE.BUILD, tool, reason: "set-build-tool"
     });
-    return true;
   }
 
   /** 选择建造方块。 */
   setBuildBlock(blockId) {
     if (!this.build.session || !this.build.session.setBlock(blockId)) return false;
     this.build.blockId = this.build.session.blockId;
-    this.emit("build-mode", {
-      enabled: this.build.enabled, tool: this.build.tool,
-      blockId: this.build.blockId, rot: this.build.rot
-    });
+    this._emitOperationState("set-build-block");
     return true;
   }
 
@@ -844,10 +932,7 @@ export class Engine {
   rotateBuild() {
     if (!this.build.session) return 0;
     this.build.rot = this.build.session.rotate(1);
-    this.emit("build-mode", {
-      enabled: this.build.enabled, tool: this.build.tool,
-      blockId: this.build.blockId, rot: this.build.rot
-    });
+    this._emitOperationState("rotate-build");
     return this.build.rot;
   }
 
@@ -873,6 +958,7 @@ export class Engine {
     return {
       enabled: this.build.enabled,
       tool: this.build.tool,
+      mode: this.modes ? this.modes.mode : null,
       blockId: this.build.blockId,
       rot: this.build.rot,
       revision: s ? s.revision : 0,
@@ -898,10 +984,12 @@ export class Engine {
     // 20.3B：拆除进行中不动放置预览（否则 show() 会清掉进度环导致闪烁）
     if (this.demolition.tracker && this.demolition.tracker.isActive) return null;
     const tool = this.build.tool;
-    // 20.3B-01：拆除模式不把水体当作命中面（水面后的方块必须点得到）
+    // 20.3B-02：拾取用途（purpose）由规则层判定 —— REMOVE 用途下
+    // 水面永远不作为命中面（显式传 hitLiquid 也绕不过），避免三处
+    // 调用各写一份口径导致「偶发拆不掉」。
     const hit = pickBuildTarget(this.world, this.camera, ndc, {
       ignore: this.build.ignoreCells,
-      hitLiquid: tool !== BUILD_TOOL.REMOVE
+      tool
     });
     this.demolition.lastHit = hit ? {
       cell: { x: hit.block.x, y: hit.block.y, z: hit.block.z },
@@ -943,7 +1031,7 @@ export class Engine {
     if (!this.build.enabled) return null;
     const hit = pickBuildTarget(this.world, this.camera, ndc, {
       ignore: this.build.ignoreCells,
-      hitLiquid: this.build.tool !== BUILD_TOOL.REMOVE
+      tool: this.build.tool
     });
     this.demolition.lastHit = hit ? {
       cell: { x: hit.block.x, y: hit.block.y, z: hit.block.z },
@@ -983,7 +1071,12 @@ export class Engine {
     if (!this.modes.acceptsBuildInput()) {
       return { ok: false, reason: "当前状态不接受建造输入", code: "MODE_BLOCKED" };
     }
-    const hit = pickBuildTarget(this.world, this.camera, ndc, { ignore: this.build.ignoreCells });
+    const hit = pickBuildTarget(this.world, this.camera, ndc, {
+      ignore: this.build.ignoreCells,
+      // 20.3B-01 / 20.3B-02：拆除取样由规则层强制「水不作为命中面」
+      //（工具 → 用途映射在 rules.mjs，三处调用共用同一口径）。
+      tool: this.build.tool
+    });
     if (!hit) return { ok: false, reason: "没有命中世界" };
     const session = this.build.session;
     const tool = this.build.tool;
@@ -1410,6 +1503,8 @@ export class Engine {
       cameraMode: this.cameraController ? this.cameraController.mode : null,
       viewMode: this.viewMode,
       opMode: this.modes ? this.modes.mode : null,
+      // 20.3B-02：唯一操作状态（模式 + 工具 + 选中方块）——测试与调试面板读它
+      operation: this.operationState(),
       demolition: {
         active: !!(this.demolition.tracker && this.demolition.tracker.isActive),
         progress: this.demolition.tracker ? this.demolition.tracker.progress : 0,

@@ -28,6 +28,14 @@ export const BUILD_TOOL = Object.freeze({
   ROTATE: "rotate"
 });
 
+/** 全部合法工具名（供外部做「工具 ↔ 模式」强耦合校验）。 */
+export const BUILD_TOOL_VALUES = Object.freeze(Object.values(BUILD_TOOL));
+
+/** 工具名是否合法。 */
+export function isBuildTool(tool) {
+  return typeof tool === "string" && BUILD_TOOL_VALUES.includes(tool);
+}
+
 export class BuildSession {
   /**
    * @param {object} opts
@@ -69,11 +77,37 @@ export class BuildSession {
     this.stats = { placed: 0, removed: 0, rotated: 0, commands: 0, cascades: 0 };
   }
 
-  /** 切换建造工具。 */
+  /**
+   * 切换建造工具。
+   *
+   * 合法性校验（20.3B-02）：工具名必须是 BUILD_TOOL 中的字符串，
+   * 非法工具名**一律拒绝且不改变现状**（tool / blockId / rot 全部保持）。
+   * 这样「模式 ↔ 工具」的强耦合可以放在引擎层（唯一操作状态源），
+   * 而会话层不再依赖「调用方记住了当前工具」的隐含约定。
+   *
+   * @param {string} tool "place" | "remove" | "rotate"
+   * @returns {boolean} 是否切换成功
+   */
   setTool(tool) {
-    if (!Object.values(BUILD_TOOL).includes(tool)) return false;
+    if (!isBuildTool(tool)) return false;
     this.tool = tool;
     return true;
+  }
+
+  /**
+   * 当前操作状态快照（只读）。
+   * 引擎层用它把「模式 ↔ 工具」对齐到唯一状态源：
+   * mode=build -> tool ∈ {place, rotate}；mode=demolish -> tool=remove；
+   * mode=normal/interact/ui-modal -> tool 归一化为 place。
+   * @returns {{tool:string, blockId:number, rot:number, revision:number}}
+   */
+  operationState() {
+    return {
+      tool: this.tool,
+      blockId: this.blockId,
+      rot: this.rot,
+      revision: this.revision
+    };
   }
 
   /** 选择当前建造方块（非法方块拒绝）。 */
@@ -136,6 +170,19 @@ export class BuildSession {
   /** 预演：判断拆除是否合法。 */
   previewRemove(cell) {
     return canRemove(this.world, cell, this._ruleOpts("remove"));
+  }
+
+  /**
+   * 按「当前工具」预演（20.3B-02）。
+   * 调用方不必自己记住当前工具该用放置规则还是拆除规则：
+   *   tool=remove -> 拆除规则；tool=place/rotate -> 放置规则。
+   * @param {{x:number,y:number,z:number}} cell
+   * @returns {{ok:boolean, reason?:string, code?:string}}
+   */
+  previewFor(cell) {
+    return this.tool === BUILD_TOOL.REMOVE
+      ? this.previewRemove(cell)
+      : this.previewPlace(cell);
   }
 
   /**
@@ -245,7 +292,14 @@ export class BuildSession {
     const current = this.world.get(x, y, z);
     // 目标锁定校验：该格已被改成别的东西（甚至已被拆空）-> 拒绝
     if (expectedBlockId !== null && current !== expectedBlockId) {
-      return { ok: false, reason: "目标已被修改", code: "TARGET_MODIFIED" };
+      // 该格已被清空 = 「同一个目标已经拆过一次」：明确标记，防止重复掉落
+      const alreadyRemoved = current === 0;
+      return {
+        ok: false,
+        reason: alreadyRemoved ? "目标已被拆除（不可重复提交）" : "目标已被修改",
+        code: "TARGET_MODIFIED",
+        alreadyRemoved
+      };
     }
     if (current === 0) return { ok: false, reason: "该格没有方块", code: "EMPTY" };
     if (isLiquid(current)) return { ok: false, reason: "水域不可拆除", code: "LIQUID" };
@@ -307,13 +361,18 @@ export class BuildSession {
   createDemolitionTracker(hooks = {}) {
     // 默认校验器（长按期间持续校验目标）：
     //   ① 目标格内容变了 / 没了 -> target-modified
-    //   ② 目标不再满足视线（被新方块挡住）-> lost-sight
+    //      （被换成另一种**可拆**方块、或直接被清空，都属于「目标被改」）
+    //   ② 目标变成了不可破坏方块（基岩）-> target-modified
+    //   ③ 目标不再满足视线（被新方块挡住）-> lost-sight
     // 距离由 DemolitionTracker 自己判定（out-of-range）。
     // hooks.validate 若存在则覆盖本默认实现。
     const defaultValidate = (locked) => {
       if (!locked || !locked.cell) return DEMOLISH_REASONS.INVALID_TARGET;
       const current = this.world.get(locked.cell.x, locked.cell.y, locked.cell.z);
+      // 目标格被清空 / 被换成别的方块 -> 目标被修改
       if (current !== locked.blockId) return DEMOLISH_REASONS.TARGET_MODIFIED;
+      // 目标变成不可破坏方块（基岩）-> 同样视为目标被修改（不可拆）
+      if (isIndestructibleBlock(current)) return DEMOLISH_REASONS.TARGET_MODIFIED;
       if (!this.actorOrigin) return null;
       if (!TUNING.range.requireLineOfSightForRemove) return null;
       const occluded = isOccluded(this.world, this.actorOrigin, locked.cell, {

@@ -198,6 +198,27 @@ export function serverRaycast(world, origin, direction, maxDistance, opts = {}) 
 }
 
 /**
+ * 默认眼高（与客户端 src/engine3d/building/rules.mjs 的 fallback 常量一致）。
+ */
+export const EYE_HEIGHT_FALLBACK = 1.55;
+
+/**
+ * 视线起点 = 角色脚底位置 + 眼高。
+ * 与客户端 src/engine3d/building/rules.mjs 的 isOccluded 完全同源同语义：
+ * 客户端是内联写的 `origin.y + eye`，本函数把它抽成可复用的纯函数，
+ * 供服务端与测试共用（跨实现一致性断言会逐值比较）。
+ * @param {{x:number,y:number,z:number}} origin 角色脚底位置
+ * @param {{eyeHeight?:number}} [opts]
+ * @returns {{x:number,y:number,z:number}} 眼点（世界坐标）
+ */
+export function eyeOrigin(origin, opts = {}) {
+  const eye = Number.isFinite(opts.eyeHeight)
+    ? opts.eyeHeight
+    : (Number.isFinite(TUNING.camera?.follow?.targetHeight) ? TUNING.camera.follow.targetHeight : EYE_HEIGHT_FALLBACK);
+  return { x: origin.x, y: origin.y + eye, z: origin.z };
+}
+
+/**
  * 目标格内「离视线起点最近的那个点」（把终点钳制在目标格 AABB 内）。
  * 与客户端 src/engine3d/building/rules.mjs 的 nearestVisiblePoint 同源同算法。
  * @param {{x:number,y:number,z:number}} cell
@@ -236,12 +257,11 @@ export function nearestVisiblePoint(cell, ox, oy, oz) {
  */
 export function isOccluded(world, origin, cell, opts = {}) {
   if (!world || !origin || !cell) return false;
-  const eye = Number.isFinite(opts.eyeHeight)
-    ? opts.eyeHeight
-    : (Number.isFinite(TUNING.camera?.follow?.targetHeight) ? TUNING.camera.follow.targetHeight : 1.55);
-  const ox = origin.x;
-  const oy = origin.y + eye;
-  const oz = origin.z;
+  // 起点：眼高（origin.y + eyeHeight），与客户端完全一致
+  const eyePoint = eyeOrigin(origin, { eyeHeight: opts.eyeHeight });
+  const ox = eyePoint.x;
+  const oy = eyePoint.y;
+  const oz = eyePoint.z;
   // 终点：目标格内离角色最近的那个点（钳制在 AABB 内）
   const end = nearestVisiblePoint(cell, ox, oy, oz);
   let dx = end.x - ox;

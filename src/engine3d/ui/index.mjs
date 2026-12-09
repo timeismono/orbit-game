@@ -25,14 +25,23 @@ export const HUD_SLOTS = Object.freeze(["status", "actions", "drawer"]);
 const SHARED_CSS = `
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
+  html { height: 100%; }
   body { font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
     background: #0e1510; color: #eef5e6; }
+  /* 20.3B-02：进入游戏后锁掉页面滚动。
+     落落页 #landing 用了 display:flex，作者样式会盖过 UA 的 [hidden]{display:none}，
+     于是隐藏后它仍留在文档流里 —— 390px 高的横屏视口文档实际高度达 496px，
+     触屏拖动会连带滚动页面，干扰触控操作。 */
+  body.in-game { height: 100dvh; overflow: hidden; overscroll-behavior: none; }
 `;
 
 const GAME_CSS = `
   #landing { min-height: 100dvh; display: flex; align-items: center; justify-content: center;
     padding: calc(20px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom));
     background: radial-gradient(120% 90% at 50% 0%, #274435 0%, #14231a 55%, #0e1510 100%); }
+  /* 20.3B-02：作者样式里的 display:flex 会盖过 UA 的 [hidden]{display:none}，
+     于是落落页隐藏后仍留在文档流里，把横屏视口撑出多余高度（390 → 496px）。 */
+  #landing[hidden] { display: none; }
   #landing main { max-width: 34rem; text-align: center; }
   #landing h1 { font-size: 1.65rem; margin: 0 0 .4rem; letter-spacing: .04em; }
   #landing .sub { color: #b9c9ae; line-height: 1.75; margin: .35rem 0; font-size: .95rem; }
@@ -87,19 +96,15 @@ const GAME_CSS = `
     display: flex; align-items: center; justify-content: center; touch-action: none; }
   #joyKnob { width: 54px; height: 54px; border-radius: 50%; background: rgba(255,255,255,.35);
     border: 1.5px solid rgba(255,255,255,.5); pointer-events: none; }
+  /* 20.3B-02：右侧操作键改为「竖排」布局（紧凑横屏）。
+     DOM 顺序 建造/拆除/交互/跳跃 → column-reverse 后视觉自下而上排列，
+     横向只占 ~72px，给中间空白带让位。 */
   #hudActions { position: absolute; right: calc(16px + env(safe-area-inset-right));
     bottom: calc(20px + env(safe-area-inset-bottom)); display: flex; align-items: flex-end; gap: 10px;
     z-index: 30; }
-  /* 窄屏 / 矮屏：右下角操作键与居中快捷栏会撞在一起（快捷栏右端会盖住「建造」键），
-     把操作键整体抬到快捷栏上方一行，横屏手机与窄桌面都留出可点区域。 */
-  @media (max-width: 1100px), (max-height: 470px) {
-    #hudActions { bottom: calc(84px + env(safe-area-inset-bottom)); }
-  }
-  /* 竖屏窄手机：摇杆占左下，快捷栏与建造面板依次上移，互不遮挡。 */
-  @media (max-width: 700px) {
-    #hotbar { bottom: calc(160px + env(safe-area-inset-bottom)); max-width: calc(100vw - 32px); }
-    #buildPanel { bottom: calc(232px + env(safe-area-inset-bottom)); }
-  }
+  /* 竖屏窄手机（比紧凑横屏更高）：摇杆占左下，快捷栏与建造面板依次上移，互不遮挡。
+     注：具体规则见文件末尾的 @media (max-width: 700px) and (min-height: 481px) 块
+     —— 必须排在 #hotbar/#buildPanel 基础规则之后才能覆盖（层叠顺序）。 */
   .act-btn { width: 58px; height: 58px; border-radius: 50%; border: 1px solid rgba(255,255,255,.2);
     background: rgba(20,32,22,.55); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
     color: #eef5e6; font-size: .8rem; cursor: pointer; position: relative; }
@@ -120,9 +125,13 @@ const GAME_CSS = `
   #crosshair::after { top: 8px; left: 0; height: 2px; width: 18px; }
   .act-btn .tag { position: absolute; top: -7px; right: -10px; background: #8a6d3b; color: #ffe9b8;
     font-size: .6rem; padding: 1px 6px; border-radius: 999px; }
-  #hotbar { position: absolute; left: 50%; transform: translateX(-50%);
+  /* 20.3B-02：快捷栏不再「居中」，改为锚定在「摇杆」与「右侧操作键」之间的空白带，
+     这样任何宽度下都不会与右侧按钮重叠。 */
+  #hotbar { position: absolute;
+    left: calc(152px + env(safe-area-inset-left));
+    right: calc(300px + env(safe-area-inset-right));
     bottom: calc(14px + env(safe-area-inset-bottom)); display: flex; gap: 6px; padding: 7px 9px; align-items: center;
-    max-width: calc(100vw - 200px); overflow-x: auto; scrollbar-width: none; }
+    justify-content: center; overflow-x: auto; scrollbar-width: none; }
   #hotbar::-webkit-scrollbar { display: none; }
   .slot { width: 40px; height: 40px; border-radius: 10px; border: 1.5px solid rgba(255,255,255,.22);
     display: flex; align-items: flex-end; justify-content: center; font-size: .58rem; color: #fff;
@@ -130,20 +139,103 @@ const GAME_CSS = `
   .slot.on { border-color: #f0b85c; box-shadow: 0 0 0 2px rgba(240,184,92,.45); }
   .slot.on::after { content: ""; position: absolute; }
   #hotbar .slot { flex: 0 0 auto; }
-  #buildPanel { position: absolute; left: 50%; transform: translateX(-50%);
+  /* 20.3B-02：建造面板与快捷栏同一条锚定规则（右侧留出操作键列的宽度）。 */
+  #buildPanel { position: absolute;
+    left: calc(152px + env(safe-area-inset-left));
+    right: calc(300px + env(safe-area-inset-right));
     bottom: calc(66px + env(safe-area-inset-bottom)); display: flex; gap: 6px; padding: 7px 9px; align-items: center;
-    z-index: 12; }
+    justify-content: center; overflow-x: auto; scrollbar-width: none; z-index: 12; }
+  #buildPanel::-webkit-scrollbar { display: none; }
   #buildPanel[hidden] { display: none; }
   .build-btn { min-width: 44px; min-height: 44px; padding: 0 12px; border-radius: 10px; cursor: pointer;
-    border: 1px solid rgba(255,255,255,.22); background: rgba(255,255,255,.08); color: #eef5e6; font-size: .8rem; }
+    border: 1px solid rgba(255,255,255,.22); background: rgba(255,255,255,.08); color: #eef5e6; font-size: .8rem;
+    flex: none; }
   .build-btn.on { background: #f0b85c; color: #3a2a10; border-color: transparent; font-weight: 700; }
-  #buildHint { font-size: .7rem; color: #cfe0c0; max-width: 34vw; line-height: 1.5; }
+  /* 20.3B-02：提示文字允许被压缩并省略，不再把按钮挤出可视区 */
+  #buildHint { font-size: .7rem; color: #cfe0c0; max-width: 34vw; line-height: 1.5;
+    flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #hudToast { position: absolute; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom));
     transform: translateX(-50%) translateY(8px); padding: 9px 18px; border-radius: 999px;
     font-size: .85rem; opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none;
     max-width: 82vw; text-align: center; }
   #hudToast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
   #hudToast[data-kind="warn"] { background: rgba(94, 52, 30, .78); }
+
+  /* 20.3B-02：中等宽度下缩小快捷栏格，避免需要横向滚动才能看全。 */
+  @media (max-width: 1280px) {
+    .slot { width: 34px; height: 34px; font-size: .54rem; border-radius: 9px; }
+    #hotbar { gap: 5px; padding: 6px 7px; }
+  }
+
+  /* 20.3B-02：紧凑横屏 HUD（667×375 / 844×390 / 932×430 等）。
+     · 右侧四个操作键改竖排（column-reverse → 视觉自下而上：跳跃/交互/拆除/建造），
+       横向只占 ~72px，不再压住快捷栏；
+     · 快捷栏与建造面板锚定在「摇杆」与「操作键列」之间的空白带（left 124 / right 80）；
+     · 摇杆、按钮、提示文字整体缩小，保证有效游戏操作区域不被遮挡。 */
+  @media (max-height: 480px) {
+    #hudActions { flex-direction: column-reverse; align-items: center;
+      bottom: calc(10px + env(safe-area-inset-bottom));
+      right: calc(10px + env(safe-area-inset-right)); gap: 8px; }
+    .act-btn { width: 52px; height: 52px; font-size: .74rem; }
+    .act-btn.big { width: 62px; height: 62px; font-size: .84rem; }
+    .act-btn .tag { top: -5px; right: -8px; font-size: .54rem; padding: 1px 5px; }
+    #joyBase { width: 104px; height: 104px; left: calc(12px + env(safe-area-inset-left));
+      bottom: calc(14px + env(safe-area-inset-bottom)); }
+    #joyKnob { width: 46px; height: 46px; }
+    #hotbar { left: calc(124px + env(safe-area-inset-left));
+      right: calc(80px + env(safe-area-inset-right));
+      bottom: calc(10px + env(safe-area-inset-bottom)); padding: 5px 7px; gap: 5px; }
+    .slot { width: 32px; height: 32px; font-size: .5rem; border-radius: 8px; }
+    #buildPanel { left: calc(124px + env(safe-area-inset-left));
+      right: calc(80px + env(safe-area-inset-right));
+      bottom: calc(56px + env(safe-area-inset-bottom)); padding: 5px 7px; gap: 5px; }
+    .build-btn { min-width: 38px; min-height: 36px; padding: 0 9px; font-size: .72rem; border-radius: 8px; }
+    #buildHint { font-size: .62rem; max-width: 100%; }
+    #hudToast { bottom: calc(104px + env(safe-area-inset-bottom)); font-size: .78rem; padding: 7px 14px; }
+    #hudCouple { padding: 4px 9px 4px 6px; }
+    .avatar { width: 26px; height: 26px; font-size: 15px; }
+    .couple-meta b { font-size: .74rem; }
+    .couple-meta small { font-size: .58rem; }
+    .hud-btn { min-width: 38px; height: 38px; font-size: .74rem; padding: 0 9px; border-radius: 11px; }
+    #hudOpMode { top: calc(38px + env(safe-area-inset-top)); font-size: .62rem; padding: 3px 10px; }
+    #settingsPanel { top: calc(56px + env(safe-area-inset-top)); width: 208px; padding: 10px; }
+  }
+
+  /* 20.3B-02：竖屏窄手机（≤700px 宽且 >480px 高）。
+     与紧凑横屏同样的「三段式」布局：
+       左下摇杆（104px） | 中间空白带（快捷栏 + 建造面板） | 右侧竖排操作键（~62px）
+     顶部：情侣信息（左）与系统按钮（右）各自压缩，互不重叠。
+     本块必须位于 #hotbar/#buildPanel 基础规则之后，否则会被基础规则覆盖
+     （此前竖屏媒体查询写在基础规则之前，导致 left/right 失效、快捷栏被压成 16px）。 */
+  @media (max-width: 700px) and (min-height: 481px) {
+    #hudActions { flex-direction: column-reverse; align-items: center; gap: 8px;
+      bottom: calc(16px + env(safe-area-inset-bottom));
+      right: calc(10px + env(safe-area-inset-right)); }
+    .act-btn { width: 52px; height: 52px; font-size: .74rem; }
+    .act-btn.big { width: 60px; height: 60px; font-size: .84rem; }
+    .act-btn .tag { top: -5px; right: -8px; font-size: .54rem; padding: 1px 5px; }
+    #joyBase { width: 104px; height: 104px; left: calc(10px + env(safe-area-inset-left));
+      bottom: calc(14px + env(safe-area-inset-bottom)); }
+    #joyKnob { width: 46px; height: 46px; }
+    #hotbar { left: calc(124px + env(safe-area-inset-left));
+      right: calc(78px + env(safe-area-inset-right));
+      bottom: calc(12px + env(safe-area-inset-bottom)); padding: 5px 7px; gap: 5px; }
+    .slot { width: 34px; height: 34px; font-size: .52rem; border-radius: 8px; }
+    #buildPanel { left: calc(124px + env(safe-area-inset-left));
+      right: calc(78px + env(safe-area-inset-right));
+      bottom: calc(72px + env(safe-area-inset-bottom)); padding: 5px 7px; gap: 5px; }
+    .build-btn { min-width: 38px; min-height: 36px; padding: 0 9px; font-size: .72rem; border-radius: 8px; }
+    #buildHint { font-size: .62rem; max-width: 100%; }
+    #hudToast { bottom: calc(140px + env(safe-area-inset-bottom)); font-size: .78rem; padding: 7px 14px; }
+    #hudCouple { max-width: 42vw; padding: 4px 9px 4px 6px; gap: 5px; }
+    .avatar { width: 26px; height: 26px; font-size: 15px; }
+    .couple-meta b { font-size: .74rem; }
+    .couple-meta small { font-size: .58rem; }
+    #hudTopRight { gap: 6px; }
+    .hud-btn { min-width: 38px; height: 38px; font-size: .74rem; padding: 0 9px; border-radius: 11px; }
+    #hudOpMode { top: calc(38px + env(safe-area-inset-top)); font-size: .62rem; padding: 3px 10px; }
+    #settingsPanel { top: calc(56px + env(safe-area-inset-top)); width: 208px; padding: 10px; }
+  }
   .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
     background: rgba(8, 14, 9, .72); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); z-index: 40;
     padding: 20px; text-align: center; }
@@ -183,7 +275,7 @@ export function renderWorldPage() {
 <div id="landing">
   <main>
     <h1>ORBIT 3.0 · 我们的小世界</h1>
-    <p class="sub">实时 3D 体素世界（第 20.3B 阶段：跳跃与镜头重构、六面放置、拆除进度、操作状态机、基岩层）</p>
+    <p class="sub">实时 3D 体素世界（第 20.3B-02 阶段：唯一操作状态源、紧凑横屏 HUD、拆除稳定性修复、跳跃与镜头重构、六面放置、拆除进度、基岩层）</p>
     <p id="landingStatus">正在确认登录状态…</p>
     <button id="enterBtn" type="button">进入世界</button>
     <nav>
