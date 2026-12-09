@@ -344,6 +344,8 @@ pickBuildTarget(world, camera, ndc, {purpose, tool, ignore, maxDistance, hitLiqu
 ### 11.2 下一阶段建议
 
 1. **合并顺序**：先合 PR #1、#2、#3，再合本阶段 PR #4（依赖 20.3B-01 分支）。
+   —— **📌 已完成（2026-12-09 16:25 CST）**：PR #1~#5 已全部合并（级联反序 #5→#1），
+   `orbit-3.0` 已并入默认分支 `master`。
 2. **部署已完成**：本阶段已于 2026-12-09 10:19 CST 部署生产（版本 `9557630f-322b-4caa-9a68-d1babc887db8`，
    回滚目标 `cccf348a`），生产核验 24/24、生产 e2e 146 项全绿；详见 `stage20.3b-02/PRODUCTION-TEST-REPORT.md`。
 3. **接服务端校验**：把拆除/放置命令改为走 `/api/orbit3/build`，让"基岩硬拒 + 距离闸门 + 拆除耗时"由服务端权威裁决（`src/orbit3-rules.mjs` 已与客户端同算法）。

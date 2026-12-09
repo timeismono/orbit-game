@@ -1231,5 +1231,6 @@ drawCalls 11 / 三角面 76,770 / 区块 4 / 堆 48.2 MB / P95 帧时 1.9 ms；
 生产核验 **19/19**、浏览器核验 **7/7**、回归 e2e **146/0**；
 生产 D1 迁移已执行（`orbit3_worlds` 7→12 列 + 3 张新表，**未写入任何一行数据**）。
 分支 `feature/20.4a-authoritative-world`（自 `feature/20.3b02-playtest-fixes` @ `281c7e1` 切出），PR #5。
+**PR #1~#5 已于 2026-12-09 16:25 CST 全部合并**（级联反序 #5→#1），`orbit-3.0` 已并入默认分支 `master`。
 生产备份 `C:\Temp\orbit-backups\backup-pre-deploy-20.4a-20261209.sql`（6,667,400 B）。
 报告 `stage20.4a/REPORT-204A.md` 及同目录 8 份配套文档 + `PRODUCTION-TEST-REPORT-204A.md`。
