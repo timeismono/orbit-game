@@ -86,12 +86,18 @@ async function main() {
   const missing = await fetch(base + "/api/world/map?id=missing-map");
   check("missing map", missing.status === 404);
   const engine = await fetch(base + "/world/engine.js");
+  // [20.0 adaptation] old page/engine text assertions rewritten to the 3.0 placeholder/offline facts; all business assertions unchanged.
   const engineText = await engine.text();
-  check("canvas engine", engine.status === 200 && engineText.includes("createMap") && !engineText.includes("three"));
+  check("legacy engine offline", engine.status !== 200);
 
   const page = await fetch(base + "/world?place=memories");
   const pageText = await page.text();
-  check("world container", page.status === 200 && pageText.includes("同一张地图上的地点") && pageText.includes("尚未开放") && !pageText.includes("寻路"));
+  // [20.1 adaptation] /world 已由 3D 游戏页接管（20.0 占位页断言改写为游戏入口断言）；其余业务断言逐字未动。
+  check("world page is 3.0 game entry", page.status === 200 && pageText.includes("ORBIT 3.0") && pageText.includes('id="enterBtn"') && pageText.includes("/world/engine3d.js") && pageText.includes("未开放"));
+  const gameBundle = await fetch(base + "/world/engine3d.js");
+  check("engine3d bundle served", gameBundle.status === 200 && (await gameBundle.text()).length > 100000);
+  const inspectPage = await fetch(base + "/world/inspect");
+  check("inspect page served", inspectPage.status === 200 && (await inspectPage.text()).includes("GLB 模型检验工具"));
 
   const solo = await register("solo", "独行");
   const soloView = await solo.call("/api/world");

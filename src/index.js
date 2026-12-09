@@ -4,8 +4,9 @@ import homeMobile from "./home-mobile.html";
 import couplePage from "./couple.html";
 import profilePage from "./profile.html";
 import adminPage from "./admin.html";
-import worldPage from "./world.html";
-import mapEngineSource from "./map-engine.mjs";
+import { renderWorldPage, renderInspectPage } from "./engine3d/ui/index.mjs";
+import engineGameBundle from "./engine3d/dist/game.js";
+import engineInspectBundle from "./engine3d/dist/inspect.js";
 import { handleCouple } from "./couple.js";
 import { handleAdmin } from "./admin.js";
 import { handleWorld } from "./world.js";
@@ -14,290 +15,28 @@ import { handleFarm } from "./farm.js";
 import { handlePet } from "./pet.js";
 import { handleCoop } from "./coop.js";
 import { handleLife } from "./life.js";
+// 20.3B：3D 体素世界服务端权威接口
+import { handleOrbit3Request } from "./orbit3-api.mjs";
 import petAtlas from "./pet-atlas.png";
-import asset_building_cathouse_01 from "./assets/building_cathouse_01.webp";
-import asset_building_greenhouse_01 from "./assets/building_greenhouse_01.webp";
-import asset_building_house_garden_01 from "./assets/building_house_garden_01.webp";
-import asset_building_house_starter_01 from "./assets/building_house_starter_01.webp";
-import asset_building_house_manor_01 from "./assets/building_house_manor_01.webp";
-import asset_building_house_villa_01 from "./assets/building_house_villa_01.webp";
-import asset_building_pavilion_01 from "./assets/building_pavilion_01.webp";
-import asset_building_postoffice_01 from "./assets/building_postoffice_01.webp";
-import asset_building_warehouse_01 from "./assets/building_warehouse_01.webp";
-import asset_building_workshop_01 from "./assets/building_workshop_01.webp";
-import asset_char_boy_build from "./assets/char_boy_build.webp";
-import asset_char_boy_fishing from "./assets/char_boy_fishing.webp";
-import asset_char_boy_hold from "./assets/char_boy_hold.webp";
-import asset_char_boy_hug from "./assets/char_boy_hug.webp";
-import asset_char_boy_idle_back from "./assets/char_boy_idle_back.webp";
-import asset_char_boy_idle_front from "./assets/char_boy_idle_front.webp";
-import asset_char_boy_idle_left from "./assets/char_boy_idle_left.webp";
-import asset_char_boy_idle_right from "./assets/char_boy_idle_right.webp";
-import asset_char_boy_jump from "./assets/char_boy_jump.webp";
-import asset_char_boy_run_front_0 from "./assets/char_boy_run_front_0.webp";
-import asset_char_boy_run_front_1 from "./assets/char_boy_run_front_1.webp";
-import asset_char_boy_run_front_2 from "./assets/char_boy_run_front_2.webp";
-import asset_char_boy_run_front_3 from "./assets/char_boy_run_front_3.webp";
-import asset_char_boy_sit from "./assets/char_boy_sit.webp";
-import asset_char_boy_walk_back_0 from "./assets/char_boy_walk_back_0.webp";
-import asset_char_boy_walk_back_1 from "./assets/char_boy_walk_back_1.webp";
-import asset_char_boy_walk_back_2 from "./assets/char_boy_walk_back_2.webp";
-import asset_char_boy_walk_back_3 from "./assets/char_boy_walk_back_3.webp";
-import asset_char_boy_walk_front from "./assets/char_boy_walk_front.webp";
-import asset_char_boy_walk_front_0 from "./assets/char_boy_walk_front_0.webp";
-import asset_char_boy_walk_front_1 from "./assets/char_boy_walk_front_1.webp";
-import asset_char_boy_walk_front_2 from "./assets/char_boy_walk_front_2.webp";
-import asset_char_boy_walk_front_3 from "./assets/char_boy_walk_front_3.webp";
-import asset_char_boy_walk_left_0 from "./assets/char_boy_walk_left_0.webp";
-import asset_char_boy_walk_left_1 from "./assets/char_boy_walk_left_1.webp";
-import asset_char_boy_walk_left_2 from "./assets/char_boy_walk_left_2.webp";
-import asset_char_boy_walk_left_3 from "./assets/char_boy_walk_left_3.webp";
-import asset_char_boy_walk_right_0 from "./assets/char_boy_walk_right_0.webp";
-import asset_char_boy_walk_right_1 from "./assets/char_boy_walk_right_1.webp";
-import asset_char_boy_walk_right_2 from "./assets/char_boy_walk_right_2.webp";
-import asset_char_boy_walk_right_3 from "./assets/char_boy_walk_right_3.webp";
-import asset_char_boy_watering from "./assets/char_boy_watering.webp";
-import asset_char_boy_wave from "./assets/char_boy_wave.webp";
-import asset_char_cat_eat from "./assets/char_cat_eat.webp";
-import asset_char_cat_pet from "./assets/char_cat_pet.webp";
-import asset_char_cat_play from "./assets/char_cat_play.webp";
-import asset_char_cat_sit_front from "./assets/char_cat_sit_front.webp";
-import asset_char_cat_sleep from "./assets/char_cat_sleep.webp";
-import asset_char_cat_walk_0 from "./assets/char_cat_walk_0.webp";
-import asset_char_cat_walk_1 from "./assets/char_cat_walk_1.webp";
-import asset_char_cat_walk_2 from "./assets/char_cat_walk_2.webp";
-import asset_char_cat_walk_3 from "./assets/char_cat_walk_3.webp";
-import asset_char_girl_build from "./assets/char_girl_build.webp";
-import asset_char_girl_fishing from "./assets/char_girl_fishing.webp";
-import asset_char_girl_hold from "./assets/char_girl_hold.webp";
-import asset_char_girl_hug from "./assets/char_girl_hug.webp";
-import asset_char_girl_idle_back from "./assets/char_girl_idle_back.webp";
-import asset_char_girl_idle_front from "./assets/char_girl_idle_front.webp";
-import asset_char_girl_idle_left from "./assets/char_girl_idle_left.webp";
-import asset_char_girl_idle_right from "./assets/char_girl_idle_right.webp";
-import asset_char_girl_jump from "./assets/char_girl_jump.webp";
-import asset_char_girl_run_front_0 from "./assets/char_girl_run_front_0.webp";
-import asset_char_girl_run_front_1 from "./assets/char_girl_run_front_1.webp";
-import asset_char_girl_run_front_2 from "./assets/char_girl_run_front_2.webp";
-import asset_char_girl_run_front_3 from "./assets/char_girl_run_front_3.webp";
-import asset_char_girl_sit from "./assets/char_girl_sit.webp";
-import asset_char_girl_walk_back_0 from "./assets/char_girl_walk_back_0.webp";
-import asset_char_girl_walk_back_1 from "./assets/char_girl_walk_back_1.webp";
-import asset_char_girl_walk_back_2 from "./assets/char_girl_walk_back_2.webp";
-import asset_char_girl_walk_back_3 from "./assets/char_girl_walk_back_3.webp";
-import asset_char_girl_walk_front from "./assets/char_girl_walk_front.webp";
-import asset_char_girl_walk_front_0 from "./assets/char_girl_walk_front_0.webp";
-import asset_char_girl_walk_front_1 from "./assets/char_girl_walk_front_1.webp";
-import asset_char_girl_walk_front_2 from "./assets/char_girl_walk_front_2.webp";
-import asset_char_girl_walk_front_3 from "./assets/char_girl_walk_front_3.webp";
-import asset_char_girl_walk_left_0 from "./assets/char_girl_walk_left_0.webp";
-import asset_char_girl_walk_left_1 from "./assets/char_girl_walk_left_1.webp";
-import asset_char_girl_walk_left_2 from "./assets/char_girl_walk_left_2.webp";
-import asset_char_girl_walk_left_3 from "./assets/char_girl_walk_left_3.webp";
-import asset_char_girl_walk_right_0 from "./assets/char_girl_walk_right_0.webp";
-import asset_char_girl_walk_right_1 from "./assets/char_girl_walk_right_1.webp";
-import asset_char_girl_walk_right_2 from "./assets/char_girl_walk_right_2.webp";
-import asset_char_girl_walk_right_3 from "./assets/char_girl_walk_right_3.webp";
-import asset_char_girl_watering from "./assets/char_girl_watering.webp";
-import asset_char_girl_wave from "./assets/char_girl_wave.webp";
-import asset_plant_flowerbed_01 from "./assets/plant_flowerbed_01.webp";
-import asset_plant_tree_fruit_round_01 from "./assets/plant_tree_fruit_round_01.webp";
-import asset_plant_tree_pine_01 from "./assets/plant_tree_pine_01.webp";
-import asset_plant_tree_willow_01 from "./assets/plant_tree_willow_01.webp";
-import asset_prop_bench_01 from "./assets/prop_bench_01.webp";
-import asset_prop_bench_side_01 from "./assets/prop_bench_side_01.webp";
-import asset_prop_bridge_wood_01 from "./assets/prop_bridge_wood_01.webp";
-import asset_prop_bridge_stone_01 from "./assets/prop_bridge_stone_01.webp";
-import asset_prop_catbed_01 from "./assets/prop_catbed_01.webp";
-import asset_prop_chair_wood_01 from "./assets/prop_chair_wood_01.webp";
-import asset_prop_fence_wood_01 from "./assets/prop_fence_wood_01.webp";
-import asset_prop_fence_wood_y_01 from "./assets/prop_fence_wood_y_01.webp";
-import asset_prop_lamp_garden_01 from "./assets/prop_lamp_garden_01.webp";
-import asset_prop_mailbox_01 from "./assets/prop_mailbox_01.webp";
-import asset_prop_stairs_wood_01 from "./assets/prop_stairs_wood_01.webp";
-import asset_prop_table_chair_01 from "./assets/prop_table_chair_01.webp";
-import asset_terrain_cliff_01 from "./assets/terrain_cliff_01.webp";
-import asset_terrain_corner_in from "./assets/terrain_corner_in.webp";
-import asset_terrain_corner_out from "./assets/terrain_corner_out.webp";
-import asset_terrain_edge_grass from "./assets/terrain_edge_grass.webp";
-import asset_terrain_edge_water from "./assets/terrain_edge_water.webp";
-import asset_terrain_face_soil from "./assets/terrain_face_soil.webp";
-import asset_terrain_grass_flat_01 from "./assets/terrain_grass_flat_01.webp";
-import asset_terrain_grass_flower_01 from "./assets/terrain_grass_flower_01.webp";
-import asset_terrain_grass_plain_01 from "./assets/terrain_grass_plain_01.webp";
-import asset_terrain_path_stone_01 from "./assets/terrain_path_stone_01.webp";
-import asset_terrain_slope_01 from "./assets/terrain_slope_01.webp";
-import asset_terrain_top_grass_a from "./assets/terrain_top_grass_a.webp";
-import asset_terrain_top_grass_b from "./assets/terrain_top_grass_b.webp";
-import asset_terrain_top_grass_c from "./assets/terrain_top_grass_c.webp";
-import asset_terrain_top_grass_d from "./assets/terrain_top_grass_d.webp";
-import asset_terrain_top_grass_e from "./assets/terrain_top_grass_e.webp";
-import asset_terrain_top_grass_f from "./assets/terrain_top_grass_f.webp";
-import asset_decor_tuft_01 from "./assets/decor_tuft_01.webp";
-import asset_decor_flower_01 from "./assets/decor_flower_01.webp";
-import asset_decor_pebble_01 from "./assets/decor_pebble_01.webp";
-import asset_decor_leaf_01 from "./assets/decor_leaf_01.webp";
-import asset_prop_bed_01 from "./assets/prop_bed_01.webp";
-import asset_prop_sofa_01 from "./assets/prop_sofa_01.webp";
-import asset_prop_shelf_01 from "./assets/prop_shelf_01.webp";
-import asset_prop_kitchen_01 from "./assets/prop_kitchen_01.webp";
-import asset_plant_tree_oak_01 from "./assets/plant_tree_oak_01.webp";
-import asset_plant_bush_01 from "./assets/plant_bush_01.webp";
-import asset_prop_rock_01 from "./assets/prop_rock_01.webp";
-import asset_terrain_waterfall_01 from "./assets/terrain_waterfall_01.webp";
-import asset_plant_tree_oak_01_autumn from "./assets/plant_tree_oak_01_autumn.webp";
-import asset_plant_tree_oak_01_winter from "./assets/plant_tree_oak_01_winter.webp";
-import asset_plant_tree_pine_01_autumn from "./assets/plant_tree_pine_01_autumn.webp";
-import asset_plant_tree_pine_01_winter from "./assets/plant_tree_pine_01_winter.webp";
-import asset_plant_tree_fruit_round_01_autumn from "./assets/plant_tree_fruit_round_01_autumn.webp";
-import asset_plant_tree_fruit_round_01_winter from "./assets/plant_tree_fruit_round_01_winter.webp";
-import asset_plant_tree_willow_01_autumn from "./assets/plant_tree_willow_01_autumn.webp";
-import asset_plant_tree_willow_01_winter from "./assets/plant_tree_willow_01_winter.webp";
-import asset_plant_bush_01_autumn from "./assets/plant_bush_01_autumn.webp";
-import asset_plant_bush_01_winter from "./assets/plant_bush_01_winter.webp";
+import terrainAlbedo from "./engine3d/assets/terrain-v2/atlas/terrain_albedo.png";
+import terrainNormal from "./engine3d/assets/terrain-v2/atlas/terrain_normal.png";
+import terrainRoughness from "./engine3d/assets/terrain-v2/atlas/terrain_roughness.png";
+// 20.3A rev3：Worker 只打包「在用」的九件模型（男孩/女孩/猫的
+// V2 三档 LOD）。V1 三件与 20.2C 高模减面版 v2dec 六件保留在
+// src/assets3d/ 仓库内作对照归档，但不再 import —— 未被 import
+// 的文件不会进入上传包（实测：去掉 v2dec 六件后 Total Upload
+// 由 53,591 KiB 降到 41,693 KiB）。生产包体积因此从
+// ~42 MB 降到 ~17 MB，为后续新增角色/道具留出余量。
+import charBoyV2Glb from "./assets3d/char-boy-v2.glb";
+import charBoyV2Lod1Glb from "./assets3d/char-boy-v2-lod1.glb";
+import charBoyV2Lod2Glb from "./assets3d/char-boy-v2-lod2.glb";
+import charGirlV2Glb from "./assets3d/char-girl-v2.glb";
+import charGirlV2Lod1Glb from "./assets3d/char-girl-v2-lod1.glb";
+import charGirlV2Lod2Glb from "./assets3d/char-girl-v2-lod2.glb";
+import petCatV2Glb from "./assets3d/pet-cat-v2.glb";
+import petCatV2Lod1Glb from "./assets3d/pet-cat-v2-lod1.glb";
+import petCatV2Lod2Glb from "./assets3d/pet-cat-v2-lod2.glb";
 
-const WORLD_ASSETS = {
-  "building_cathouse_01.webp": asset_building_cathouse_01,
-  "building_greenhouse_01.webp": asset_building_greenhouse_01,
-  "building_house_garden_01.webp": asset_building_house_garden_01,
-  "building_house_starter_01.webp": asset_building_house_starter_01,
-  "building_house_manor_01.webp": asset_building_house_manor_01,
-  "building_house_villa_01.webp": asset_building_house_villa_01,
-  "building_pavilion_01.webp": asset_building_pavilion_01,
-  "building_postoffice_01.webp": asset_building_postoffice_01,
-  "building_warehouse_01.webp": asset_building_warehouse_01,
-  "building_workshop_01.webp": asset_building_workshop_01,
-  "char_boy_build.webp": asset_char_boy_build,
-  "char_boy_fishing.webp": asset_char_boy_fishing,
-  "char_boy_hold.webp": asset_char_boy_hold,
-  "char_boy_hug.webp": asset_char_boy_hug,
-  "char_boy_idle_back.webp": asset_char_boy_idle_back,
-  "char_boy_idle_front.webp": asset_char_boy_idle_front,
-  "char_boy_idle_left.webp": asset_char_boy_idle_left,
-  "char_boy_idle_right.webp": asset_char_boy_idle_right,
-  "char_boy_jump.webp": asset_char_boy_jump,
-  "char_boy_run_front_0.webp": asset_char_boy_run_front_0,
-  "char_boy_run_front_1.webp": asset_char_boy_run_front_1,
-  "char_boy_run_front_2.webp": asset_char_boy_run_front_2,
-  "char_boy_run_front_3.webp": asset_char_boy_run_front_3,
-  "char_boy_sit.webp": asset_char_boy_sit,
-  "char_boy_walk_back_0.webp": asset_char_boy_walk_back_0,
-  "char_boy_walk_back_1.webp": asset_char_boy_walk_back_1,
-  "char_boy_walk_back_2.webp": asset_char_boy_walk_back_2,
-  "char_boy_walk_back_3.webp": asset_char_boy_walk_back_3,
-  "char_boy_walk_front.webp": asset_char_boy_walk_front,
-  "char_boy_walk_front_0.webp": asset_char_boy_walk_front_0,
-  "char_boy_walk_front_1.webp": asset_char_boy_walk_front_1,
-  "char_boy_walk_front_2.webp": asset_char_boy_walk_front_2,
-  "char_boy_walk_front_3.webp": asset_char_boy_walk_front_3,
-  "char_boy_walk_left_0.webp": asset_char_boy_walk_left_0,
-  "char_boy_walk_left_1.webp": asset_char_boy_walk_left_1,
-  "char_boy_walk_left_2.webp": asset_char_boy_walk_left_2,
-  "char_boy_walk_left_3.webp": asset_char_boy_walk_left_3,
-  "char_boy_walk_right_0.webp": asset_char_boy_walk_right_0,
-  "char_boy_walk_right_1.webp": asset_char_boy_walk_right_1,
-  "char_boy_walk_right_2.webp": asset_char_boy_walk_right_2,
-  "char_boy_walk_right_3.webp": asset_char_boy_walk_right_3,
-  "char_boy_watering.webp": asset_char_boy_watering,
-  "char_boy_wave.webp": asset_char_boy_wave,
-  "char_cat_eat.webp": asset_char_cat_eat,
-  "char_cat_pet.webp": asset_char_cat_pet,
-  "char_cat_play.webp": asset_char_cat_play,
-  "char_cat_sit_front.webp": asset_char_cat_sit_front,
-  "char_cat_sleep.webp": asset_char_cat_sleep,
-  "char_cat_walk_0.webp": asset_char_cat_walk_0,
-  "char_cat_walk_1.webp": asset_char_cat_walk_1,
-  "char_cat_walk_2.webp": asset_char_cat_walk_2,
-  "char_cat_walk_3.webp": asset_char_cat_walk_3,
-  "char_girl_build.webp": asset_char_girl_build,
-  "char_girl_fishing.webp": asset_char_girl_fishing,
-  "char_girl_hold.webp": asset_char_girl_hold,
-  "char_girl_hug.webp": asset_char_girl_hug,
-  "char_girl_idle_back.webp": asset_char_girl_idle_back,
-  "char_girl_idle_front.webp": asset_char_girl_idle_front,
-  "char_girl_idle_left.webp": asset_char_girl_idle_left,
-  "char_girl_idle_right.webp": asset_char_girl_idle_right,
-  "char_girl_jump.webp": asset_char_girl_jump,
-  "char_girl_run_front_0.webp": asset_char_girl_run_front_0,
-  "char_girl_run_front_1.webp": asset_char_girl_run_front_1,
-  "char_girl_run_front_2.webp": asset_char_girl_run_front_2,
-  "char_girl_run_front_3.webp": asset_char_girl_run_front_3,
-  "char_girl_sit.webp": asset_char_girl_sit,
-  "char_girl_walk_back_0.webp": asset_char_girl_walk_back_0,
-  "char_girl_walk_back_1.webp": asset_char_girl_walk_back_1,
-  "char_girl_walk_back_2.webp": asset_char_girl_walk_back_2,
-  "char_girl_walk_back_3.webp": asset_char_girl_walk_back_3,
-  "char_girl_walk_front.webp": asset_char_girl_walk_front,
-  "char_girl_walk_front_0.webp": asset_char_girl_walk_front_0,
-  "char_girl_walk_front_1.webp": asset_char_girl_walk_front_1,
-  "char_girl_walk_front_2.webp": asset_char_girl_walk_front_2,
-  "char_girl_walk_front_3.webp": asset_char_girl_walk_front_3,
-  "char_girl_walk_left_0.webp": asset_char_girl_walk_left_0,
-  "char_girl_walk_left_1.webp": asset_char_girl_walk_left_1,
-  "char_girl_walk_left_2.webp": asset_char_girl_walk_left_2,
-  "char_girl_walk_left_3.webp": asset_char_girl_walk_left_3,
-  "char_girl_walk_right_0.webp": asset_char_girl_walk_right_0,
-  "char_girl_walk_right_1.webp": asset_char_girl_walk_right_1,
-  "char_girl_walk_right_2.webp": asset_char_girl_walk_right_2,
-  "char_girl_walk_right_3.webp": asset_char_girl_walk_right_3,
-  "char_girl_watering.webp": asset_char_girl_watering,
-  "char_girl_wave.webp": asset_char_girl_wave,
-  "plant_flowerbed_01.webp": asset_plant_flowerbed_01,
-  "plant_tree_fruit_round_01.webp": asset_plant_tree_fruit_round_01,
-  "plant_tree_pine_01.webp": asset_plant_tree_pine_01,
-  "plant_tree_willow_01.webp": asset_plant_tree_willow_01,
-  "prop_bench_01.webp": asset_prop_bench_01,
-  "prop_bench_side_01.webp": asset_prop_bench_side_01,
-  "prop_bridge_wood_01.webp": asset_prop_bridge_wood_01,
-  "prop_bridge_stone_01.webp": asset_prop_bridge_stone_01,
-  "prop_catbed_01.webp": asset_prop_catbed_01,
-  "prop_chair_wood_01.webp": asset_prop_chair_wood_01,
-  "prop_fence_wood_01.webp": asset_prop_fence_wood_01,
-  "prop_fence_wood_y_01.webp": asset_prop_fence_wood_y_01,
-  "prop_lamp_garden_01.webp": asset_prop_lamp_garden_01,
-  "prop_mailbox_01.webp": asset_prop_mailbox_01,
-  "prop_stairs_wood_01.webp": asset_prop_stairs_wood_01,
-  "prop_table_chair_01.webp": asset_prop_table_chair_01,
-  "terrain_cliff_01.webp": asset_terrain_cliff_01,
-  "terrain_corner_in.webp": asset_terrain_corner_in,
-  "terrain_corner_out.webp": asset_terrain_corner_out,
-  "terrain_edge_grass.webp": asset_terrain_edge_grass,
-  "terrain_edge_water.webp": asset_terrain_edge_water,
-  "terrain_face_soil.webp": asset_terrain_face_soil,
-  "terrain_grass_flat_01.webp": asset_terrain_grass_flat_01,
-  "terrain_grass_flower_01.webp": asset_terrain_grass_flower_01,
-  "terrain_grass_plain_01.webp": asset_terrain_grass_plain_01,
-  "terrain_path_stone_01.webp": asset_terrain_path_stone_01,
-  "terrain_slope_01.webp": asset_terrain_slope_01,
-  "terrain_top_grass_a.webp": asset_terrain_top_grass_a,
-  "terrain_top_grass_b.webp": asset_terrain_top_grass_b,
-  "terrain_top_grass_c.webp": asset_terrain_top_grass_c,
-  "terrain_top_grass_d.webp": asset_terrain_top_grass_d,
-  "terrain_top_grass_e.webp": asset_terrain_top_grass_e,
-  "terrain_top_grass_f.webp": asset_terrain_top_grass_f,
-  "decor_tuft_01.webp": asset_decor_tuft_01,
-  "decor_flower_01.webp": asset_decor_flower_01,
-  "decor_pebble_01.webp": asset_decor_pebble_01,
-  "decor_leaf_01.webp": asset_decor_leaf_01,
-  "prop_bed_01.webp": asset_prop_bed_01,
-  "prop_sofa_01.webp": asset_prop_sofa_01,
-  "prop_shelf_01.webp": asset_prop_shelf_01,
-  "prop_kitchen_01.webp": asset_prop_kitchen_01,
-  "plant_tree_oak_01.webp": asset_plant_tree_oak_01,
-  "plant_bush_01.webp": asset_plant_bush_01,
-  "prop_rock_01.webp": asset_prop_rock_01,
-  "terrain_waterfall_01.webp": asset_terrain_waterfall_01,
-  "plant_tree_oak_01_autumn.webp": asset_plant_tree_oak_01_autumn,
-  "plant_tree_oak_01_winter.webp": asset_plant_tree_oak_01_winter,
-  "plant_tree_pine_01_autumn.webp": asset_plant_tree_pine_01_autumn,
-  "plant_tree_pine_01_winter.webp": asset_plant_tree_pine_01_winter,
-  "plant_tree_fruit_round_01_autumn.webp": asset_plant_tree_fruit_round_01_autumn,
-  "plant_tree_fruit_round_01_winter.webp": asset_plant_tree_fruit_round_01_winter,
-  "plant_tree_willow_01_autumn.webp": asset_plant_tree_willow_01_autumn,
-  "plant_tree_willow_01_winter.webp": asset_plant_tree_willow_01_winter,
-  "plant_bush_01_autumn.webp": asset_plant_bush_01_autumn,
-  "plant_bush_01_winter.webp": asset_plant_bush_01_winter
-};
 
 import { handleLive } from "./room.js";
 import { localLogin, localLogout, localMe, localRegister } from "./local-auth.js";
@@ -310,6 +49,11 @@ import {
 const ORIGIN = "https://waimai-web.pages.dev";
 const RESET_TTL_MS = 20 * 60 * 1000;
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+// 1×1 透明 PNG（占位 favicon，避免 /favicon.ico 404）
+const FAVICON_PNG = Uint8Array.from(
+  atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="),
+  (c) => c.charCodeAt(0)
+);
 
 const SECURITY = [
   ["X-Content-Type-Options", "nosniff"],
@@ -318,7 +62,7 @@ const SECURITY = [
   ["Permissions-Policy", "geolocation=(), microphone=(), camera=(), payment=()"],
   ["Cross-Origin-Opener-Policy", "same-origin"],
   ["Strict-Transport-Security", "max-age=31536000; includeSubDomains"],
-  ["Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"],
+  ["Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"],
   ["Cache-Control", "no-store"]
 ];
 
@@ -347,7 +91,7 @@ async function sweepAttempts(env) {
   await env.DB.prepare("DELETE FROM auth_attempts WHERE created_at < ?1")
     .bind(Date.now() - 24 * 60 * 60 * 1000).run();
 }
-const HOME_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tiantianhuzhu.top https://www.tiantianhuzhu.top; media-src 'self' https://tiantianhuzhu.top https://www.tiantianhuzhu.top; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
+const HOME_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tiantianhuzhu.top https://www.tiantianhuzhu.top; media-src 'self' https://tiantianhuzhu.top https://www.tiantianhuzhu.top; font-src 'self' data:; connect-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
 
 async function legacyAdmin(head) {
   const upstream = await fetch("https://waimai-web.pages.dev/admin/");
@@ -402,7 +146,10 @@ async function guardedProxy(request, env, kind) {
   try {
     await sweepAttempts(env);
     const local = localAuthEnabled(request, env);
-    const ipLimit = kind === "register" ? (local ? 40 : 5) : (local ? 40 : 8);
+    // 本地开发/测试环境放宽注册限额：计数存在 D1 的 auth_attempts 里、跨运行不消失，
+    // 40/小时 会被反复执行的 e2e 与业务回归套件（每轮十几个账号）迅速耗尽。
+    // 生产（local=false）保持 5/小时 不变。
+    const ipLimit = kind === "register" ? (local ? 200 : 5) : (local ? 40 : 8);
     if (await tooMany(env, ipScope, ipLimit, kind === "register" ? 60 * 60 * 1000 : windowMs)) {
       return fail("尝试过于频繁，请稍后再试", 429, "RATE_LIMIT");
     }
@@ -509,21 +256,49 @@ export default {
     if ((request.method === "GET" || head) && (path === "/profile" || path === "/profile.html")) {
       return htmlResponse(profilePage, HOME_CSP, head);
     }
+    // 占位 favicon（1×1 透明 PNG）：浏览器默认请求 /favicon.ico，
+    // 没有它就是 404，会在控制台留噪声；品牌图标尚未设计，先用占位。
+    if ((request.method === "GET" || head) && path === "/favicon.ico") {
+      return new Response(head ? null : FAVICON_PNG, {
+        headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff" }
+      });
+    }
     if ((request.method === "GET" || head) && path === "/world/pet-atlas.png") {
       return new Response(head ? null : petAtlas, {
         headers: { "Content-Type": "image/png", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
       });
     }
-    if ((request.method === "GET" || head) && path.startsWith("/world/assets/")) {
-      const assetData = WORLD_ASSETS[path.slice("/world/assets/".length)];
-      if (!assetData) return fail("资源不存在", 404, "NOT_FOUND");
-      return new Response(head ? null : assetData, {
-        headers: { "Content-Type": "image/webp", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
+    // 20.2A：地形图集同源下发（白名单三张运行时图集，height 不下发）
+    const TERRAIN_FILES = {
+      "/world/terrain/terrain_albedo.png": terrainAlbedo,
+      "/world/terrain/terrain_normal.png": terrainNormal,
+      "/world/terrain/terrain_roughness.png": terrainRoughness
+    };
+    if ((request.method === "GET" || head) && Object.prototype.hasOwnProperty.call(TERRAIN_FILES, path)) {
+      return new Response(head ? null : TERRAIN_FILES[path], {
+        headers: { "Content-Type": "image/png", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
       });
     }
-    if ((request.method === "GET" || head) && path === "/world/engine.js") {
-      return new Response(head ? null : mapEngineSource, {
-        headers: { "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
+    // 20.2B：正式角色 GLB 同源下发（白名单，与资产注册表
+    // registry.mjs 的 glb 路径逐一对应）
+    // 20.2C：默认下发 V2 三角色 × 三档 LOD 共九件。
+    // rev2：男孩/女孩 V2 内容已换为用户自制低模版（文件名不变）。
+    // 20.3A rev3：V1 三件与 v2dec 六件归档文件保留在仓库内，但
+    // 不再随 Worker 下发（不进白名单、不 import），以压缩上传包。
+    const MODEL_FILES = {
+      "/assets3d/char-boy-v2.glb": charBoyV2Glb,
+      "/assets3d/char-boy-v2-lod1.glb": charBoyV2Lod1Glb,
+      "/assets3d/char-boy-v2-lod2.glb": charBoyV2Lod2Glb,
+      "/assets3d/char-girl-v2.glb": charGirlV2Glb,
+      "/assets3d/char-girl-v2-lod1.glb": charGirlV2Lod1Glb,
+      "/assets3d/char-girl-v2-lod2.glb": charGirlV2Lod2Glb,
+      "/assets3d/pet-cat-v2.glb": petCatV2Glb,
+      "/assets3d/pet-cat-v2-lod1.glb": petCatV2Lod1Glb,
+      "/assets3d/pet-cat-v2-lod2.glb": petCatV2Lod2Glb
+    };
+    if ((request.method === "GET" || head) && Object.prototype.hasOwnProperty.call(MODEL_FILES, path)) {
+      return new Response(head ? null : MODEL_FILES[path], {
+        headers: { "Content-Type": "model/gltf-binary", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
       });
     }
     const legacyWorld = path.startsWith("/world/") ? path.slice("/world/".length) : "";
@@ -531,7 +306,20 @@ export default {
       return new Response(null, { status: 302, headers: { Location: "/world", "Cache-Control": "no-store" } });
     }
     if ((request.method === "GET" || head) && (path === "/world" || path === "/world.html")) {
-      return htmlResponse(worldPage, HOME_CSP, head);
+      return htmlResponse(renderWorldPage(), HOME_CSP, head);
+    }
+    if ((request.method === "GET" || head) && path === "/world/inspect") {
+      return htmlResponse(renderInspectPage(), HOME_CSP, head);
+    }
+    if ((request.method === "GET" || head) && path === "/world/engine3d.js") {
+      return new Response(head ? null : engineGameBundle, {
+        headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
+      });
+    }
+    if ((request.method === "GET" || head) && path === "/world/engine3d-inspect.js") {
+      return new Response(head ? null : engineInspectBundle, {
+        headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
+      });
     }
     if (path === "/api/world/live") return handleLive(request, env);
     if (path === "/api/world/build") return handleBuild(request, env);
@@ -540,6 +328,12 @@ export default {
     if (path === "/api/world/coop" || path.startsWith("/api/world/coop/")) return handleCoop(request, env, path);
     if (path === "/api/world/life") return handleLife(request, env);
     if (path === "/api/world" || path === "/api/world/map" || path === "/api/world/upgrade") return handleWorld(request, env, path);
+    // 20.4A：3D 体素世界的服务端权威接口（归属校验/幂等/并发/拆除会话，未绑定 D1 时优雅降级 503）
+    // 统一分发器覆盖 /api/orbit3/world|/world/map|/world/init|/world/deltas|/world/status
+    // | /build | /demolition/{start,complete,cancel} | /operations/<id> | /position
+    if (path.startsWith("/api/orbit3/")) {
+      return handleOrbit3Request(request, env, { path, method: request.method });
+    }
     if ((request.method === "GET" || head) && path === "/admin/legacy") {
       return legacyAdmin(head);
     }

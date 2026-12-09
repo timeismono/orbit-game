@@ -21,21 +21,34 @@ function client() {
   async function call(path, body) {
     const headers = { cookie: [...jar].map(([key, value]) => key + "=" + value).join("; ") };
     if (body) headers["content-type"] = "application/json";
-    const res = await fetch(base + path, {
-      method: body ? "POST" : "GET",
-      headers,
-      body: body ? JSON.stringify(body) : undefined
-    });
-    const list = typeof res.headers.getSetCookie === "function" ? res.headers.getSetCookie() : [];
-    for (const line of list) {
-      const pair = line.split(";")[0];
-      const cut = pair.indexOf("=");
-      if (cut > 0) jar.set(pair.slice(0, cut).trim(), pair.slice(cut + 1).trim());
+    // 网络层重试：d1() 这类阻塞式本地 CLI 调用会占住事件循环数秒，
+    // 服务端的 keep-alive 连接可能在此期间被回收，下一次 fetch 会拿到
+    // ECONNRESET。GET 可安全重试；带 body 的 POST 只在连接根本没建起来
+    // （ECONNREFUSED）时重试，避免重复写入。
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        const res = await fetch(base + path, {
+          method: body ? "POST" : "GET",
+          headers,
+          body: body ? JSON.stringify(body) : undefined
+        });
+        const list = typeof res.headers.getSetCookie === "function" ? res.headers.getSetCookie() : [];
+        for (const line of list) {
+          const pair = line.split(";")[0];
+          const cut = pair.indexOf("=");
+          if (cut > 0) jar.set(pair.slice(0, cut).trim(), pair.slice(cut + 1).trim());
+        }
+        const text = await res.text();
+        let data = {};
+        try { data = text ? JSON.parse(text) : {}; } catch { data = {}; }
+        return { status: res.status, data };
+      } catch (error) {
+        const code = error && error.cause && error.cause.code;
+        const safe = body ? code === "ECONNREFUSED" : true;
+        if (attempt >= 3 || !safe || !code) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+      }
     }
-    const text = await res.text();
-    let data = {};
-    try { data = text ? JSON.parse(text) : {}; } catch { data = {}; }
-    return { status: res.status, data };
   }
   return { call };
 }
@@ -58,6 +71,8 @@ async function register(suffix, nick) {
 // wrangler 解析顺序：ORBIT_WRANGLER 环境变量 → 工作区工具副本 → PATH 上
 // 的 wrangler → npx 兜底；状态目录：ORBIT_STATE_DIR → win32 沿用
 // C:\\Temp\\orbit-state，其它平台 /tmp/orbit-state（与本地 dev 服务一致）。
+// 注意：ORBIT_STATE_DIR 必须指向「被测服务正在用的那个」状态目录，
+// 否则 d1() 改的是另一份库，模拟成熟不会生效。
 // 只改测试基建，断言一字未动。
 function resolveWrangler() {
   const fromEnv = process.env.ORBIT_WRANGLER;
@@ -195,5 +210,6 @@ async function main() {
 }
 main().catch((error) => {
   console.error("FAIL setup", error && error.message);
+  if (process.env.ORBIT_FLOW_DEBUG) { console.error(error && error.stack); console.error("CAUSE", error && error.cause); }
   process.exitCode = 1;
 });

@@ -2,6 +2,42 @@
 
 线上可改的入口是 Worker `orbit-auth`。它绑定现有 D1 `waimai-db`。不要用旧的发布目录或 `waimai-web/functions/api/[[path]].js` 来推断现在的页面。不要对整个站点执行 Pages 部署。
 
+## ORBIT 3.0 架构（第 20.0 阶段起，现行；本节以下 2.5D 内容均为历史）
+
+2026-12-07 第 20.0 阶段起，项目方向重置为原创实时 3D 体素沙盒 + 情侣生活
+模拟，Canvas 2.5D 等距世界方案废弃。旧实现完整保存在 Git 标签
+`orbit-2.5d-final`。生产现状（2026-12-07 晚）：3.0 骨架已按用户
+授权部署（4a796bf5，后续 d7c229e4 移除首页两个入口按钮），/world
+线上为「3.0 开发中」占位页；**第 20.1 阶段的真实 3D 引擎仅在
+本地完成，未部署**，部署须另行授权。
+
+现行代码布局（`orbit-3.0` 分支）：
+
+- **保留的业务层**（与 2.5D 时代同一批服务端模块，行为不变）：`index.js`
+  （路由/鉴权代理）、`session.js`、`local-auth.js`、`couple.js`、`profile.js`、
+  `admin.js`、`life.js`/`life-rules.mjs`（生活记录）、`build.js`/`build-rules.mjs`、
+  `farm.js`/`farm-rules.mjs`、`pet.js`/`pet-rules.mjs`、`coop.js`/`coop-rules.mjs`
+  （四个经营领域系统）、`world.js`（情侣概要 + 旧存档只读面 + 已冻结的升级
+  预览）、`room.js`（CoupleRoom DO 基础设施）、`terrain-rules.mjs`（旧世界
+  地形存档的只读校验层，已与渲染解耦）。页面：home/home-mobile/couple/
+  profile/admin/page 不变；宠物图集 `pet-atlas.png` 保留。
+- **3D 引擎** `src/engine3d/`（第 20.1 阶段落地）：渲染后端为
+  **Three.js 0.187.0**（自托管于 `engine3d/vendor/three/`，禁止
+  CDN；经 `tools/build-engine.mjs` 以 esbuild 打包为 dist/game.js
+  与 dist/inspect.js，由 Worker 以 Text 规则下发）。模块映射、
+  横竖屏实现与构建命令见 docs/ENGINE3D.md；体素格式见
+  docs/VOXEL-FORMAT.md；模型接入规范见 docs/MODEL-SPEC.md。
+  路由：`/world`（游戏页）、`/world/inspect`（GLB 检验工具）、
+  `/world/engine3d.js`、`/world/engine3d-inspect.js`。building /
+  inventory / multiplayer / simulation 仍为骨架（后续阶段）。
+- **已删除**：map-engine 引擎、render-iso 投影、world.html 旧世界页、
+  src/assets 全部 2.5D 素材、stage17/stage18 证据目录、19 个旧渲染测试。
+  清单与依据见 docs/CLEANUP-200-ANALYSIS.md；接口处置见 docs/COMPAT-3.0.md；
+  数据规划见 docs/DB-PLAN-3.0.md。
+
+下文各节（走路/交互/画面/实时等）描述的是 2.5D 时代的线上现状（生产
+04542fb0），作为历史与回滚参照保留，不再是开发依据。
+
 ## 这一阶段的边界
 
 `GET /api/world` 读取当前登录者的有效情侣关系，再读取 `world_places`。客户端不能指定别人的空间编号。响应里没有邮箱、密码和邀请码。
@@ -193,3 +229,19 @@ Worker 内部：
 - **按图推导，不写死坐标**：build.js 的 packs（关键点/农田/出生点）从目标图自身的物体与农田行推导；build-rules 的连通性关键点按 mapId 取对应 pack。coop 目录支持 `<id>@<mapId>` 变体行，`resolveActions` 优先 home_map 变体并对外呈现规范 id。pet 路线表加 `map_id` 列，按图取路线，宠物时刻带 mapId，引擎只在本图显示。
 - **升级机制**：`migrateWorldDoc(doc, fromMap, toMap, ctx)` 是 build-rules.mjs 的纯函数，只产出计划不写库：已放置物在目标图同坐标复判（合法平移、非法退仓并给原因、目录已无此物按退仓处理、他图物品原样透传）；地形编辑逐格复判（与目标模板水面/deck/台阶/斜坡连接/守卫格/阻挡冲突的格放弃并列出 key）；最后对迁移后文档做全图连通性复检，任一关键点失联则整份计划失败。world.js 的 POST /api/world/upgrade 按「存档（couple_world_archive，INSERT OR REPLACE）→ revision 守卫更新 doc → 切 home_map」顺序写入，任一步失败都不留半成品；GET 返回预览（报告只含物品名与原因、地形保留计数与放弃格 key，不含坐标）；回退从存档恢复 doc 与 home_map 并删除存档。revision 乐观锁与 UNTRUSTED 纪律沿用建造既有规则，房间经 /build 广播通知刷新。
 - **引擎**：出生槽位按 id 后缀 `-slot-a`/`-slot-b` 识别（不再写死 yard-1 的 vis id）；标签绘制统一走 `nameVisible()` 门控（建造模式/选中/2.3 格内）；地面纹理哈希选变体；focusStart 聚焦镜头只对 yard-2 启用（新图默认体验），yard-1 维持 fit 全图（老情侣零变化）。world.html 家园面板新增 #upgradeBox（预览摘要、确认、回退），既有测试锚点与 id 全部保留。
+
+## 第 20.2C 阶段架构补充（资产版本/LOD/宠物行为）
+
+- **资产版本化解耦**：角色外观由 AssetRegistry 的版本字段
+  驱动（V2 为现行、V1 归档），账号、情侣关系、世界存档与
+  角色逻辑 ID 完全不感知资产版本；切换/回退只改注册表。
+- **LOD 作为渲染层职责**：等级决策是纯函数（距离×画质），
+  模型替换不触碰物理与动画状态机状态（快照恢复），业务
+  层无感。LOD 文件走同一 `/assets3d/*` 分发与 Worker
+  白名单（MODEL_FILES 12 条 = V2 九件 + V1 三件）。
+- **站点 CSP 与 GLB 贴图解码耦合**：`connect-src` 必须含
+  `blob:`，否则 GLTFLoader 无法解码内嵌贴图（两处 CSP
+  已同步修改）；这是资产管线对基础设施的硬依赖，记入
+  MODEL-SPEC 20.2C 补充。
+- **宠物行为仍是纯本地系统**：gohome/wait 只读场景注入的
+  homePoint，不写服务器状态；本地同伴标注不变。

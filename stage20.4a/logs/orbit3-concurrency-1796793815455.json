@@ -1,0 +1,140 @@
+{
+  "generatedAt": "2026-12-09T05:23:35.423Z",
+  "base": "http://127.0.0.1:8788",
+  "persist": "C:\\Temp\\orbit-state-test",
+  "flavor": "protocol",
+  "flavorProbes": [
+    {
+      "flavor": "protocol",
+      "status": 200,
+      "code": "TELEPORT",
+      "ok": true
+    }
+  ],
+  "worlds": [
+    {
+      "couple": "A",
+      "worldId": "couple-cpl_556c5bfa0582405a",
+      "actorA": {
+        "x": 3,
+        "y": 5,
+        "z": 6
+      },
+      "actorB": {
+        "x": 4,
+        "y": 6,
+        "z": 6
+      },
+      "gap": null,
+      "commonTargets": 178,
+      "targetsA": 181,
+      "targetsB": 225,
+      "primed": {
+        "a": [
+          "BEDROCK_LOCKED",
+          "BEDROCK_LOCKED"
+        ],
+        "b": [
+          "TELEPORT",
+          "BEDROCK_LOCKED"
+        ]
+      }
+    },
+    {
+      "couple": "B",
+      "worldId": "couple-cpl_e6cc4b2f6349440f",
+      "actorA": {
+        "x": 12,
+        "y": 10,
+        "z": 1
+      },
+      "actorB": {
+        "x": 21,
+        "y": 5,
+        "z": 1
+      },
+      "gap": 9,
+      "commonTargets": 0,
+      "targetsA": 91,
+      "targetsB": 107,
+      "primed": {
+        "a": [
+          "TELEPORT",
+          "BEDROCK_LOCKED"
+        ],
+        "b": [
+          "TELEPORT",
+          "BEDROCK_LOCKED"
+        ]
+      }
+    },
+    {
+      "couple": "C",
+      "worldId": "couple-cpl_cda1fb8c57034f74",
+      "actorA": {
+        "x": 5,
+        "y": 6,
+        "z": 4
+      },
+      "actorB": {
+        "x": 5,
+        "y": 6,
+        "z": 5
+      },
+      "gap": null,
+      "commonTargets": 196,
+      "targetsA": 214,
+      "targetsB": 212,
+      "primed": {
+        "a": [
+          "TELEPORT",
+          "BEDROCK_LOCKED"
+        ],
+        "b": [
+          "TELEPORT",
+          "BEDROCK_LOCKED"
+        ]
+      }
+    }
+  ],
+  "iterations": {
+    "sameTarget": 100,
+    "independent": 100,
+    "idempotent": 50
+  },
+  "counts": {
+    "sameTarget": {
+      "iterations": 100,
+      "oneWinner": 100,
+      "bothOk": 0,
+      "bothRejected": 0,
+      "other": 0,
+      "noTarget": 0,
+      "skipped": 0
+    },
+    "independent": {
+      "iterations": 88,
+      "bothOk": 88,
+      "oneConflict": 0,
+      "bothRejected": 0,
+      "other": 0,
+      "noTarget": 1,
+      "skipped": 0
+    },
+    "idempotent": {
+      "iterations": 50,
+      "submitted": 50,
+      "duplicateHit": 50,
+      "rejected": 0,
+      "revisionAdvanced": 0,
+      "noTarget": 0,
+      "skipped": 1
+    }
+  },
+  "summary": {
+    "pass": 3,
+    "fail": 1,
+    "blocked": 0,
+    "total": 4
+  }
+}

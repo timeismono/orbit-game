@@ -488,3 +488,749 @@ Edge 无头浏览器，390×844，两个真实登录：ALL LIFE UI PASSED。底�
 - 提交：29cb9a8 引擎（比例/色板/分层/石砌/河岸）、aaeb27a HUD token、e5ba15f 新素材 + manifest + ART_SPEC，及本轮文档/测试/证据提交。
 - 未实现/遗留（如实）：可玩钓鱼/烹饪仍邀请制；高差/路径件图变体未达 3–5（程序化补足）；真机帧时待用户验收；生产未部署本轮任何内容（仍 04542fb0），部署需用户明确授权。
 - 交接包 v2 敏感扫描明细（补记）：`handoff/ORBIT-handoff-20261207-v2.zip`，299 文件 / 30,245,059 B（构成同 17.7：根文件 + src/stage17/test/db/docs，另加 stage18 的脚本与日志、截图 PNG 不入包留在仓库）。文件名扫描无 secret/credential/pem/key/cookie/.env（.sql 仅 db/ 结构迁移，与 v1 同）；内容扫描无真实邮箱（qq/gmail/学校域）、无 Cookie/令牌/生产备份内容，docs 中仅提及生产版本号 04542fb0（与 v1 记录口径同）。唯一密码字面量为本地测试夹具 `Orbit-s182-Key9`（orbit-*@example.com 本地 D1 专用测试账号，v1 包内 stage17/stage182-shots.mjs 已含同一字面量），无任何真实账号凭证。
+
+## 第 20.0 阶段：ORBIT 3.0 旧架构清理与项目重置（本地完成，未部署）
+
+记录时间：2026-12-07。用户正式废弃第 17–18 阶段 Canvas 2.5D 等距世界方案，
+新方向为原创实时 3D 体素沙盒建造与情侣生活模拟。本阶段只做清理与骨架，
+不开发 3D 功能；生产环境零触碰（仍 04542fb0），未连接生产数据库。
+
+- 归档与分支：工作区 24 张未提交的第二轮验收截图按用户决策丢弃
+  （`git checkout -- stage17 stage18`）；在 fc91a26 打附注标签
+  `orbit-2.5d-final`；交接包 v2（299 文件，unzip -t 全 OK）保持未跟踪的
+  磁盘归档；新分支 `orbit-3.0` 自标签点建立，后续提交全在此分支。
+- 依赖分析先行：docs/CLEANUP-200-ANALYSIS.md 以 index.js import 图逐文件
+  分 A/B/C/D 类，删除逐项回指。两处关键拆分：
+  (1) terrain-rules.mjs 被服务端建造校验共用，实为领域规则——仅摘除其
+  末尾的屏幕命中测试（screenToWorldH/pointInDiamond）与 render-iso import，
+  其余格坐标领域逻辑逐字保留并重新定位为旧存档只读校验层；
+  (2) world.js 按接口拆分：GET /api/world 是首页在消费的情侣概要（保留），
+  POST /api/world/upgrade 是两个已废弃模板间的一次性存档迁移写路径——
+  写实现整段删除，POST 返回 410 WORLD_FROZEN，预览与 migrateWorldDoc
+  裁决函数保留作归档核查。
+- 删除（296 文件，-16,714 行）：map-engine.mjs（7,209 行）、render-iso.mjs、
+  world.html、src/assets 整目录（143 文件：140 webp 共 6,782,526 B +
+  manifest.json 等）、stage17/ 与 stage18/ 证据工具目录（约 92.6MB，含
+  iso 预览 HTML 与各轮截图；经标签与交接包可恢复——本阶段最大体积清理，
+  属判断性处置）、误入仓的 `C:\Temp\orbit-probe\farm-ripe.sql`、19 个仅测
+  旧渲染的测试。删后全仓 grep 证明运行代码中旧引擎符号零残留（仅文档
+  历史记述与一句已修正的过期注释除外）。
+- 明确保留：pet-atlas.png（1,599,050 B）与其路由——宠物领域猫咪图集，
+  被保留模块 pet.js 的 API 引用，不属于世界渲染素材。仓库外
+  ~/workspace/orbit-assets 原创美术包与吉祥物 GLB 未动。
+- 保留业务零改动：账号/鉴权、邀请码绑定、资料、管理后台、生活记录
+  （相册/日记/情书/纪念日/愿望）与建造/农场/宠物/协作四个领域系统的
+  服务端实现逐字未改（仅 build-rules.mjs 一处过期注释修正）。
+- 新骨架：src/engine3d/ 16 模块（engine/rendering/voxel/terrain/physics/
+  navigation/camera/character/building/interaction/inventory/multiplayer/
+  persistence/simulation/assets/ui），只有接口签名、职责与单向依赖声明，
+  调用即抛 NOT_IMPLEMENTED；零新外部依赖（渲染后端选型列为待决策项）。
+  唯一真实实现是 ui 的 /world 占位页（标注开发中、无假按钮）。index.js
+  摘除引擎与素材装配（32,850 → 13,708 B）后接入该占位页；wrangler.toml
+  仅摘除失效的资源规则两项，路由/绑定/DO 迁移未动；干跑构建通过
+  （产物 2.6MB，原 8.9MB）。
+- 数据库：docs/DB-PLAN-3.0.md 完成 38 表逐表分类（含 couple_builds
+  「存档+钱包」双重角色说明）与 orbit3_ 前缀新结构设计（仅设计未建表）；
+  兼容方案见 docs/COMPAT-3.0.md。本阶段未执行任何 DDL/DML。
+- 回归（同口径清理前基线 vs 清理后）：保留的 7 套纯规则测试 + 7 套 API
+  流程测试 + engine3d 冒烟测试全过；管理后台另行手动冒烟（匿名 401、
+  非管理员 403、管理员四端点 200）。测试适配共 6 个文件，已逐条报备：
+  test/build-rules.mjs 摘除 2 条对已删客户端镜像的一致性断言；
+  test/terrain-rules.mjs 摘除第 7 节高度感知命中断言组（3 条）；
+  world/life/pet/coop 四套流程各含 2 条旧页面/引擎文本断言（分析阶段
+  误判为纯业务流，回归时发现并更正，见 CLEANUP-200-ANALYSIS §7），
+  改写为占位页/下线断言，断言数不变。除此之外保留测试断言逐字未动；
+  核心业务模块源码与标签版零 diff（git diff 实测）。
+- 提交（orbit-3.0）：07c7d87 分析 → 861179f 拆分与冻结 → d3e208e 骨架 →
+  c0b407a 删除与接线 → 6274045 文档 → 流程测试适配与记述更正提交。下一步等第 20.1 阶段任务。
+
+## 第 20.1 阶段：实时 3D 世界引擎与横屏游戏框架（本地完成，未部署）
+
+2026-12-07 完成，分支 orbit-3.0，生产与生产数据库零触碰。
+
+- 引擎：Three.js 0.187.0 自托管（vendor/three，含 three.core.js
+  与 5 个 addons），esbuild 打包 dist/game.js（696KB）与
+  dist/inspect.js（670KB），Worker Text 规则下发；路由 /world
+  （游戏页）、/world/inspect（GLB 检验工具）、/world/engine3d.js、
+  /world/engine3d-inspect.js。构建命令：node tools/build-engine.mjs。
+- 体素世界：32×32×16、7 种注册体素、区块 16³ 合并网格+隐藏面
+  剔除（全世界 ≤8 Mesh）；种子确定性测试世界含平原/三级台地/
+  河流/木桥/建造预留区/石头边界；存档格式 orbit3d-world/v1
+  （种子+编辑增量，revision 乐观锁，localStorage 适配层）；
+  orbit3_ 三表迁移 db/20261207_orbit3_world.sql 仅本地建表验证。
+- 玩法基础：占位几何角色（明确 placeholder）移动/跑/跳/重力/
+  台阶/AABB 碰撞/水域规则 W1/点击寻路（A*+平滑）；动画状态机
+  接口（idle/walk/run/jump，GLB 片段按名匹配，无片段走程序化
+  占位动效）；镜头三模式（跟随默认/俯视/自由，射线避障）。
+- 横屏框架：仅 /world；点击手势触发全屏+方向锁定尝试，失败
+  降级旋转引导（竖屏暂停本人输入），resize 实时适配，退出
+  全量释放回网站。HUD 接真实 /api/world（对方在线状态如实
+  标注未接入），建造等未开放功能明确标注，无假成功。
+- 资产系统：AssetRegistry 集中登记（全字段规格见
+  docs/MODEL-SPEC.md）；占位资产可一键替换，E2E 已用标准
+  测试 GLB 走通「检验工具→注册表替换→控制不受影响」全链。
+- 验收：单元/规则/流程回归全绿（纯逻辑 10 套 + API 流程 7 套）；
+  Playwright 真实 WebGL 验收 44/44（stage20.1/e2e-log.txt、
+  截图 12 张、TEST-REPORT.md、PERF.md；软件渲染口径，FPS
+  10–14 为 SwiftShader 数据，真机待用户验收）。
+- 阶段内修复的真实缺陷：overlay/dbg-panel 的 display 样式覆盖
+  hidden 导致引导层关不掉；世界边界外通行（已按固体处理）；
+  FPS 统计口径粉饰（改真实帧间隔）。
+- 文档：docs/VOXEL-FORMAT.md、docs/MODEL-SPEC.md、
+  docs/ENGINE3D.md 新增；ARCHITECTURE/HANDOFF/COMPAT 已更新。
+- 下一步：等第 20.2 阶段任务（建造玩法等）；20.1 部署与否
+  由用户另行决定（部署需新的临时 API 令牌，旧令牌已吊销）。
+
+## 第 20.2A 阶段：软陶风体素地形与世界美术底座（本地完成，未部署）
+
+2026-12-07 完成，分支 orbit-3.0，生产与生产数据库零触碰。
+生产仍为 20.1 版 dbd0e89d；部署须用户另行授权。
+
+- 材质系统：用户软陶材质包 V2 入库 src/engine3d/assets/terrain-v2/
+  （70 文件 1,519,505B：terrain-materials.json + atlas 四张 +
+  tiles 源图 + 规范）。运行时同源加载 albedo/normal/roughness
+  三张（655,394B；height 不加载），albedo=sRGB、其余
+  NoColorSpace、flipY 与 JSON 约定一致、法线强度 0.7、金属度
+  0、MeshStandardMaterial，全世界共享一份 GPU 纹理；加载失败
+  如实降级 flat 占位色（状态 fallback-flat 经 Debug 暴露，
+  E2E 拦截实测）。Worker 新增 /world/terrain/*.png 白名单路由
+  + wrangler Data 规则，禁止 CDN。
+- 方块与形态：ID 0–6 不变（旧存档零改动，有断言）；追加
+  7 snow、8 farmland_dry、9 farmland_wet、10 stone_path(slab)、
+  11 stone_brick、12 moss_rock（独立类型，不覆盖普通 rock）、
+  13 grass_slope(wedge)、14 stone_steps(steps)。形态注册表
+  cube/slab/wedge/steps；后三者为 previewOnly 非实体原型，
+  无碰撞适配、不可通行，仅验收场景水环展示台陈列。
+- 圆润 mesher（本阶段核心）：仅暴露外轮廓圆角（顶边 rim 弧 +
+  竖直边弧 + 球面角片，半径 0.05U，分段随画质 1/2/3），内部
+  相邻面完整平面无缝（顶面覆盖与接缝顶点测试断言）；草/雪
+  唇边（厚 0.15–0.24U、凸出 ≤0.035U，直边段+凸角扫掠+内凹
+  端帽+同唇续接），纯视觉与逻辑分离；顶点 AO（邻接遮蔽四
+  档）；世界空间连续低频色调（±6.5%）破除重复；跨 Chunk
+  邻接读取与跨界标脏联动重建原本已有，本阶段补齐边缘几何
+  的跨界连续性验证。
+- 水体与光影：水深色差（浅 #66bdb8→深 #175c7d）+ 近岸泡沫
+  过渡 + 程序化流动纹理缓慢偏移 + Phong 柔和高光，无实时
+  反射；W1 规则不变。暖色方向光 + 半球补光 + ACESFilmic
+  （曝光 1.12）+ 天空色/远景雾。装饰：种子确定性草簇/小花/
+  碎石，3 个 InstancedMesh，密度随画质 0.45/0.75/1。
+- 验收场景：terrain/showcase.mjs（worldId dev-showcase-v1、
+  种子 20261208、独立存档键）：平原/三级台地/岩壁（苔藓岩
+  点缀）/弯曲河流+沙岸+木桥/雪区雪丘/农田干湿/L 形转角台/
+  展示池台（池心深 2 使水深色差可见）/建筑与植被预留地；
+  ?scene=showcase 进入，出生点 (6,14)。
+- 验收：新增 test/engine3d-materials.mjs（30 项）；既有
+  engine3d-skeleton（27）/engine3d-world（37，断言按新拓扑
+  更新）与业务回归（规则 7 套 + 流程 7 套）全绿；Playwright
+  WebGL 验收 20/20（stage20.2a/，截图 11 张含高低画质对比
+  与降级对照，PERF.md/TEST-REPORT.md）。性能（软件渲染）：
+  中画质 DrawCall 15、全图约 1.9 万三角、FPS 4–6
+  （SwiftShader 口径，真机未验收）、单区块重建 55–85ms、
+  JS 堆 16.3MB。
+- 阶段内修复的真实缺陷：①草唇在同唇邻居接缝处被错误封口
+  （端帽凸入接缝上空），改为直边续接并加回归断言；②init
+  期 resize 竞态：图集异步加载放大了 camera 未建的窗口，
+  OrientationManager 的 resize 回调触发 TypeError，engine
+  .resize 加守卫并单独复现验证。
+- 已知问题：水体软件渲染下偏乳白（色差在数据层成立，视觉
+  温和）；圆角半径未按方块类型区分；法线强度 0.7 未做真机
+  对比调优；FPS 真机未验收。
+- 提交（orbit-3.0）：5d70f1e 材质包+方块+mesher → bc6aea5
+  渲染/场景/下发/测试 → ae49026 草唇续接修复 →（本节文档与
+  验收产物提交）。下一步：等用户验收与 20.2B 任务；部署
+  20.2A 须另行授权与新临时令牌。
+
+（注：20.2A 其后已于 2026-12-07 经用户授权部署上线，
+生产版本 3c4c037d；20.2A 节内「未部署」为写作时状态。）
+
+## 第 20.2B 阶段：正式角色资产、动画系统与场景资产框架（本地完成，未部署）
+
+2026-12-07 完成，分支 orbit-3.0，生产与生产数据库零触碰。
+生产仍为 20.2A 版 3c4c037d；部署须用户另行授权。
+
+- 阶段 A 遗留修复：/world 落地页文案对齐 20.2B 现状；草皮
+  侧边叠层修复（被覆盖方块侧面改 dirt_layers，多层崖壁仅
+  顶层带草侧+草唇，UV 断言+截图 09 双证）；方块底部/转角
+  接缝审计（底面扇弧对齐、顶面单侧 rim 角 [T,D] 边界、形态
+  方块压顶抑制 rim；流形审计 12 构型闭合，L 形内角 ≤0.05
+  细缝为已知限制并以边界断言锁定）；法线强度三档
+  0.4/0.7/1.0（默认 0.7，设置面板切换+三档对比图）；水体
+  向青绿微调（**未做真机验收**）。
+- 正式模型接入（检验报告 stage20.2b/MODEL-REPORT.md）：
+  男孩蓝羽 char-boy（源 mascot.glb 检验确认归属；头发烘焙
+  0.5 Decimate 渲染对比无可见差异，18.5MB→11.0MB，
+  256k 三角面）；女孩 char-girl（源 blend 与 12-05 吉祥物
+  逐字节相同，复用其 17 骨绑骨+5 程序化动作，6.2MB）；
+  猫蓝铃 pet-cat（无骨骼无动作；毛发为 Hair Curves，
+  GLB 不承载已如实标注待补；7.7MB/382k 三角面/80 对象）。
+  三者均脚底原点、glTF +Z 朝向、注册表 scale 对齐身高
+  （人 1.75 / 猫坐高 0.45）。蓝羽 .blend 为 Blender 5.0.3
+  格式本机打不开（已知限制，以 GLB 成品为准）。
+- 动画状态机：10 状态契约（Idle/Walk/Run/Jump/Fall/Land/
+  Sit/Wave/Happy/Interact），片段名正则映射（clipmap.mjs）；
+  模式 clips/procedural/static 严格区分（程序化动效仅占位
+  模型；猫 static 不冒充）；速度同步播放、转向角速度上限
+  8 rad/s、crossfade 0.22s、Jump/Fall 按 vy、Land 按落地
+  事件。实际支持：男孩/女孩各 5（Idle/Walk/Run/Jump/Wave），
+  缺失 Fall/Land/Sit/Happy/Interact 列入待补清单（含命名
+  规范）；猫全部缺失。
+- 猫咪伙伴（本地）：PetBrain FSM（rest/wander/follow/
+  approach/stay）+ 独立小碰撞体、寻路避障、点击接近+气泡
+  反馈；女孩为本地同伴（停留/面向/回应挥手）。**均不联网**，
+  UI/文档如实标注。
+- 家园测试地图（dev-home-v1，独立存档）：八区（住宅/花园/
+  河流木桥/农田/森林/猫咪活动区/建造预留/自然高地），
+  草地边缘+河流+高地自然过渡（无石墙圈），住宅为体素
+  prototype 占位并标注；与 showcase 分工（地形材质测试
+  vs 生活场景构图）在 ENGINE3D 文档写明。
+- 注册表九大分类（CHARACTER/PET/TERRAIN/VEGETATION/
+  BUILDING/FURNITURE/DECORATION/RESOURCE/INTERACTIVE）+
+  validateRegistry 校验；GLB 共享缓存一份、加载失败降级
+  占位并标注（E2E 拦截实测）；树木装饰并入 InstancedMesh。
+- 镜头：默认俯角 0.62 rad（≈35.5°）；默认偏航修正
+  π·0.85→−0.47（原值在家园出生点正对屋顶被避障缩距）；
+  防入地钳制补强；「恢复默认镜头」实测可用。调试面板扩充
+  实体/动画/法线/猫行为等行。
+- 验收：新增 test/engine3d-stage202b.mjs（48）+
+  engine3d-seams.mjs（18）；既有引擎测试（27/37/30）与
+  业务回归共 19/19 套件全绿；Playwright WebGL 验收
+  **34/34**（stage20.2b/，截图 15 张，PERF.md/
+  TEST-REPORT.md/MODEL-REPORT.md）。性能（软件渲染）：
+  跟随视角 DrawCall 54、三角面 452,000（正式模型占 81 万
+  中的大头）、FPS 1（SwiftShader 口径，真机未验收）、
+  JS 堆 77.6MB。
+- 已知问题：L 形内角 ≤0.05 细缝；猫模型 382k 三角面/
+  80 对象未合并精简（不擅动用户模型，建议见 PERF.md）；
+  缺失动作与猫毛发待用户补做（清单在 MODEL-REPORT）；
+  水体调色与 FPS 均待真机验收。
+- 提交（orbit-3.0）：7a7f38d GLB+注册表 → e68c728 引擎
+  功能+阶段 A → 5079f07 测试 →（文档/验收/交接包 v5
+  提交）。下一步：等用户验收；部署须另行授权与新临时令牌。
+
+（部署注记，2026-12-08）20.2B 已于 2026-12-08 经用户授权
+部署上线：生产 Worker `orbit-auth` 新版本
+`5c878ffa-396c-4fbd-aa55-e8ad4c7897b9`（2026-12-08 08:09 CST，
+100% 流量），回滚目标为 20.2A 版 `3c4c037d`。本次**无数据库
+变更**（3451c73..b67b11d 无 SQL/迁移/建表逻辑）；部署前生产
+D1 备份 `~/workspace/orbit-backups/prod-pre-deploy-20261208-202b.sql`
+（6,662,494B，98 张表）。部署前本地全量回归 19/19 套件复跑
+全绿（本地 D1 按 HANDOFF 顺序重建迁移链）。线上验证全过：
+/world 200 且入口文案为 20.2B 现状；/world/engine3d.js 200
+且与本地 dist 逐字节一致；地形图集三张 200；三份 GLB 经新
+加的 zone 路由 `/assets3d*`（apex+www，部署时补加，wrangler.toml
+已同步）200 且字节数/MD5 与本地一致（11,005,268 / 6,153,032 /
+7,730,204）；/world/inspect 200；/api/world 游客态正常；
+首页由 Worker 源站返回（36,351B 与本地 home.html 一致）；
+/login 200。新版本绑定 DB/ROOMS 与兼容日期 2026-10-01、
+DO 迁移标记 v1 均保持。首次上传因 dist 引擎包须按 Text 规则
+装配（非 JS 模块）被校验拒绝一次，修正装配类型后成功，
+生产未受影响。
+
+## 第 20.2C 阶段：全新角色资产替换、动画重构、移动端性能优化（本地完成，未部署）
+
+- 用户提供三件约 200 万面新源模型（男孩 M01/女孩 M02/猫 M03，
+  分包 ZIP 经 restore_glb.py 恢复，SHA-256 与清单一致）；
+  Blender 独立复核面数与用户预检完全一致，三件均无骨骼/
+  无动画。原始 GLB 只读归档在仓库外
+  `~/workspace/orbit-model-v2/originals/`，永不作运行资产。
+- 优化副本管线产出九件运行 GLB（三档 LOD）：人类 LOD0
+  31,000/29,999 面（预算 20–35k 内），猫 10,364（预算
+  5–12k 内）；女孩 LOD2 10,961 超指导值为已登记例外。
+  法线烘焙三件均失败后回退沿用原始法线（UV 保留），如实
+  记录；男孩另备 45k 候选 B 待用户裁决。
+- 三件新建骨骼（人类 17 骨、猫 21 骨）与程序化骨骼动画：
+  人类 Idle/Walk/Run/Jump/Wave、猫 Idle/Walk/Run；模型
+  自带动画为无，缺失清单逐项登记（MODEL-REPORT-V2 §5）。
+- 引擎：注册表资产版本管理（V2 默认、V1 归档不首屏）、
+  LOD 动态切换（距离×画质、防闪烁、动画状态快照恢复）、
+  PetBrain 新增 gohome/wait 与家园猫屋接入、家园补猫屋/
+  长椅/果树林。E2E 发现并修复站点 CSP 阻断带贴图 GLB
+  的真实缺陷（connect-src 增 blob:）与猫屋寻路不可达
+  （改 3 格进深无顶结构）。
+- 验收：20 套件全绿（新增 stage202c 99 项）+ 流程套件
+  195 项全过 + 浏览器 E2E 34/34；帧内三角形 452k→60k、
+  DrawCalls 54→16（软件渲染口径，真机未验收）。生产未
+  部署，仍为 20.2B（5c878ffa）。
+
+## 第 20.2C 阶段 rev2 修订：男孩/女孩换用户自制低模（本地完成，未部署）
+
+- 用户确认以自制低面模型（男孩 48,166 面 / 女孩 48,366 面，
+  经 GitHub 仓库提交 7f2b89a 上传，原件只读存档于仓库外
+  orbit-model-lowpoly/，哈希见 MODEL-REPORT-V2 §7）替换
+  20.2C 的高模减面版。LOD0 采用原件 48k 原始拓扑不减面，
+  登记为「用户自制正式资产例外」（超 35k 建议上限）；
+  LOD1/LOD2（24k/12k）由 LOD0 派生。原待裁决两项（男孩
+  31k vs 45k、女孩 LOD2 例外）作废。
+- 加工：归一化（×1.5715 / ×1.6411 至身高 1.75，脚底原点，
+  scale=1）；17 骨契约沿用、骨位按新网格实测重定；Bone
+  Heat 再次静默失效（100% 顶点无权重），改用门控距离
+  平滑权重（v12，含臂/腿族排斥等门控，变形验证通过）；
+  五片段程序化骨骼动画在新骨骼上重建并逐帧抽查。
+- 引擎：减面版六件改名 v2dec 转归档（archived 条目 +
+  Worker 路由保留）；注册表 version 2.1.0；猫不变。
+  LOD0 三角色合计面数 106,896，在用 GLB 总体积约
+  13.5MB。
+- 验收：逻辑 13 套件全绿（stage202c 106 项）+ 流程 7
+  套件 195 项全过 + 浏览器 E2E 35/35（rev2 变体，归档
+  资产零请求）；截图 14 张存 stage20.2c/rev2/。面部近景
+  对比确认新版无减面噪点。已知问题：男孩 Wave 峰值接触
+  区窄幅拉伸、女孩 Wave 峰值斜挎包扇形拉伸（详见
+  MODEL-REPORT-V2 §7.7）。生产未部署，仍为 20.2B
+  （5c878ffa）。
+
+（部署注记，2026-12-08）20.2C（含 rev2）已于 2026-12-08
+经用户授权部署上线：生产 Worker `orbit-auth` 新版本
+`3469b443-c77b-4df9-8807-549ac8896027`（2026-12-08 16:31
+CST，100% 流量），回滚目标为 20.2B 版 `5c878ffa`。本次
+**无数据库变更**（4f2530e..5c0c044 无 SQL/迁移/建表
+逻辑）；部署前生产 D1 备份
+`~/workspace/orbit-backups/prod-pre-deploy-20261208-202c.sql`
+（6,665,198B，98 张表）。部署前本地全量回归复跑全绿
+（逻辑 13 套件 + 流程 7 套件 195 项），引擎重建产物与已
+提交 dist 逐字节一致。线上验证全过：/world 200 且响应头
+CSP 含 `connect-src 'self' blob:`（本次随行的 CSP 修复
+已生效）；/world/engine3d.js 200 且 MD5 与本地 dist 一致；
+地形图集三张 200（266,986 / 336,588 / 51,820B）；V2
+LOD0 三件 GLB 经 `/assets3d*` 路由 200 且 MD5 与本地一致
+（boy 3,260,988 / girl 3,006,852 / cat 865,864B），LOD
+变体抽查 boy-lod1、cat-lod2 亦 200 且 MD5 一致，www 子域
+GLB 抽查 200；/world/inspect 200（inspect.js 669,873B）；
+/api/world 游客态正常；首页由 Worker 源站返回（36,351B
+与本地 home.html MD5 一致）；/login 200。新版本绑定
+DB/ROOMS、兼容日期 2026-10-01、DO 迁移标记 v1 均保持。
+遗留提示：/world 入口页标题文案仍写「第 20.2B 阶段」、
+猫咪描述仍为旧版「无骨骼动画」表述，与本地源码一致
+（20.2C 阶段未刷新入口文案），属文案陈旧而非部署错误，
+待后续阶段修订。首次上传因模块 part 的 filename 须为
+完整相对路径（非 basename）被校验 10021 拒绝一次，修正
+后成功，生产未受影响。
+
+（文案修订部署注记，2026-12-08）上述入口文案陈旧已于
+2026-12-08 经用户批准单独修订并重新部署：`src/engine3d/
+ui/index.mjs` 三处——入口副标题改为「第 20.2C 阶段：新
+一代正式角色、骨骼动画与家园测试地图」；stage-note 中
+猫咪描述改为蓝铃已带骨骼动画（待机/行走/奔跑）、在家
+园闲逛/跟随/回猫屋（本地行为如实标注）；设置面板猫咪
+说明同步更新。仅改文案，功能代码未动；回归：引擎 7 套
+件（28/37/30/18/49/106 项）+ rules 6 套件全绿，入口页
+渲染断言新文案命中、旧文案消失。生产 Worker 新版本
+`4af36f5c-2832-425e-9e41-418b4e682eec`（2026-12-08
+17:03 CST，100% 流量），回滚目标为 20.2C 版 `3469b443`。
+本次无数据库变更；部署前备份
+`~/workspace/orbit-backups/prod-pre-deploy-20261208-202c2.sql`
+（6,665,198B，98 张表）。线上验证全过：/world 200 且新
+标题与猫咪新描述已生效、「整体位移」旧表述消失，CSP
+仍含 blob:；引擎 JS MD5 与本地 dist 一致；char-boy-v2
+LOD0 GLB 200 且 MD5 一致；/api/world 游客态正常；首页
+MD5 与本地 home.html 一致；/login 200。
+
+## 第 20.3A 阶段：三维体素自由建造系统（已部署上线）
+
+- 时间：2026-12-08 19:30 CST。基线 `orbit-3.0` 提交 `948d52c`（20.2C-4）；
+  分支 `feature/20.3a-free-build`（本地 Git 仓库：基线提交 `f62fc3c` + 阶段提交 `de06f5a`）；
+  工作副本 `D:\ai\orbit-game-20.3a`。**已部署上线**（2026-12-08 19:48 CST 首次、20:04 CST 热修，
+  当前生产版本 `106ff4f6-c2b1-4cf7-81fd-820b474983cc`），详见文末部署记录。
+- 目标：把 20.0 阶段遗留的建造骨架（全抛 `NOT_IMPLEMENTED`）替换为真实可用的
+  三维体素自由建造系统，且不改角色/材质/地形/资产，不删任何既有功能。
+- 实现分层（建造数据与渲染逻辑分离）：
+  - `src/engine3d/building/protocol.mjs` —— 标准化命令协议
+    （`BUILD_PROTOCOL_VERSION="orbit3d-build/v1"`，opId 幂等、worldVersion/baseVersion
+    乐观锁、expectedBlockId、`validateBuildCommand` 返回
+    PROTOCOL/INVALID/OUT_OF_BOUNDS/OCCUPIED/EMPTY/BLOCK_NOT_ALLOWED/NO_SUPPORT/VERSION_CONFLICT，
+    `CommandLedger` 上限 4096 条，`serializeCommand`/`deserializeCommand`/`commandHash`）
+  - `src/engine3d/building/rules.mjs` —— 领域规则（10 种可建造方块白名单、
+    `SUPPORT_DIRS`=正下方+四水平不含正上方、六面吸附 `targetCellFromHit`、
+    `canPlace` 含角色/猫 AABB 占位检查、`cascadeRemoval` 上限 512）
+  - `src/engine3d/building/session.mjs` —— 会话（revision、ledger、动作记录式 undo/redo、
+    `onCommand` 标准化出口、`applyRemote` 幂等入口）
+  - `src/engine3d/building/picker.mjs` —— 忽略集合版 DDA 射线拾取
+    （连续涂抹时跳过刚放下的方块，避免"越叠越高的塔"）
+  - `src/engine3d/building/preview.mjs` —— 幽灵预览（半透明盒+描边+命中面高亮+朝向锥+
+    建造网格，建造模式才显示网格）—— **唯一 three 依赖文件**；
+    protocol/rules/session/picker 全部零 three，可 Node 直测、可服务端复用
+- 引擎接入：`engine/index.mjs` 新增建造模式/工具/方块/旋转/撤销重做/连续涂抹/
+  预览更新/手势开始结束；建造模式下 `handleTap` 不再驱动寻路；主循环每帧
+  `refreshDirtyChunks` 只重建脏区块并累计 `chunkRebuilds`；存档 600ms 节流。
+  `client/input.mjs` 手势分流（命中方块→涂抹不转镜头；未命中→orbit；双指优先缩放）。
+  `client/game.mjs` + `ui/index.mjs` 新增 `#buildPanel`（放置/拆除/旋转/旋转90°/撤销/重做）、
+  快捷栏点选方块、`#buildHint`。
+- 顺带修复的真实 UI 缺陷：快捷栏行内文字节点会压住右下角"建造"操作键（真人点按会被挡）；
+  窄屏/横屏下快捷栏与操作键簇重叠 —— 已用响应式断点（1100px/470px/700px）修复。
+- 验收：`test/engine3d-build-rules.mjs` 55 项全过；
+  `test/engine3d-build-e2e.mjs`（Playwright 真实鼠标/触摸输入）**47 项全过**
+  （四面墙 8/8、二层 8/8、屋顶 9/9、拖动连续放置、真实点击拆除、
+  侧视点击拆柱底、级联塌落、旋转、撤销重做、空中无支撑拒绝、
+  建造后寻路绕开新建筑、刷新后建造状态恢复、增量区块重建、
+  手机横屏 844×390 无遮挡、触摸点按放置、双指捏合缩放、桌面与移动端无未捕获异常）。
+  既有单测回归全绿：skeleton 31 / world 37 / materials 30 / seams 18 / stage202b 49 / stage202c 99；
+  14 套业务 flow 本地 0 fail（本地 D1 已按文档顺序补三份增量 SQL，**生产未补**）。
+- 性能（**SwiftShader 软件渲染口径，真机未验收**）：fps 152 / frameMs 1 /
+  DrawCalls 17 / 三角面 41,051 / geometries 25 / textures 58 / chunks 4 / 堆 54.6MB；
+  单次放置只重建 1 个区块；`dist/game.js` 763,833 → 793,390 B（+29,557 B）。
+- 交付文档：`stage20.3a/ARCHITECTURE-203A.md`、`CHANGELOG-203A.md`、`PERF-203A.md`、
+  `ISSUES-203A.md`、`TEST-REPORT.md` + 三张截图。
+- 未解决：旋转只写朝向不改几何（可建造方块目前都是立方体，如实标注）；
+  资源经济与方块目录未入库；双人联网未实现（协议层已就绪）；服务端持久化未接入；
+  真机性能未验收。详见 `stage20.3a/ISSUES-203A.md`。
+
+## 第 20.3A 阶段补充：已部署上线（2026-12-08 19:48 / 20:04 CST）
+
+- 用户指令「部署」（2026-12-08 19:35 CST）。**先更正此前写错的一处结论**：20.2C 其实
+  早已上线——线上版本 `4af36f5c-2832-425e-9e41-418b4e682eec`（2026-12-08 17:03 CST，
+  message "ORBIT 3.0 stage 20.2C entry-copy revision"；前一版 `3469b443` 16:31 CST
+  "20.2C deploy"）。此前文档写"生产仍是 20.2B"是依据过期记录写错的，本节起以实测为准。
+- 上线范围 = 20.3A 建造系统（含 20.2C 全部改动）。**无数据库变更**：生产 D1 的三份增量
+  SQL（`20261207_world_terrain.sql` / `20261207_world_build2.sql` /
+  `20261207_world_yard2.sql`）此前已执行过（world_maps.terrain_json、
+  couple_builds.terrain_json/resources_json/farm_json/dust_* 等列均在，couple_world_archive
+  表存在），重跑会报 duplicate column，故本次未执行任何 SQL。
+- 部署前对账（线上包 vs 本地基线 `f62fc3c` = orbit-3.0 @ 948d52c "20.2C-4"）：
+  - 线上 17:03 那次改了世界页文案，本地仍是旧的"第 20.2B 阶段""猫咪模型无骨骼动画"；
+    但本地代码已支持猫骨骼动画（`src/engine3d/assets/registry.mjs:124`
+    animations:["Idle","Walk","Run"]）→ **以线上文案为准**，阶段号更新为 20.3A。
+  - 女孩登记尺寸：线上 `{x:1.45,y:1.75,z:0.78}`，本地 `{x:1.42,y:1.75,z:0.79}`；
+    实测 GLB 包围盒 1.421×1.754×0.791 → 本地值=实测真值；grep 证实 registry 的 `size`
+    字段运行时未被消费（只有 inspect.mjs 直读 GLB）→ 纯元数据、零运行时影响。
+    按线上值对齐以保证零行为差异，并在 note 里附实测值。
+  - 其余差异是 esbuild 版本不同的压缩产物差异（线上 768,837 B vs 基线重建 763,833 B，
+    字符串字面量集合比对仅上述 2 条不同 → 语义等价）。
+- 备份：`wrangler d1 export waimai-db --remote --output
+  C:\Temp\orbit-backups\backup-pre-deploy-20.3a-20261208.sql`（6,665,774 B，仓库外路径）。
+- 路由安全核对：zone `tiantianhuzhu.top` 现有 32 条 workers 路由，与 wrangler.toml 的
+  32 条 pattern 完全一致 → deploy 不会删路由。
+- 部署（四次，全部 100% 流量；回滚目标 = 部署前线上版本
+  `4af36f5c-2832-425e-9e41-418b4e682eec` = 20.2C）：
+  1. `"ORBIT 3.0 stage 20.3A deploy"` → 42,263.44 KiB（gzip 25,460.50 KiB），
+     **`3d7e9a8e-6f9e-40ea-ad53-cda805ccf0a6`**（19:48 CST）＝20.3A 首发。
+  2. `"…hotfix: enter-world click race fix"` → 42,263.83 KiB（gzip 25,460.40 KiB），
+     **`106ff4f6-c2b1-4cf7-81fd-820b474983cc`**（20:04 CST）＝点击竞态热修。
+  3. `"…hotfix2: CSP beacon + favicon.ico"` → **`232b488f-551c-4874-8372-fb2f0db2fc85`**
+     （20:07 CST）＝CSP 放行 Cloudflare Web Analytics beacon + 新增 `/favicon.ico` 占位路由。
+  4. `"…hotfix3: data-uri favicon on all pages"` → **`ad90ece8-b391-48b2-a574-a1fccf5befb3`**
+     （20:08 CST，**当前生产版本**）＝全部 HTML 页面加 `<link rel="icon" href="data:,">`。
+- **生产实测发现并修复的缺陷**：弱网下首次点「进入世界」被静默吞掉。旧实现是"等
+  /api/world 返回后才 addEventListener"，线上实测按钮 1724 ms 就绪、接口 1938 ms 才返回 →
+  首点丢失，必须再点一次（自动化验收因此超时崩溃）。修复：模块级立即发起 fetchCouple、
+  元素存在即挂监听（不等 DOMContentLoaded）、进入时 await 状态、按钮置灰防重复进入、
+  失败回退落落页可重试；并在 e2e 增加"弱网下首次点击不丢（/api/world 延迟 2.5s）"回归项。
+  修复后本地 e2e 48/0，重新构建（game.js 794,001 B）并再次部署。
+- 线上核验（全部通过）：首页 200（含 `id="lifeGate"` 与「星轨」）；/world 200（16,700 B，
+  含 `id="buildPanel"`、`id="btnBuild"`、含 "20.3A" 文案与新猫文案）；/assets3d/char-boy-v2.glb
+  200；/world/engine3d.js 200 且 794,001 B 与本次构建字节一致；/world/inspect 200；
+  未登录 GET /api/world → 200 `{"ok":true,"state":"guest"}`；/api/couple/me 401；
+  /api/orbit-admin/users 401；错密码登录 401（非 500）；CSP 含 `connect-src 'self' blob:`
+  （20.2C 修复在线）。生产库 users=19、couple_spaces=0 行、world_maps 4 行 → 本次部署未写任何数据。
+- **控制台噪声清零（生产实测发现的两处）**：
+  - Cloudflare Web Analytics 的 beacon（Cloudflare 自动注入 HTML）此前被本站 CSP
+    `script-src 'self' 'unsafe-inline'` 拦掉 → 统计其实一直没跑，且每次打开页面都报 CSP 错误。
+    已在 `src/index.js` 的两处 CSP（SECURITY 默认值 + HOME_CSP）加上
+    `https://static.cloudflareinsights.com`。
+  - `/favicon.ico`：zone 的 32 条 workers 路由里没有它，未匹配路径会落到「页面已迁移」兜底页
+    → 404。Worker 侧新增了 `/favicon.ico` 占位路由（1×1 透明 PNG，workers.dev 生效），
+    但 zone 路由不经过 Worker，故给全部 HTML 页面加 `<link rel="icon" href="data:,">`，
+    浏览器不再请求 `/favicon.ico` → 404 与控制台报错消失。**品牌图标尚未设计，当前是占位**。
+- **生产端到端验收**：同一套 Playwright 用例直接打 `https://tiantianhuzhu.top` → **48 通过 / 0 失败**，
+  含新增的「弱网下首次点击『进入世界』不丢（/api/world 延迟 2.5s）」；桌面端与移动端均
+  **零控制台错误**（本地同套用例也是 48/0）。报告见 `stage20.3a/PRODUCTION-TEST-REPORT.md`。
+- 提交（分支 `feature/20.3a-free-build`）：`f62fc3c` 基线 → `de06f5a` 20.3A 代码 →
+  `0b0d89b` 交付文档 → `64ec02d` 部署前对账 → `96088ec` 点击竞态热修 →
+  `ccb32f4` CSP beacon + favicon 路由 → `51aaa89` data: 占位图标（= 当前生产版本）。
+
+- **仓库与生产的模型资产口径差异（如实记录，需要用户裁决）**：本分支
+  `feature/20.3a-free-build` = 远端 `orbit-3.0`（含 20.2C-rev2 的"用户自制低模"LOD0 48k，
+  资产注册表 version 2.1.0，`char-boy-v2.glb` = 3,260,988 B，旧高模减面版改名
+  `char-*-v2dec.glb` 归档）+ 20.3A 建造系统。而**生产当前跑的是 2.0.0 资产**
+  （`char-boy-v2.glb` = 3,153,916 B）：20.3A 首发部署是拿本地 948d52c 基线整目录上传的，
+  把线上 20.2C-rev2 的 2.1.0 资产一并替换成了基线里的 2.0.0 资产（生产 e2e 48/0、
+  角色渲染正常、无 fallback，故未暴露）。本分支保留远端的 2.1.0 资产，功能与验收一致
+  （本分支单测 build-rules/skeleton 31/world 37/stage202c 106 全绿、e2e 48/0）。
+  **若要让生产与本分支一致（恢复 48k 低模资产），需再部署一次并复跑生产验收**；
+  用户已明确"男孩就用现在部署的"，故部署动作待用户裁决后再执行。
+
+## 第 20.3A 阶段补充：rev3 —— 用户自制角色模型复核 + 打包瘦身（2026-12-08 21:30）
+
+- **触发**：用户再次提供男孩/女孩模型原件
+  （`D:\CloudMusic\桌面\游戏资产\新男孩人物\20261208134800_52831831.glb`
+  7,258,300 B、`新女孩人物\20261208133851_7488692e.glb` 6,614,992 B），
+  标注"这是男孩女孩的新模型"。
+- **来源复核结论**：两份原件的 SHA-256 与仓库 2.1.0 源**逐字节一致**
+  （男孩 `283527557027bfa4bda52d377be2a38a9bdf10242d36bcdd102df982b1d0b483`、
+  女孩 `3287f2e80ab958210bc12629cc770ed6163e7b9b3c80f54476bc86eb13fea374`）。
+  两份原件本身**无骨骼、无动画**（skins 0 / animations 0），贴图为 4096×4096 三张，
+  归一化前男孩高 1.114、女孩高 1.066 —— 直接替换会让角色失去骨骼动画、
+  高度与脚底原点也不符合契约。故判定：**仓库在用的 2.1.0 资产
+  （已绑骨 17 骨 + 5 片段、三档 LOD、贴图 2048/1024/512）就是这组模型**，
+  本次不做替换，只补来源复核与打包瘦身。
+- **独立复核**：① GLB 测绘（`tools/model-build/inspect-glb.mjs`）：
+  `char-boy-v2.glb` 43,628 顶点 / 48,166 面 / 1 skin / 17 joints /
+  5 片段（Idle·Jump·Run·Walk·Wave）/ 包围盒 0.994×1.750×0.826、脚底 y=0；
+  `char-girl-v2.glb` 39,713 顶点 / 48,366 面 / 同骨架 / 1.453×1.750×0.779；
+  ② Blender Workbench 渲染比对：贴图方向、比例、配色与用户原件一致，无破面。
+- **独立重建对照**：用 `tools/model-build/`（本次补录；20.2C 的 Blender
+  流水线脚本曾随工作区丢失）从用户原件重建 `char-boy-v3.glb`（3,250,680 B）/
+  `char-girl-v3.glb`（2,997,200 B）+ 两档 LOD，流程为归一化 → kdtree 最近邻
+  权重搬运（donor = 在用 2.1.0 资产）→ Decimate 三档 → 贴图分档。
+  蒙皮误差：休息姿态 mean 11.7 mm（男）/ 12.1 mm（女）、p95 21.5 / 18.0 mm，
+  Idle·Walk·Run·Jump·Wave 各动作各帧 mean 仍 ~11–13 mm，Wave 中点最大
+  156–159 mm（手臂末端），unweighted 顶点 0。结论：与在用资产等价但权重
+  存在搬运误差 → **放弃替换**，改用仓库既有的 2.1.0 资产。
+- **打包瘦身（本次唯一的生产可见变更之外的结构性改动）**：
+  `src/index.js` 原本 import 18 件 GLB（V1 三件 + V2 九件 + v2dec 六件）。
+  实测**未被 import 的文件不会进入上传包**，故改为只 import 在用九件
+  （男孩/女孩/猫的 V2 三档 LOD），归档文件（V1 三件、`char-*-v2dec*.glb`
+  六件）保留在 `src/assets3d/` 仓库内但不再 import、不再随 Worker 下发。
+  `wrangler deploy --dry-run` 实测：Total Upload 由
+  **53,591.47 KiB（gzip 34,158.28 KiB）→ 41,692.97 KiB（gzip 25,373.02 KiB）
+  → 去掉 V1 三件后 ~17,388 KiB**，生产包体积从 ~42 MB 降到 ~17 MB，
+  为后续新增角色/道具留出余量（此前已逼近上传上限）。
+  注册表里 V1 与 v2dec 的归档条目保留，note 改写为"文件保留在仓库、
+  不再随 Worker 下发"。
+- **测试**：`stage20.2c/e2e.mjs` 里过时的 `assetVersion === "2.0.0"`
+  断言同步为 2.1.0（男/女）与 2.0.0（猫）；其余断言不变。
+- **验收**：单元 build-rules 55 / skeleton 31 / world 37 / stage202b 49 /
+  stage202c 106 / materials 30 / seams 18 **全绿**；本地 e2e **48/0**
+  （实体快照 `assetVersion: 2.1.0`、`animMode: clips`、`placeholder: false`、
+  `fallback: false`；fps 167 / drawCalls 17 / 三角面 46,589 / 堆 58.4 MB）。
+
+### rev3 部署上线（用户 2026-12-08 21:49 授权，21:53 完成）
+
+- **上线范围**：把用户自制男孩/女孩模型（资产版本 2.1.0）正式推到生产，
+  同时完成 Worker 打包瘦身。**不执行任何 SQL**（三份增量 SQL 早已在生产执行过，
+  重跑会报 duplicate column）；生产库 users=19 / couple_spaces=0 / world_maps=4
+  部署前后一致，未写入任何数据。
+- **部署前备份**：`wrangler d1 export waimai-db --remote --output
+  C:\Temp\orbit-backups\backup-pre-deploy-rev3-20261208.sql` → 6,666,002 B
+  （仓库外路径）。
+- **部署**：`wrangler deploy --message "ORBIT 3.0 stage 20.3A rev3: user-authored
+  boy/girl models (2.1.0) + bundle trim to 9 models"` → **Total Upload
+  17,384.21 KiB / gzip 12,537.18 KiB**，上传 7.45 s，**Current Version ID
+  `8c05f110-4622-433a-852b-0f8002f4c21f`**（2026-12-08 21:53 CST，100% 流量）。
+  对比 20.3A 版 42,263.44 KiB / gzip 25,460.50 KiB → **包体降约 59%**。
+  **回滚目标 = 部署前线上 `ad90ece8-b391-48b2-a574-a1fccf5befb3`（20.3A hotfix3）**。
+- **生产核验（全部通过）**：
+  - `/assets3d/char-boy-v2.glb` = **3,260,988 B**、`char-girl-v2.glb` =
+    **3,006,852 B**（= 用户原件对应资产，2.1.0）；六档 LOD 与猫三档全部 200；
+    归档 `char-boy-v1.glb` → 405（已不在白名单，符合预期）。
+  - `/world/engine3d.js` = **799,653 B**，与本地构建逐字节一致。
+  - 首页 200（`id="lifeGate"`、「星轨」）、`/world` 200（16,731 B，含
+    `id="buildPanel"` / `id="btnBuild"` / 20.3A 文案）、`/world/inspect` 200。
+  - 未登录 `GET /api/world` → 200 `state: guest`；`/api/couple/me` → 401；
+    `/api/orbit-admin/users` → 401；错密码登录 → 401（非 500）。
+  - CSP = `default-src 'self'; script-src 'self' 'unsafe-inline'
+    https://static.cloudflareinsights.com; … connect-src 'self' blob:; …`。
+  - 已知残留（非本次引入）：zone 不经过 Worker，`/favicon.ico` 仍 404，
+    但所有 HTML 页已用 `<link rel="icon" href="data:,">`，浏览器不再请求它。
+- **生产端到端验收**：同一套 Playwright 打 `https://tiantianhuzhu.top`
+  → **48 通过 / 0 失败**，桌面与移动端零控制台错误；用例中的实体快照
+  `assetId: "char-boy"`、`assetVersion: "2.1.0"`、`animMode: "clips"`、
+  `placeholder: false`、`fallback: false` → **生产跑的就是用户这组模型，
+  骨骼动画正常**。报告 `stage20.3a/PRODUCTION-TEST-REPORT.md`，
+  截图 `stage20.3a/PRODUCTION-20.3a-{final,house,mobile-landscape}.png`。
+- **提交链（分支 `feature/20.3a-free-build`）**：`f62fc3c` 基线 → `de06f5a`
+  20.3A 代码 → `0b0d89b` 文档 → `64ec02d` 部署前对账 → `96088ec` 点击竞态热修 →
+  `ccb32f4` CSP beacon + favicon → `51aaa89` data: 图标 → `8ee14d1` 部署收尾文档 →
+  `8d2dbe6` 生产截图 → `a98d1f2` 合并到远端 orbit-3.0 → **`6410314` rev3**
+  （模型复核 + 打包瘦身 + 文档 + 工具补录）→ 部署收尾提交。
+
+---
+
+## 第 20.3B 阶段补充：建造系统修复与操作体验重构（2026-12-09，**已部署生产**）
+
+### 阶段内容
+
+用户 15 条规格全项落地：跳跃五相位（起跳/上升/滞空/下降/落地）、镜头与建造解耦、
+统一距离限制（放置 5 / 拆除 4 / 交互 2，集中配置于 `src/engine3d/config/tuning.mjs`）、
+六面依附放置、长按进度拆除、放置预览生命周期、玩家操作状态机
+（NORMAL/BUILD/DEMOLISH/INTERACT/UI_MODAL）、自动跳优化、第一/第三人称切换、
+不可破坏基岩层 + 虚空保护、服务端 3D 权威校验地基。
+完整交付见 `stage20.3b/REPORT-203B.md`（11 项交付物）。
+
+### 部署记录
+
+- **生产版本**：`cccf348a-1d9c-4dff-9afa-9cedfd69b83c`（2026-12-09 07:57 CST，100% 流量）。
+  **回滚目标 = `8c05f110-4622-433a-852b-0f8002f4c21f`（20.3A rev3）**。
+- 分三次发布：`7b7e6bda`（主发布）→ `217cb1ac`（世界页阶段文案 20.3A→20.3B）→
+  `cccf348a`（补加 zone 路由 `/api/orbit3*`）。
+- **上传包** 17,525.29 KiB / gzip 12,577.18 KiB（20.3A rev3 为 17,384 / 12,537 KiB）。
+- **零 D1 迁移**：生产已存在 `orbit3_worlds` / `orbit3_chunks` / `orbit3_entities`；
+  部署前备份 `C:\Temp\orbit-backups\backup-pre-deploy-20.3b-20261209.sql`（6,664,301 B）。
+- 部署前基线：users 19 / couple_spaces 0 / couple_builds 0 / world_maps 4 /
+  orbit3_worlds 0 / orbit3_chunks 0 / orbit3_entities 0。
+
+### 验收结果
+
+- 本地单测 **769 条断言全绿**（build-rules 120 / demolition 69 / jump 82 / camera 70 /
+  input 61 / bedrock 44 / world 40 / skeleton 31 / materials 30 / seams 18 /
+  stage202b 49 / stage202c 106 / orbit3-rules 49）。
+- **生产核验 29/29 通过**：`/world` 200 且含 btnDemolish / btnViewMode / crosshair /
+  hudOpMode 与「第 20.3B 阶段」；`/world/engine3d.js` = **862,422 B** 与本地构建逐字节一致；
+  `char-boy-v2.glb` 3,260,988 B / `char-girl-v2.glb` 3,006,852 B；归档件 405；
+  `/api/world` guest 200；`/api/couple/me`、`/api/orbit-admin/users`、
+  错密码登录、`/api/orbit3/*` 全部 401；CSP 含 cloudflareinsights 与 `connect-src 'self' blob:`。
+- **生产端到端**：20.3B 套件 **36 通过 / 0 失败**，20.3A 回归套件 **51 通过 / 0 失败**。
+  生产实体快照：男孩/女孩 `assetVersion 2.1.0` + `animMode: clips` + `placeholder/fallback false`，
+  猫 `pet-cat 2.0.0`；`jumpPhase: land`，跳跃峰值 男孩 1.336 / 女孩 1.351 / 猫 0.987。
+- 生产性能采样（SwiftShader 软渲染口径）：建造后 fps 103 / drawCalls 11 /
+  triangles 46,535 / heap 56.3 MB；手机横屏 fps 130 / triangles 76,831 / heap 29.8 MB。
+- 生产库部署前后行数完全一致 → **未写入任何数据**。
+- 报告与证据：`stage20.3b/PRODUCTION-TEST-REPORT.md`、
+  `stage20.3b/PRODUCTION-E2E-REPORT-203B.md`、
+  `stage20.3b/PRODUCTION-REGRESSION-REPORT-203A.md`、
+  `stage20.3b/PRODUCTION-20.3b-{final,house,mobile-landscape}.png`。
+
+### 部署期发现并当场修复的两处生产专属问题
+
+1. `/api/orbit3/*` 在 zone 上 **404**（缺 `wrangler.toml` 路由）→ 补两条路由后重发。
+2. 世界页阶段文案仍写「第 20.3A 阶段」→ 改 `src/engine3d/ui/index.mjs` 后重发。
+
+### 提交链（分支 `feature/20.3b-build-fixes`，PR #2）
+
+`e2fc834` 15 条规格全项落地 → `18d5a2f` 桌面悬停预览 + 截图脚本 → `bd9e293` 报告补例 →
+`9f499b6` 刷新 e2e 报告 → `e32b2f4` 报告定稿 → 部署收尾提交（本次）。
+
+### 第 20.3B-01 阶段补充：方块拆除系统专项修复（未部署生产）
+
+玩家反馈「方块有时能拆、有时不能拆」。本阶段直接查源码、复现、修复，并给出本地回归结果。
+
+**核心根因（视线判定自身的假阳性）**：`isOccluded()` 的遮挡射线起点在**角色脚底**；
+角色站在 1 格高方块/台阶上时，射线立刻钻进**自己脚下的支撑方块** → 身边所有地面方块被判
+`OCCLUDED`「目标被挡住了」→ **长按拆除永远点不动**。叠加"拖动阈值 10px 与长按取消共用同一阈值"，
+形成「站在高处 / 地面上 / 手指轻微抖动」三类最常见场景下拆除必失败或随机失败。
+
+**修复要点**
+
+| # | 修复 | 落点 |
+|---|---|---|
+| 1 | 视线判定：眼高起点 + 忽略角色同一竖直列 + 终点取最近可见点 + 起始格不参与命中 | `building/rules.mjs`、`src/orbit3-rules.mjs`（逐行同算法） |
+| 2 | 拆除目标锁定（cell/blockId/revision），`tick()` 内不做射线检测 | `building/demolition.mjs` |
+| 3 | 进度 100% 后只提交一次（`removeLocked`，校验 id 一致） | `building/session.mjs`、`engine/index.mjs` |
+| 4 | 移动端手势解耦（长按容差 12px、右键永远转镜头、归属指针保护） | `client/input.mjs`、`camera/index.mjs` |
+| 5 | 装饰幽灵修复（支撑块被挖后草/树悬空且不重建） | `rendering/index.mjs`、`voxel/index.mjs` |
+| 6 | 失败提示分流 + 开发调试面板（仅 `?debug=1`） | `engine/index.mjs`、`engine/demolition-debug.mjs`、`client/game.mjs` |
+| 7 | 服务端错误码 24 个中文文案 + 拆除闸门时间字段 | `src/orbit3-rules.mjs`、`src/orbit3-api.mjs` |
+
+**验收**：单元测试 16 文件 **1014 条断言全绿**；e2e 新套件 `test/engine3d-203b01-e2e.mjs`
+**25/0**（含 **100 次合法拆除重复测试** + 非法拆除 + 第一/三人称 + PC/移动端）；
+回归 `engine3d-build-e2e` **51/0**、`engine3d-203b-e2e` **36/0**；全程无 console.error。
+
+**状态**：分支 `feature/20.3b01-demolition-fix`（基于 `feature/20.3b-build-fixes`），
+**未部署生产**。报告 `stage20.3b-01/REPORT-203B01.md`。
+
+### 第 20.3B-02 阶段补充：【独立试玩】六项 Bug 修复（未部署生产）
+
+在生产环境游客测试世界独立试玩发现的六个可复现问题，全部定位到源码根因并修复。
+
+**六个根因**
+
+| # | 现象 | 根因 |
+|---|---|---|
+| 1 | 拆除→交互→建造→点方块报"不在拆除模式" | **模式与工具是两份状态**：`engine.modes.mode` 与 `build.tool` 各写各的，路径切换后模式已被改写而工具仍是 `remove` → 状态分叉 |
+| 2 | 右侧按钮与工具栏不同步、建造与拆除同时高亮 | **UI 自行维护高亮**：引擎先发 `op-state`(tool=remove) 再发 `op-mode`(mode=demolish)，`op-mode` 把工具栏高亮改回"放置" |
+| 3 | 844×390 建造工具栏与右侧按钮重叠、遮挡角色 | `#hotbar`/`#buildPanel` 居中 + 右侧四键横排 276px；390×844 实测 `#hudActions×#joyBase` 重叠 3168 px² |
+| 4 | 390px 高视口 document 滚动高度 496px | `#landing` 的 `display:flex` 盖过 UA 的 `[hidden]{display:none}` → 落落页隐藏后仍占文档流 |
+| 5 | 偶发拆不掉 | `pickBuildTarget` 固定 `hitLiquid:true` → 水面永远先被命中，水后的方块点不到；且口径写在三个调用点，规则层管不住 |
+| 6 | PCFSoftShadowMap 兼容性警告 | three r186+ 移除该常量，`rendering/index.mjs:95` 仍用旧值 |
+
+**修复要点**
+
+| # | 修复 | 落点 |
+|---|---|---|
+| 1 | **唯一操作状态源**：`op-state` 事件 + `_applyOperation({mode,tool,reason})` 唯一写入口 + `_normalizeToolForMode()`（demolish→remove；build 且 tool=remove→place） | `engine/index.mjs` |
+| 2 | HUD 只读状态：`setOperationState()` 统一驱动高亮；`setOpMode()` 只改徽标与右侧动作按钮；快捷栏点击不再自行 toggle | `client/hud.mjs`、`client/game.mjs` |
+| 3 | 紧凑横屏 HUD：≤480px 高右侧四键改竖排，快捷栏与建造面板锚定摇杆与操作键之间的空白带；`body.in-game` 全屏不滚动；补全竖屏媒体查询（置于紧凑横屏块之后） | `ui/index.mjs` |
+| 4 | 拾取用途下沉规则层：`PICK_PURPOSE` + `hitLiquidForPurpose()` —— REMOVE 用途强制不把水当命中面，调用方绕不过 | `building/rules.mjs`、`building/picker.mjs` |
+| 5 | 输入层订阅操作模式：模式切换即结束长按并作废手势（不再发"迟到的拆除请求"）；第一/三人称统一走 `_aimNdc()` | `client/input.mjs` |
+| 6 | `THREE.PCFSoftShadowMap` → `THREE.PCFShadowMap`（官方回退目标，视觉等价） | `rendering/index.mjs` |
+
+**验收**：单元测试 18 文件 **1301 条断言全绿**；e2e 新套件 `test/engine3d-203b02-e2e.mjs`
+**34/0**（50 轮模式切换、5 种视口布局、第一·三人称放置拆除、移动端点按/长按/拖动）；
+回归 `engine3d-build-e2e` **51/0**、`engine3d-203b-e2e` **36/0**、`engine3d-203b01-e2e` **25/0**、
+`engine3d-203b-shots` **9/0**。全程无 console.error。
+
+**未改动**：距离限制（放置 5 / 拆除 4 / 交互 2）、基岩保护、碰撞与视线判定原样保留；
+存档格式仍 `orbit3d-world/v1`，无新增 D1 迁移。
+
+**状态**：分支 `feature/20.3b02-playtest-fixes`（基于 `feature/20.3b01-demolition-fix`），
+**已部署生产**。生产版本 `9557630f-322b-4caa-9a68-d1babc887db8`（2026-12-09 10:19:47 CST，100% 流量），
+回滚目标 `cccf348a`（20.3B）；上传包 17,557.44 KiB / gzip 12,585.27 KiB；**零 D1 迁移**，
+部署前后生产库行数完全一致（未写数据）；备份
+`C:\Temp\orbit-backups\backup-pre-deploy-20.3b02-20261209.sql`（6,666,497 B）。
+
+**生产验收**：**生产核验 24/24**（engine3d.js 881,759 B 与本地逐字节一致）；
+**生产 e2e 34/0 + 51/0 + 36/0 + 25/0 = 146 项全绿**；六个 bug 在生产逐条确认通过
+（B2/B3/B6 模式与工具、B16/B17/B18 布局与滚动、B10/B11 长按拆除、B15 three 警告）。
+报告 `stage20.3b-02/REPORT-203B02.md` 与 `stage20.3b-02/PRODUCTION-TEST-REPORT.md`。
+**未做真机测试**（全部为模拟视口）。
+
+### 第 20.4A 阶段补充：服务端权威世界与情侣共享世界（**已部署生产**）
+
+把「本地单人三维世界」升级为**服务端权威、可持久化、双方共享**的情侣世界，并修掉审计发现的越权洞、
+并发覆盖与幂等缺口。四个子阶段各有独立实现与验收记录。
+
+**审计发现（本阶段修掉的真问题）**
+
+| # | 问题 | 根因 | 后果 |
+|---|---|---|---|
+| 1 | **跨情侣世界可读可写** | `orbit3-api.mjs` 原写法 `if (world.coupleId && world.coupleId !== coupleId) return NOT_MEMBER;` 在 `couple_id` 为 NULL 时**短路跳过校验**，且 `worldId` 完全由客户端指定 | 任意情侣成员可读写任何无主世界 |
+| 2 | **世界归属可被改写（实测发生劫持）** | `ensureOrbit3World` 用 `ON CONFLICT(id) DO UPDATE SET couple_id=COALESCE(...)` | 情侣B 的一次进入把情侣A 的世界归属改成了 B |
+| 3 | 未登录建造返回 400 而非 401 | 请求体校验先于鉴权 | 语义错误 |
+| 4 | 请求体顶层从不反伪造 | 只逐条校验 `commands` | 顶层可夹带 `userId` 等字段 |
+| 5 | **世界级乐观锁会取消远处无关的合法操作** | `UPDATE orbit3_worlds SET revision=revision+1 WHERE revision=?` | 别人在远处放一块 → 当前合法拆除被取消 |
+| 6 | 无幂等 | 服务端无 operationId 记录 | 重试会重复执行、重复掉落 |
+| 7 | 规则三套并存 | 客户端 `building/rules.mjs`、客户端 `building/protocol.mjs`、服务端 `orbit3-rules.mjs` | 客户端与服务端结论可能不一致 |
+
+**修复要点**
+
+| # | 修复 | 落点 |
+|---|---|---|
+| 1 | **归属一律服务端推导**：worldId = `couple-<coupleSpaceId>`；客户端传 `userId`/`coupleId` 一律 UNTRUSTED；跨情侣 → 403 NOT_MEMBER | `src/orbit3-world.mjs`、`src/orbit3-api.mjs` |
+| 2 | `ensureOrbit3World` 改 `ON CONFLICT(id) DO NOTHING` + 回读校验归属；删掉「按 couple_id 反查任意世界行」 | `src/orbit3-store.mjs` |
+| 3 | **鉴权前置**：未登录一律 401 AUTH | `src/orbit3-api.mjs` |
+| 4 | 顶层与每条命令**都过** `validateBatchEnvelope` | `src/orbit3-protocol.mjs` |
+| 5 | **两级 CAS**：逐格 `targetRevision`（`orbit3_targets`）+ 逐区块 `revision`；`worldRevision` 退化为全局单调游标 | `src/orbit3-store.mjs`、`src/orbit3-world.mjs` |
+| 6 | **幂等**：`orbit3_operations` 主键 `(world_id, operation_id)`；重复提交返回既有结果；同 id 不同内容 → 拒绝；保留 7 天 | `src/orbit3-world.mjs` |
+| 7 | **共享规则核心**：客户端 `building/rules.mjs`（734 → 179 行薄封装）与服务端 `orbit3-rules.mjs` 共用 `orbit3-rules-core.mjs` | `src/orbit3-rules-core.mjs` |
+| 8 | **传输层契约**：`src/orbit3-protocol.mjs` 供客户端与服务端共同 import（WorldCommand 形状 / 反伪造字段 / 错误码全集 / 批次上限 64 条 64 KB） | `src/orbit3-protocol.mjs` |
+| 9 | **服务端长按拆除会话**：`/demolition/start` → 有限期会话 + 服务器时钟的 `requiredSeconds` → `/demolition/complete` 复检 → 才正式拆除 | `src/orbit3-api.mjs`、`src/orbit3-world.mjs` |
+| 10 | **角色位置校验**：速度约束 + 位置连续性 + 5s 上报间隔上限；无位置 → `ACTOR_POSITION_UNKNOWN`；超速 → `TELEPORT` | `src/orbit3-world.mjs` |
+| 11 | **客户端数据边界**：`WorldRepository` / `LocalWorldProvider` / `RemoteWorldProvider`；建造拆除改「先提交 → 等权威确认 → 才落地」；HUD 增世界状态位 | `src/engine3d/world/`、`engine/index.mjs`、`client/hud.mjs`、`ui/index.mjs` |
+| 12 | **开发性能面板**：P95 帧时、区块重建耗时与次数、网络往返、待确认命令数、最近失败原因 | `engine/debug.mjs`、`engine/index.mjs`、`world/remote-provider.mjs` |
+
+**新增表 / 列（迁移 `db/20261209_orbit3_world_v2.sql`，只可执行一次，无 DELETE/DROP；**生产已执行**）**
+
+- `orbit3_worlds` 补 5 列：`world_type` / `owner_user_id` / `generator_version` / `schema_version` / `status`；
+  4 个索引（含唯一部分索引 `idx_orbit3_worlds_couple_active`）。
+- 新表：`orbit3_operations`（幂等账本）、`orbit3_targets`（逐格 targetRevision）、
+  `orbit3_demolition_sessions`（拆除会话）。
+
+**验收**：单元测试 **1723 条断言全绿（22 个文件）**（新增 `orbit3-rules-parity` 121 / `orbit3-rules` 125 /
+`orbit3-protocol` 87 / `orbit3-world` 116 / `engine3d-204a-provider` 72）；
+并发压测（真实 HTTP，独立测试库）**同目标冲突 100 组 → 恰好一方落地 100 组**、
+**独立目标并发 100 组 → 双方都成功 100 组**、**幂等 50 组 → duplicate 50/50**；
+**双账号验收 24 条 pass=24 / fail=0 / blocked=0**（真实 HTTP + 真实浏览器：
+未登录 401、跨情侣读/写 403、双方同世界、双方独立世界、
+A1 放置 → A2 重新进入可见 → A2 拆除 → A1 重新进入可见、同格并发只有一方落地、
+无关目标并发双方都成功、远处无关修改不取消当前拆除、重复请求不重复执行、
+提前提交拆除被拒、超距被拒、基岩不可破坏、超时重试状态一致、
+持久化失败不返回虚假成功、解绑后失去访问权限、游客存档不污染正式世界、服务重启后建筑仍在）；
+回归 e2e **146/0**（20.3A 51 + 20.3B 36 + 20.3B-01 25 + 20.3B-02 34）。
+
+**性能**（本地软渲染口径，见 `stage20.4a/PERFORMANCE-REPORT-204A.md`）：情侣模式 fps 190 /
+drawCalls 11 / 三角面 76,770 / 区块 4 / 堆 48.2 MB / P95 帧时 1.9 ms；
+放置往返平均 632 ms；`GET /api/orbit3/world` 载荷 22,195 B；**无每帧写 D1**（位置上报 2 s 一次）。
+生产实测（游客模式，844×390）：fps 159~210 / P95 1.3~1.9 ms / 区块 4 / 零 console error。
+
+**残留信任边界（如实声明）**：① 角色位置仍由客户端上报，服务端无移动模拟；
+② 生产登录由上游 `waimai-web.pages.dev` 代理，「生产会话能否被 Worker 校验」仓库内无法自证；
+生产 `couple_spaces` 现为 0 行 → **情侣世界的生产双账号验收尚未执行**（本次部署未创建任何生产测试数据）；
+③ 极端争用下逐区块 CAS 重试 5 次仍可能 409；
+④ **未做真机验收**（全部为 Playwright 模拟）；⑤ 未实现实时双屏同步（留待 20.4B）。
+
+**状态**：**已部署生产** —— 版本 `795131ee-e155-4379-83e8-61183a64b4c4`
+（2026-12-09 15:26 CST，100% 流量），**回滚目标 `9557630f-322b-4caa-9a68-d1babc887db8`（20.3B-02）**；
+生产核验 **19/19**、浏览器核验 **7/7**、回归 e2e **146/0**；
+生产 D1 迁移已执行（`orbit3_worlds` 7→12 列 + 3 张新表，**未写入任何一行数据**）。
+分支 `feature/20.4a-authoritative-world`（自 `feature/20.3b02-playtest-fixes` @ `281c7e1` 切出），PR #5。
+**PR #1~#5 已于 2026-12-09 16:25 CST 全部合并**（级联反序 #5→#1），`orbit-3.0` 已并入默认分支 `master`。
+生产备份 `C:\Temp\orbit-backups\backup-pre-deploy-20.4a-20261209.sql`（6,667,400 B）。
+报告 `stage20.4a/REPORT-204A.md` 及同目录 8 份配套文档 + `PRODUCTION-TEST-REPORT-204A.md`。

@@ -1,10 +1,11 @@
-// 第 17.4 阶段：地形规则测试。覆盖平地、悬崖拦截、台阶/斜坡跨 1 层、
-// 水面拦截、桥面跨水、deck 高度、稀疏缺省回退、高度感知命中。
+// 旧世界地形领域规则测试（原第 17.4 阶段）。覆盖平地、悬崖拦截、台阶/斜坡跨 1 层、
+// 水面拦截、桥面跨水、deck 高度、稀疏缺省回退。
+// 【20.0 适配】原第 7 节「高度感知命中」测的是表现层 screenToWorldH，已随旧渲染
+// 移除，本文件相应摘除该节与 render-iso import；其余断言逐字保留。
 import assert from "node:assert";
 import {
-  parseTerrain, buildTerrainGrid, canStep, findTerrainPath, normalizeTerrain, screenToWorldH
+  parseTerrain, buildTerrainGrid, canStep, findTerrainPath, normalizeTerrain
 } from "../src/terrain-rules.mjs";
-import { project, applyCam } from "../src/render-iso.mjs";
 
 let passed = 0;
 function ok(name, cond) {
@@ -82,20 +83,6 @@ for (const link of ["stairs", "ramp"]) {
   ok("deck middle is peak", Math.abs(mid - 0.85) < 1e-6);
   ok("deck height symmetric", Math.abs(t.deckHeightAt(1.5, 0.5) - t.deckHeightAt(3.5, 0.5)) < 1e-6);
   ok("non-deck height is cell z", t.deckHeightAt(0.5, 0.5) === 0 && t.effectiveHeightAt(0.5, 0.5) === 0);
-}
-
-// 7) 高度感知命中：高地格与其投影重叠的低地格，命中高地
-{
-  const t = parseTerrain({ cols: 10, rows: 10, terrain: { cells: { "5,5": { z: 1 } } } });
-  const cam = { x: 0, y: 0, zoom: 1, cx: 0, cy: 0 };
-  const p = project(5.4, 5.4, 1); // 该屏幕点同时落在 (4,4,z0) 与 (5,5,z1) 的菱形里
-  const hit = screenToWorldH(p.sx, p.sy, cam, t);
-  ok("height-aware hit picks plateau cell", Math.floor(hit.x) === 5 && Math.floor(hit.y) === 5 && hit.z === 1);
-  const low = screenToWorldH(project(2.5, 2.5, 0).sx, project(2.5, 2.5, 0).sy, cam, t);
-  ok("height-aware hit on flat area", Math.floor(low.x) === 2 && Math.floor(low.y) === 2 && low.z === 0);
-  const viaCam = applyCam(project(5.5, 5.5, 1), { x: 40, y: 20, zoom: 2, cx: 300, cy: 200 });
-  const hit2 = screenToWorldH(viaCam.sx, viaCam.sy, { x: 40, y: 20, zoom: 2, cx: 300, cy: 200 }, t);
-  ok("height-aware hit through camera", Math.floor(hit2.x) === 5 && Math.floor(hit2.y) === 5 && hit2.z === 1);
 }
 
 console.log("ALL TERRAIN RULES TESTS PASSED (" + passed + ")");

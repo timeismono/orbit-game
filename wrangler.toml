@@ -67,6 +67,16 @@ zone_name = "tiantianhuzhu.top"
 pattern = "www.tiantianhuzhu.top/world*"
 zone_name = "tiantianhuzhu.top"
 
+# 20.2B：正式角色 GLB 分发路径 /assets3d/*（2026-12-08 部署时
+# 经 API 补加到 zone 并同步回本文件；回滚代码时勿删）
+[[routes]]
+pattern = "tiantianhuzhu.top/assets3d*"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "www.tiantianhuzhu.top/assets3d*"
+zone_name = "tiantianhuzhu.top"
+
 [[routes]]
 pattern = "tiantianhuzhu.top/api/world*"
 zone_name = "tiantianhuzhu.top"
@@ -139,12 +149,26 @@ zone_name = "tiantianhuzhu.top"
 pattern = "www.tiantianhuzhu.top/api/auth/password*"
 zone_name = "tiantianhuzhu.top"
 
+# 20.3B：3D 世界服务端权威校验端点（/api/orbit3/world、/api/orbit3/build）。
+# 未登录须返回 401 而非落到「页面已迁移」兜底页；回滚代码时勿删。
+[[routes]]
+pattern = "tiantianhuzhu.top/api/orbit3*"
+zone_name = "tiantianhuzhu.top"
+
+[[routes]]
+pattern = "www.tiantianhuzhu.top/api/orbit3*"
+zone_name = "tiantianhuzhu.top"
+
+# 20.0 清理：map-engine.mjs 与 assets/*.webp 已随旧引擎删除，规则同步摘除；
+# 路由、绑定、DO 迁移不变。pet-atlas.png 为保留的宠物领域资产，Data 规则保留。
+# 20.1：引擎打包产物（src/engine3d/dist/*.js，由 tools/build-engine.mjs 生成）
+# 以 Text 装配下发，与旧 /world/engine.js 的装配方式一致。
 [[rules]]
 type = "Text"
-globs = ["**/*.html", "**/map-engine.mjs"]
+globs = ["**/*.html", "**/engine3d/dist/*.js"]
 fallthrough = false
 
 [[rules]]
 type = "Data"
-globs = ["**/pet-atlas.png", "**/assets/*.webp"]
+globs = ["**/pet-atlas.png", "**/engine3d/assets/terrain-v2/atlas/*.png", "**/assets3d/*.glb"]
 fallthrough = false

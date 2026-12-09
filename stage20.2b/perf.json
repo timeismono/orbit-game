@@ -1,0 +1,205 @@
+{
+  "perf": {
+    "high": {
+      "drawCalls": 138,
+      "triangles": 838492,
+      "textures": 50,
+      "geometries": 136
+    },
+    "medium": {
+      "drawCalls": 138,
+      "triangles": 834276,
+      "textures": 50,
+      "geometries": 136
+    },
+    "low": {
+      "drawCalls": 136,
+      "triangles": 828312,
+      "textures": 50,
+      "geometries": 136
+    },
+    "follow": {
+      "drawCalls": 54,
+      "triangles": 452000,
+      "textures": 50,
+      "geometries": 134,
+      "fps": 1,
+      "frameMs": 4,
+      "heapMB": 77.6,
+      "entities": 3,
+      "activeAnimations": 2
+    }
+  },
+  "results": [
+    {
+      "name": "home scene boots",
+      "ok": true,
+      "detail": "home/dev-home-v1"
+    },
+    {
+      "name": "3 entities (boy/girl/cat)",
+      "ok": true,
+      "detail": "entities=3"
+    },
+    {
+      "name": "boy uses formal GLB with skeletal clips",
+      "ok": true,
+      "detail": "{\"slot\":\"boy\",\"assetId\":\"char-boy\",\"x\":6.5,\"y\":5,\"z\":10.5,\"onGround\":true,\"animState\":\"idle\",\"animMode\":\"clips\",\"placeholder\":false,\"fallback\":false}"
+    },
+    {
+      "name": "girl uses formal GLB with skeletal clips",
+      "ok": true,
+      "detail": "{\"slot\":\"girl\",\"assetId\":\"char-girl\",\"x\":8.5,\"y\":5,\"z\":10.5,\"onGround\":true,\"animState\":\"idle\",\"animMode\":\"clips\",\"placeholder\":false,\"fallback\":false}"
+    },
+    {
+      "name": "cat uses formal GLB, static (no skeleton, honestly reported)",
+      "ok": true,
+      "detail": "{\"slot\":\"cat\",\"assetId\":\"pet-cat\",\"x\":11.1,\"y\":5,\"z\":7.3,\"onGround\":true,\"animState\":\"run\",\"animMode\":\"static\",\"placeholder\":false,\"fallback\":false}"
+    },
+    {
+      "name": "pet brain present, local-only state",
+      "ok": true,
+      "detail": "{\"state\":\"follow\"}"
+    },
+    {
+      "name": "normal strength default 0.7",
+      "ok": true,
+      "detail": "ns=0.7"
+    },
+    {
+      "name": "terrain atlas loaded (not fallback)",
+      "ok": true,
+      "detail": "{\"terrain\":\"atlas\",\"textured\":true}"
+    },
+    {
+      "name": "screenshot 01 closeup taken",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "walk state from skeletal clip",
+      "ok": true,
+      "detail": "state=walk speed=3.20"
+    },
+    {
+      "name": "run state from skeletal clip",
+      "ok": true,
+      "detail": "state=run speed=5.60"
+    },
+    {
+      "name": "jump/fall air state observed",
+      "ok": true,
+      "detail": "state=jump"
+    },
+    {
+      "name": "landing event recorded",
+      "ok": true,
+      "detail": "{\"fallSpeed\":7}"
+    },
+    {
+      "name": "back to idle after landing",
+      "ok": true,
+      "detail": "state=idle"
+    },
+    {
+      "name": "wave emote plays real clip",
+      "ok": true,
+      "detail": "animState=wave"
+    },
+    {
+      "name": "sit honestly reports missing clip",
+      "ok": true,
+      "detail": "{\"ok\":false,\"reason\":\"clip-missing\",\"state\":\"sit\"}"
+    },
+    {
+      "name": "cat follows owner and stays near",
+      "ok": true,
+      "detail": "state=follow dist=2.11"
+    },
+    {
+      "name": "cat stays on ground (no float/sink)",
+      "ok": true,
+      "detail": "onGround=true"
+    },
+    {
+      "name": "screenshot 04 cat follow taken",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "tapping cat triggers approach feedback",
+      "ok": true,
+      "detail": "tap={\"ok\":true,\"entity\":\"cat\"} state=approach"
+    },
+    {
+      "name": "screenshot 05 panorama taken",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "screenshot 09 cliff layers taken",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "normal strength set 0.4",
+      "ok": true,
+      "detail": "got=0.4"
+    },
+    {
+      "name": "normal strength set 0.7",
+      "ok": true,
+      "detail": "got=0.7"
+    },
+    {
+      "name": "normal strength set 1",
+      "ok": true,
+      "detail": "got=1"
+    },
+    {
+      "name": "quality high applied",
+      "ok": true,
+      "detail": "quality=high"
+    },
+    {
+      "name": "quality medium applied",
+      "ok": true,
+      "detail": "quality=medium"
+    },
+    {
+      "name": "quality low applied",
+      "ok": true,
+      "detail": "quality=low"
+    },
+    {
+      "name": "resetWorld returns home, companions respawned",
+      "ok": true,
+      "detail": "entities=3"
+    },
+    {
+      "name": "default follow pitch is 0.62 rad (~35.5°)",
+      "ok": true,
+      "detail": "pitch=0.62"
+    },
+    {
+      "name": "fps sampled at follow view (software rendering)",
+      "ok": true,
+      "detail": "fps=1 frameMs=4 heapMB=77.6"
+    },
+    {
+      "name": "settings reset-view restores defaults",
+      "ok": true,
+      "detail": "pitch=0.62 dist=8.5"
+    },
+    {
+      "name": "GLB load failure degrades to placeholder with honest flags",
+      "ok": true,
+      "detail": "{\"slot\":\"girl\",\"assetId\":\"char-girl\",\"x\":8.5,\"y\":5,\"z\":10.5,\"onGround\":true,\"animState\":\"idle\",\"animMode\":\"procedural\",\"placeholder\":true,\"fallback\":true}"
+    },
+    {
+      "name": "no page errors",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}
