@@ -13,6 +13,7 @@ import {
 import {
   registerIndestructible, unregisterIndestructible, canRemove, cascadeRemoval
 } from "../src/engine3d/building/rules.mjs";
+import { BuildSession } from "../src/engine3d/building/session.mjs";
 
 let passed = 0;
 function ok(name, cond) {
@@ -104,7 +105,7 @@ function makeWorld() {
   }
 }
 
-// ---------- 目标切换：先取消旧的 ----------
+// ---------- 目标锁定（20.3B-01）：换目标不改变已锁定的目标 ----------
 {
   const seen = [];
   const tracker = new DemolitionTracker({
@@ -112,9 +113,77 @@ function makeWorld() {
     onCancel: (reason) => seen.push(reason)
   });
   tracker.begin({ x: 1, y: 2, z: 3 }, BLOCK.STONE, 1.05);
+  tracker.tick(0.3);
+  const progressBefore = tracker.progress;
+  // 射线重算得到新目标 -> 不得改变锁定目标，也不得重置进度
+  const switched = tracker.begin({ x: 2, y: 2, z: 3 }, BLOCK.STONE, 1.05);
+  ok("锁定模式下换目标被拒绝", switched === false);
+  ok("锁定模式下换目标不触发取消", seen.length === 0);
+  ok("锁定模式下目标保持不变", tracker.target.cell.x === 1);
+  ok("锁定模式下进度不重置", Math.abs(tracker.progress - progressBefore) < 1e-9);
+  // 同格重复 begin 也不得重置进度
+  const again = tracker.begin({ x: 1, y: 2, z: 3 }, BLOCK.STONE, 1.05);
+  ok("同格重复 begin 被拒绝", again === false);
+  ok("同格重复 begin 进度不重置", Math.abs(tracker.progress - progressBefore) < 1e-9);
+  ok("locked 快照含 cell/blockId/revision", tracker.locked
+    && tracker.locked.cell.x === 1 && tracker.locked.blockId === BLOCK.STONE
+    && Number.isFinite(tracker.locked.revision));
+}
+
+// ---------- 显式 retarget 才切目标（取消理由 target-change） ----------
+{
+  const seen = [];
+  const tracker = new DemolitionTracker({
+    getRevision: () => 0,
+    onCancel: (reason) => seen.push(reason)
+  });
+  tracker.begin({ x: 1, y: 2, z: 3 }, BLOCK.STONE, 1.05);
+  const switched = tracker.retarget({ x: 2, y: 2, z: 3 }, BLOCK.STONE, 1.05);
+  ok("retarget 先取消旧的", seen.length === 1 && seen[0] === DEMOLISH_REASONS.TARGET_CHANGE);
+  ok("retarget 后目标是新格", tracker.target.cell.x === 2);
+  ok("retarget 返回 true", switched === true);
+}
+
+// ---------- lockTarget=false 时保留旧行为（换目标即取消） ----------
+{
+  const seen = [];
+  const tracker = new DemolitionTracker({
+    getRevision: () => 0,
+    lockTarget: false,
+    onCancel: (reason) => seen.push(reason)
+  });
+  tracker.begin({ x: 1, y: 2, z: 3 }, BLOCK.STONE, 1.05);
   tracker.begin({ x: 2, y: 2, z: 3 }, BLOCK.STONE, 1.05);
-  ok("换目标先取消旧的", seen.length === 1 && seen[0] === DEMOLISH_REASONS.TARGET_CHANGE);
-  ok("换目标后目标是新格", tracker.target.cell.x === 2);
+  ok("lockTarget=false 换目标先取消旧的", seen.length === 1 && seen[0] === DEMOLISH_REASONS.TARGET_CHANGE);
+  ok("lockTarget=false 换目标后目标是新格", tracker.target.cell.x === 2);
+}
+
+// ---------- 外部 validate 回调取消（20.3B-01） ----------
+{
+  let seen = null;
+  const tracker = new DemolitionTracker({
+    getRevision: () => 0,
+    validate: (locked) => (locked.cell.x === 2 ? "target-modified" : null),
+    onCancel: (reason) => { seen = reason; }
+  });
+  tracker.begin({ x: 2, y: 2, z: 3 }, BLOCK.STONE, 1.05);
+  tracker.tick(0.1);
+  ok("validate 返回理由即取消", seen === DEMOLISH_REASONS.TARGET_MODIFIED);
+  ok("validate 取消后不再拆除", tracker.isActive === false);
+}
+{
+  let seen = null;
+  let calls = 0;
+  const tracker = new DemolitionTracker({
+    getRevision: () => 0,
+    validate: () => { calls += 1; return null; },
+    onCancel: (reason) => { seen = reason; }
+  });
+  tracker.begin({ x: 1, y: 2, z: 3 }, BLOCK.STONE, 1.05);
+  tracker.tick(0.1);
+  tracker.tick(0.1);
+  ok("validate 返回 null 继续推进", tracker.isActive === true && seen === null);
+  ok("validate 每帧被调用", calls >= 2);
 }
 
 // ---------- 世界版本变化 -> 立即取消 ----------
@@ -224,6 +293,44 @@ function makeWorld() {
   world.set(1, 2, 1, BLOCK.PLANK, true);
   const chain = cascadeRemoval(world, { x: 1, y: 1, z: 1 });
   ok("正常方块级联会带上悬空方块", chain.length === 2);
+}
+
+// ---------- 20.3B-02：拆除完成只提交一次（防重复拆除 / 重复掉落） ----------
+{
+  const world = makeWorld();
+  world.set(1, 1, 1, BLOCK.STONE, true);
+  const session = new BuildSession({ world, actorId: "local" });
+  session.setActorOrigin({ x: 1.5, y: 1, z: 1.5 });
+  const first = session.removeLocked({ cell: { x: 1, y: 1, z: 1 }, expectedBlockId: BLOCK.STONE });
+  ok("removeLocked 第一次提交成功", first.ok === true);
+  ok("目标格已清空", world.get(1, 1, 1) === 0);
+  const rev = session.revision;
+  const removed = session.stats.removed;
+  const second = session.removeLocked({ cell: { x: 1, y: 1, z: 1 }, expectedBlockId: BLOCK.STONE });
+  ok("removeLocked 第二次提交被拒", second.ok === false);
+  ok("第二次提交返回明确 code", second.code === "TARGET_MODIFIED");
+  ok("第二次提交没有改动世界", world.get(1, 1, 1) === 0);
+  ok("第二次提交没有推进 revision", session.revision === rev);
+  ok("第二次提交没有重复计数掉落", session.stats.removed === removed);
+}
+
+// ---------- 20.3B-02：目标被换成另一种可拆方块 -> 立即取消 ----------
+{
+  const world = makeWorld();
+  world.set(2, 1, 2, BLOCK.STONE, true);
+  const session = new BuildSession({ world, actorId: "local" });
+  session.setActorOrigin({ x: 2.5, y: 1, z: 2.5 });
+  const reasons = [];
+  const tracker = session.createDemolitionTracker({ onCancel: (r) => reasons.push(r) });
+  tracker.begin({ x: 2, y: 1, z: 2 }, BLOCK.STONE, 1.05);
+  tracker.tick(0.3);
+  ok("进度已开始", tracker.progress > 0);
+  world.set(2, 1, 2, BLOCK.PLANK, true);   // 目标被换成另一种可拆方块
+  tracker.tick(0.1);
+  ok("目标被改后拆除被取消", tracker.isActive === false);
+  ok("取消理由为 target-modified", tracker.lastReason === "target-modified");
+  ok("onCancel 收到 target-modified",
+    reasons.length === 1 && reasons[0] === "target-modified");
 }
 
 console.log(`ALL ENGINE3D DEMOLITION TESTS PASSED (${passed})`);

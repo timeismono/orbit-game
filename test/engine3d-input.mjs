@@ -134,6 +134,9 @@ function makeEngine(opts = {}) {
     zooms: [],
     beginHold: [],
     endHold: 0,
+    endHoldReasons: [],
+    probeHits: 0,
+    probeNdcs: [],
     cameraModes: [],
     viewToggles: 0,
     beginGesture: 0,
@@ -162,13 +165,22 @@ function makeEngine(opts = {}) {
     cameraController: {
       mode: "follow",
       viewMode: "third",
-      orbit(dy, dp) { calls.orbits.push([dy, dp]); },
-      zoom(f) { calls.zooms.push(f); },
+      _rotate: null,
+      // 20.3B-01：镜头「主动旋转」出口（输入层据此取消拆除长按）
+      onRotate(fn) { this._rotate = fn; return () => { this._rotate = null; }; },
+      orbit(dy, dp) {
+        calls.orbits.push([dy, dp]);
+        if (this._rotate) this._rotate("orbit", this);
+      },
+      zoom(f) {
+        calls.zooms.push(f);
+        if (this._rotate) this._rotate("zoom", this);
+      },
       reset() { calls.reset++; },
       toggleViewMode() { return "first"; },
       setViewMode(m) { this.viewMode = m; return true; }
     },
-    probeBuildHit() { return hit; },
+    probeBuildHit(ndc) { calls.probeHits++; calls.probeNdcs.push(ndc); return hit; },
     updateBuildPreview(ndc) {
       calls.previews.push(ndc);
       return { cell: { x: 1, y: 3, z: 3 }, valid: true, tool: "place" };
@@ -176,8 +188,8 @@ function makeEngine(opts = {}) {
     beginBuildGesture() { calls.beginGesture++; },
     endBuildGesture() { calls.endGesture++; },
     handleBuildAction(ndc, o) { calls.buildActions.push({ ndc, o }); return { ok: true }; },
-    beginDemolishHold(cell) { calls.beginHold.push(cell); },
-    endDemolishHold() { calls.endHold++; },
+    beginDemolishHold(cell) { calls.beginHold.push(cell); return { ok: true }; },
+    endDemolishHold(reason) { calls.endHold++; calls.endHoldReasons.push(reason); },
     setCameraMode(m) { calls.cameraModes.push(m); },
     toggleViewMode() { calls.viewToggles++; return "first"; },
     handleTap(ndc) { calls.taps.push(ndc); }
@@ -428,8 +440,18 @@ ok("指针角色定义完整",
   d2.dom.stage.dispatchEvent(makeEvent("pointermove", { pointerId: 82, pointerType: "touch", clientX: 180, clientY: 100, target: d2.dom.stage }));
   await new Promise(r => setTimeout(r, TUNE.tapMaxMs + 60));
   ok("拖动升级后不触发拆除长按", d2.calls.beginHold.length === 0);
-  ok("拖动升级后调用了 endDemolishHold", d2.calls.endHold >= 1);
   ok("拖动升级后不调用 handleBuildAction", d2.calls.buildActions.length === 0);
+  ok("拖动升级后指针转为镜头手势", d2.im.pointerRoles[82] === POINTER_ROLE.CAMERA);
+
+  // 20.3B-01：长按**已经开始**之后再拖动 → 取消拆除，理由为 camera-move
+  const d3 = setup({ mode: "demolish", buildEnabled: true, tool: "remove" });
+  d3.dom.stage.dispatchEvent(makeEvent("pointerdown", { pointerId: 83, pointerType: "touch", clientX: 100, clientY: 100, target: d3.dom.stage }));
+  await new Promise(r => setTimeout(r, TUNE.tapMaxMs + 60));
+  ok("长按已开始", d3.calls.beginHold.length === 1);
+  d3.dom.stage.dispatchEvent(makeEvent("pointermove", { pointerId: 83, pointerType: "touch", clientX: 180, clientY: 100, target: d3.dom.stage }));
+  ok("长按中大幅拖动取消拆除", d3.calls.endHold === 1);
+  ok("取消理由为 camera-move", d3.calls.endHoldReasons[0] === "camera-move");
+  ok("长按中大幅拖动转为镜头手势", d3.im.pointerRoles[83] === POINTER_ROLE.CAMERA);
 }
 
 // ============================================================
@@ -479,6 +501,56 @@ ok("指针角色定义完整",
   clock += 30;
   dom.stage.dispatchEvent(makeEvent("pointerup", { pointerId: 101, clientX: 100, clientY: 100, target: dom.stage }));
   ok("ui-modal 下点击不产生世界意图", taps.length === 0 && calls.buildActions.length === 0);
+}
+
+// ============================================================
+// 15) 20.3B-02：第一/第三人称命中一致 + 模式切换后长按彻底收尾
+// ============================================================
+{
+  // 15.1 第三人称：用**指针位置**命中
+  const t3 = setup({ mode: "build", buildEnabled: true, tool: "place" });
+  t3.dom.stage.dispatchEvent(makeEvent("pointerdown", { pointerId: 111, pointerType: "mouse", button: 0, clientX: 120, clientY: 90, target: t3.dom.stage }));
+  clock += 30;
+  t3.dom.stage.dispatchEvent(makeEvent("pointerup", { pointerId: 111, pointerType: "mouse", button: 0, clientX: 120, clientY: 90, target: t3.dom.stage }));
+  ok("第三人称放置使用指针 NDC", t3.calls.buildActions.length === 1 && t3.calls.buildActions[0].ndc.x !== 0);
+
+  // 15.2 第一人称：一律走**屏幕中心准星** NDC(0,0)
+  const f1 = setup({ mode: "build", buildEnabled: true, tool: "place" });
+  f1.engine.cameraController.viewMode = "first";
+  f1.dom.stage.dispatchEvent(makeEvent("pointerdown", { pointerId: 112, pointerType: "mouse", button: 0, clientX: 120, clientY: 90, target: f1.dom.stage }));
+  clock += 30;
+  f1.dom.stage.dispatchEvent(makeEvent("pointerup", { pointerId: 112, pointerType: "mouse", button: 0, clientX: 120, clientY: 90, target: f1.dom.stage }));
+  ok("第一人称放置使用屏幕中心 NDC",
+    f1.calls.buildActions.length === 1 &&
+    f1.calls.buildActions[0].ndc.x === 0 && f1.calls.buildActions[0].ndc.y === 0);
+
+  // 15.3 第一人称长按拆除：命中探测也走准星
+  const f2 = setup({ mode: "demolish", buildEnabled: true, tool: "remove" });
+  f2.engine.cameraController.viewMode = "first";
+  f2.dom.stage.dispatchEvent(makeEvent("pointerdown", { pointerId: 113, pointerType: "touch", clientX: 120, clientY: 90, target: f2.dom.stage }));
+  await new Promise(r => setTimeout(r, TUNE.tapMaxMs + 60));
+  ok("第一人称长按拆除探测使用准星 NDC",
+    f2.calls.probeNdcs.length > 0 && f2.calls.probeNdcs[0].x === 0 && f2.calls.probeNdcs[0].y === 0);
+  ok("第一人称长按拆除命中方块", f2.calls.beginHold.length === 1 && f2.calls.beginHold[0].x === 1);
+  f2.dom.stage.dispatchEvent(makeEvent("pointerup", { pointerId: 113, pointerType: "touch", clientX: 120, clientY: 90, target: f2.dom.stage }));
+
+  // 15.4 长按进行中模式被切走 → 立刻结束长按并清空所有内部状态
+  const m1 = setup({ mode: "demolish", buildEnabled: true, tool: "remove" });
+  m1.dom.stage.dispatchEvent(makeEvent("pointerdown", { pointerId: 114, pointerType: "touch", clientX: 100, clientY: 100, target: m1.dom.stage }));
+  await new Promise(r => setTimeout(r, TUNE.tapMaxMs + 60));
+  ok("长按已成立", m1.calls.beginHold.length === 1);
+  m1.engine.modes.mode = "interact";
+  m1.dom.stage.dispatchEvent(makeEvent("pointermove", { pointerId: 114, pointerType: "touch", clientX: 102, clientY: 101, target: m1.dom.stage }));
+  ok("模式切换立刻结束长按", m1.calls.endHold === 1);
+  ok("模式切换的结束理由为 mode-exit", m1.calls.endHoldReasons[0] === "mode-exit");
+  ok("模式切换后长按状态复位", m1.im.holdActive === false && m1.im.holdPointerId === null);
+  ok("模式切换后无残留计时器", m1.im.pendingHoldTimers === 0);
+  clock += 30;
+  m1.dom.stage.dispatchEvent(makeEvent("pointerup", { pointerId: 114, pointerType: "touch", clientX: 102, clientY: 101, target: m1.dom.stage }));
+  ok("模式切换后抬手不再发拆除请求", m1.calls.beginHold.length === 1 && m1.calls.buildActions.length === 0);
+  ok("模式切换后输入层完全空闲",
+    m1.im.debugState.worldPointers === 0 && m1.im.debugState.timers === 0 &&
+    m1.im.debugState.holdActive === false);
 }
 
 console.log("ALL engine3d-input PASSED (" + passed + ")");

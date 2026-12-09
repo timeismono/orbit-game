@@ -12,6 +12,7 @@ import { createInputManager } from "./input.mjs";
 import { createOrientationManager } from "./orientation.mjs";
 import { createHud } from "./hud.mjs";
 import { createDebugPanel } from "../engine/debug.mjs";
+import { createDemolitionDebugPanel } from "../engine/demolition-debug.mjs";
 import { BLOCK_IDS, blockDef } from "../voxel/index.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -67,6 +68,10 @@ async function enterWorld() {
   const stage = $("stage");
   landing.hidden = true;
   stage.hidden = false;
+  // 20.3B-02：进入游戏后锁掉页面滚动（横屏 390px 视口下文档实际高度
+  // 曾达 496px —— 落落页 hidden 被 display:flex 覆盖导致仍在文档流里，
+  // 触屏拖动会连带滚动页面，干扰触控操作）。
+  document.body.classList.add("in-game");
 
   const loading = $("loadingOverlay");
   const loadingText = $("loadingText");
@@ -81,6 +86,11 @@ async function enterWorld() {
   const hud = createHud(stage);
   hud.setCoupleInfo(coupleData);
   const debugPanel = createDebugPanel($("dbgMount"));
+  // 20.3B-01：拆除调试面板 —— **仅开发模式**挂载（?debug=1）。
+  // 正式生产环境不带该参数 → 面板根本不存在（默认隐藏）。
+  const devDebug = new URLSearchParams(location.search).get("debug") === "1";
+  const demolitionDebug = devDebug ? createDemolitionDebugPanel($("dbgMount")) : null;
+  if (demolitionDebug) demolitionDebug.toggle(true);
 
   let engine = null;
   let input = null;
@@ -96,6 +106,7 @@ async function enterWorld() {
     if (window.__orbit3d === engine) delete window.__orbit3d;
     hud.dispose();
     debugPanel.dispose();
+    if (demolitionDebug) demolitionDebug.dispose();
     location.href = "/";
   };
 
@@ -122,28 +133,48 @@ async function enterWorld() {
   try {
     setProgress("生成体素世界…", 0.3);
     const sceneParam = new URLSearchParams(location.search).get("scene");
+    // 20.4A：世界归属由服务端按登录会话决定（契约 §2）。
+    //   游客（未登录）→ LocalWorldProvider：存档只在本浏览器，绝不写正式世界表。
+    //   已登录（情侣 / 个人）→ RemoteWorldProvider：世界 id 由服务端下发，客户端不自选。
+    // 两种模式**共用同一套**渲染 / 网格 / 碰撞寻路 / 建造预览 / 状态机 /
+    // 角色猫模型 / 镜头与输入 —— 差异只在数据访问层。
+    const useRemote = !!(coupleData && coupleData.state && coupleData.state !== "guest");
     engine = new Engine({
       canvas: $("gl"),
       quality: "medium",
       scene: sceneParam || "test",
+      remote: useRemote,
       onEvent: (type, payload) => {
         if (type === "toast") hud.toast(payload.text, payload.kind);
         if (type === "path") hud.toast("正在前往目的地…", "info", 1400);
         if (type === "camera-mode") hud.setModeLabel({ follow: "跟随镜头", overhead: "俯视镜头", free: "自由镜头" }[payload.mode] || "");
         if (type === "context-lost") $("contextOverlay").hidden = false;
         if (type === "context-restored") { $("contextOverlay").hidden = true; hud.toast("画面已恢复", "info"); }
-        if (type === "tick") debugPanel.update(engine.debugSnapshot());
-        if (type === "build-mode") {
-          $("buildPanel").hidden = !payload.enabled;
-          $("btnBuild").classList.toggle("on", !!payload.enabled);
-          $("hotbar").style.opacity = payload.enabled ? "1" : ".72";
+        if (type === "tick") {
+          debugPanel.update(engine.debugSnapshot());
+          if (demolitionDebug) demolitionDebug.update(engine.demolitionDebug());
         }
+        if (type === "build-mode") {
+          // 20.3B-02：高亮与可见性统一由 op-state 驱动，
+          // 这里只保留兼容处理（不再自行 toggle 任何按钮高亮）。
+          if (!payload || !payload.enabled) {
+            $("buildPanel").hidden = true;
+          }
+        }
+        // 20.3B-02：**唯一操作状态事件** —— 所有按钮高亮、建造面板
+        // 可见性、快捷栏选中态都由它决定（不再由各按钮自行 toggle）。
+        if (type === "op-state") hud.setOperationState(payload);
         // 20.3B：操作状态机 / 视角
         if (type === "op-mode") hud.setOpMode(payload.mode);
         if (type === "view-mode") {
           hud.setViewMode(payload.viewMode);
           hud.setCrosshair(payload.viewMode === "first");
         }
+        // 20.4A：世界状态位（游客试玩 / 情侣共享世界 / 正在连接 / 正在保存 /
+        // 已保存 / 网络已断开 / 正在恢复世界状态 / 操作冲突）。
+        // 只有一行短提示，**不出现阻挡画面的连接弹窗**。
+        if (type === "net-state") hud.setWorldState({ ...payload, netState: payload.state });
+        if (type === "save-state") hud.setWorldState({ ...payload, saveState: payload.state });
       },
       onFrame: (dt) => { if (input) input.updateFreeCamera(dt); }
     });
@@ -151,6 +182,8 @@ async function enterWorld() {
     setProgress("加载角色…", 0.75);
     engine.resize(stage.clientWidth, stage.clientHeight);
     window.__orbit3d = engine;
+    // 20.3B-02：进入世界后先把唯一操作状态推给 HUD（否则首屏按钮高亮错位）。
+    hud.setOperationState(engine.operationState());
     setProgress("完成", 1);
   } catch (err) {
     loading.hidden = true;
@@ -182,7 +215,8 @@ async function enterWorld() {
   });
   // 20.3B：拆除模式（长按方块才拆，单击不拆）
   $("btnDemolish").addEventListener("click", () => {
-    if (!engine.build.enabled) engine.setBuildMode(true);
+    // 20.3B-02：模式切换与工具切换由引擎统一处理（setBuildTool
+    // 会把模式切到 demolish 并把工具锁定为 remove）。
     engine.setBuildTool("remove");
     hud.toast("拆除模式：长按方块才能拆除", "info");
   });
@@ -193,8 +227,8 @@ async function enterWorld() {
   });
   for (const btn of document.querySelectorAll("#buildPanel [data-tool]")) {
     btn.addEventListener("click", () => {
+      // 20.3B-02：高亮不再自行 toggle，交给引擎的 op-state 统一广播。
       engine.setBuildTool(btn.dataset.tool);
-      for (const b of document.querySelectorAll("#buildPanel [data-tool]")) b.classList.toggle("on", b === btn);
     });
   }
   $("btnRotate90").addEventListener("click", () => {
@@ -278,20 +312,15 @@ function buildHotbar(hud, engine) {
         hud.toast(`${def.name} 暂不可建造`, "warn");
         return;
       }
+      // 20.3B-02：切到放置工具并（必要时）进入建造模式，
+      // 高亮统一由 op-state 广播，UI 侧不再自行 toggle。
       engine.setBuildTool("place");
-      for (const b of document.querySelectorAll("#hotbar .slot")) b.classList.toggle("on", b === slot);
-      for (const b of document.querySelectorAll("#buildPanel [data-tool]")) {
-        b.classList.toggle("on", b.dataset.tool === "place");
-      }
-      if (!engine.build.enabled) {
-        engine.setBuildMode(true);
-        $("buildPanel").hidden = false;
-        $("btnBuild").classList.add("on");
-      }
       hud.toast(`已选择 ${def.name}`, "info", 1200);
     });
     bar.appendChild(slot);
   }
+  // 20.3B-02：把快捷栏按钮登记给 HUD，操作状态变化时统一高亮选中方块。
+  hud.registerSlots(bar.querySelectorAll(".slot"));
   // 注意：不要往快捷栏行里再塞任何文字节点。快捷栏是居中的 flex 行，
   // 右端会伸到右下角操作按钮（#hudActions / #btnBuild）下面，
   // 那样既挡住真人点按建造按钮，也会让自动化点击被判为被遮挡。

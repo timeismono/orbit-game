@@ -383,4 +383,35 @@ ok("FOLLOW_DEFAULTS 全部来自 TUNING.camera.follow",
   ok("第一人称走路晃动不为零（存在轻微晃动）", amp > 0 && base > 0);
 }
 
+// ============================================================
+// 10) 镜头「主动旋转」事件出口（20.3B-01：引擎据此取消拆除长按）
+// ============================================================
+{
+  const { cc } = newController(makeWorld());
+  const seen = [];
+  const off = cc.onRotate((reason) => seen.push(reason));
+  ok("onRotate 返回取消订阅函数", typeof off === "function");
+
+  cc.orbit(0.1, 0.05);
+  ok("orbit 触发 rotate 事件（reason=orbit）", seen.length === 1 && seen[0] === "orbit");
+
+  cc.zoom(1.1);
+  ok("zoom 触发 rotate 事件（reason=zoom）", seen.length === 2 && seen[1] === "zoom");
+
+  cc.orbit(0, 0);
+  ok("没有任何变化的 orbit 不触发事件", seen.length === 2);
+
+  off();
+  cc.orbit(0.2, 0);
+  ok("退订后不再收到事件", seen.length === 2);
+
+  // 第一人称转头同样触发
+  const { cc: cc2 } = newController(makeWorld());
+  const seen2 = [];
+  cc2.onRotate((reason) => seen2.push(reason));
+  cc2.setViewMode("first", { animate: false });
+  cc2.orbit(0.1, 0);
+  ok("第一人称转头触发 rotate 事件", seen2.length === 1 && seen2[0] === "orbit");
+}
+
 console.log(`ALL engine3d-camera PASSED (${passed})`);

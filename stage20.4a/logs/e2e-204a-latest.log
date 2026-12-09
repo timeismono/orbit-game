@@ -1,0 +1,105 @@
+# 服务端：http://127.0.0.1:8788（persist C:\Temp\orbit-state-test）
+
+## 准备：4 对情侣
+- 情侣A：cpl_556c5bfa0582405a
+- 情侣B：cpl_e6cc4b2f6349440f
+- 情侣C：cpl_cda1fb8c57034f74
+- 情侣D：cpl_a245a632e5c04e0e
+- 服务端命令形状：protocol
+- 情侣A 位置预热：[{"status":200,"ok":true,"code":"TELEPORT","message":"位置校验失败（速度超出合理范围）","revision":1105,"accepted":[],"rejected":[{"operationId":"op_prime_mxfqkejh_0_qkly8q","code":"TELEPORT","message":"位置校验失败（速度超出合理范围）"}],"results":[{"operationId":"op_prime_mxfqkejh_0_qkly8q","operationType":"placeBlock","status":"rejected","ok":false,"code":"TELEPORT","message":"位置校验失败（速度超出合理范围）"}],"raw":{"ok":true,"protocol":"orbit3-world/v1","worldId":"couple-cpl_556c5bfa0582405a","worldRevision":1105,"accepted":[],"rejected":[{"operationId":"op_prime_mxfqkejh_0_qkly8q","code":"TELEPORT","message":"位置校验失败（速度超出合理范围）"}],"results":[{"operationId":"op_prime_mxfqkejh_0_qkly8q","operationType":"placeBlock","status":"rejected","ok":false,"code":"TELEPORT","message":"位置校验失败（速度超出合理范围）"}],"serverTime":1796797041927}},{"status":200,"ok":true,"code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏","revision":1105,"accepted":[],"rejected":[{"operationId":"op_prime_mxfqkemk_1_xzab2o","code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏"}],"results":[{"operationId":"op_prime_mxfqkemk_1_xzab2o","operationType":"placeBlock","status":"rejected","ok":false,"code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏"}],"raw":{"ok":true,"protocol":"orbit3-world/v1","worldId":"couple-cpl_556c5bfa0582405a","worldRevision":1105,"accepted":[],"rejected":[{"operationId":"op_prime_mxfqkemk_1_xzab2o","code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏"}],"results":[{"operationId":"op_prime_mxfqkemk_1_xzab2o","operationType":"placeBlock","status":"rejected","ok":false,"code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏"}],"serverTime":1796797042007}}] / [{"status":200,"ok":true,"code":"TELEPORT","message":"位置校验失败（速度超出合理范围）","revision":1105,"accepted":[],"rejected":[{"operationId":"op_prime_mxfqkeoq_0_hfdspf","code":"TELEPORT","message":"位置校验失败（速度超出合理范围）"}],"results":[{"operationId":"op_prime_mxfqkeoq_0_hfdspf","operationType":"placeBlock","status":"rejected","ok":false,"code":"TELEPORT","message":"位置校验失败（速度超出合理范围）"}],"raw":{"ok":true,"protocol":"orbit3-world/v1","worldId":"couple-cpl_556c5bfa0582405a","worldRevision":1105,"accepted":[],"rejected":[{"operationId":"op_prime_mxfqkeoq_0_hfdspf","code":"TELEPORT","message":"位置校验失败（速度超出合理范围）"}],"results":[{"operationId":"op_prime_mxfqkeoq_0_hfdspf","operationType":"placeBlock","status":"rejected","ok":false,"code":"TELEPORT","message":"位置校验失败（速度超出合理范围）"}],"serverTime":1796797042099}},{"status":200,"ok":true,"code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏","revision":1105,"accepted":[],"rejected":[{"operationId":"op_prime_mxfqkera_1_bec365","code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏"}],"results":[{"operationId":"op_prime_mxfqkera_1_bec365","operationType":"placeBlock","status":"rejected","ok":false,"code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏"}],"raw":{"ok":true,"protocol":"orbit3-world/v1","worldId":"couple-cpl_556c5bfa0582405a","worldRevision":1105,"accepted":[],"rejected":[{"operationId":"op_prime_mxfqkera_1_bec365","code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏"}],"results":[{"operationId":"op_prime_mxfqkera_1_bec365","operationType":"placeBlock","status":"rejected","ok":false,"code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏"}],"serverTime":1796797042195}}]
+- 情侣B 位置预热：[{"status":200,"ok":true,"code":"TELEPORT","message":"位置校验失败（速度超出合理范围）","revision":1815,"accepted":[],"rejected":[{"operationId":"op_prime_mxfqkexr_0_6e0105","code":"TELEPORT","message":"位置校验失败（速度超出合理范围）"}],"results":[{"operationId":"op_prime_mxfqkexr_0_6e0105","operationType":"placeBlock","status":"rejected","ok":false,"code":"TELEPORT","message":"位置校验失败（速度超出合理范围）"}],"raw":{"ok":true,"protocol":"orbit3-world/v1","worldId":"couple-cpl_e6cc4b2f6349440f","worldRevision":1815,"accepted":[],"rejected":[{"operationId":"op_prime_mxfqkexr_0_6e0105","code":"TELEPORT","message":"位置校验失败（速度超出合理范围）"}],"results":[{"operationId":"op_prime_mxfqkexr_0_6e0105","operationType":"placeBlock","status":"rejected","ok":false,"code":"TELEPORT","message":"位置校验失败（速度超出合理范围）"}],"serverTime":1796797042455}},{"status":200,"ok":true,"code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏","revision":1815,"accepted":[],"rejected":[{"operationId":"op_prime_mxfqkf17_1_pr83b5","code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏"}],"results":[{"operationId":"op_prime_mxfqkf17_1_pr83b5","operationType":"placeBlock","status":"rejected","ok":false,"code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏"}],"raw":{"ok":true,"protocol":"orbit3-world/v1","worldId":"couple-cpl_e6cc4b2f6349440f","worldRevision":1815,"accepted":[],"rejected":[{"operationId":"op_prime_mxfqkf17_1_pr83b5","code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏"}],"results":[{"operationId":"op_prime_mxfqkf17_1_pr83b5","operationType":"placeBlock","status":"rejected","ok":false,"code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏"}],"serverTime":1796797042569}}] / [{"status":200,"ok":true,"code":"TELEPORT","message":"位置校验失败（速度超出合理范围）","revision":1815,"accepted":[],"rejected":[{"operationId":"op_prime_mxfqkf4d_0_dmx76v","code":"TELEPORT","message":"位置校验失败（速度超出合理范围）"}],"results":[{"operationId":"op_prime_mxfqkf4d_0_dmx76v","operationType":"placeBlock","status":"rejected","ok":false,"code":"TELEPORT","message":"位置校验失败（速度超出合理范围）"}],"raw":{"ok":true,"protocol":"orbit3-world/v1","worldId":"couple-cpl_e6cc4b2f6349440f","worldRevision":1815,"accepted":[],"rejected":[{"operationId":"op_prime_mxfqkf4d_0_dmx76v","code":"TELEPORT","message":"位置校验失败（速度超出合理范围）"}],"results":[{"operationId":"op_prime_mxfqkf4d_0_dmx76v","operationType":"placeBlock","status":"rejected","ok":false,"code":"TELEPORT","message":"位置校验失败（速度超出合理范围）"}],"serverTime":1796797042690}},{"status":200,"ok":true,"code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏","revision":1815,"accepted":[],"rejected":[{"operationId":"op_prime_mxfqkf7q_1_bug8ux","code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏"}],"results":[{"operationId":"op_prime_mxfqkf7q_1_bug8ux","operationType":"placeBlock","status":"rejected","ok":false,"code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏"}],"raw":{"ok":true,"protocol":"orbit3-world/v1","worldId":"couple-cpl_e6cc4b2f6349440f","worldRevision":1815,"accepted":[],"rejected":[{"operationId":"op_prime_mxfqkf7q_1_bug8ux","code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏"}],"results":[{"operationId":"op_prime_mxfqkf7q_1_bug8ux","operationType":"placeBlock","status":"rejected","ok":false,"code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏"}],"serverTime":1796797042804}}]
+- 情侣C 位置预热：[{"status":200,"ok":true,"code":"TELEPORT","message":"位置校验失败（速度超出合理范围）","revision":474,"accepted":[],"rejected":[{"operationId":"op_prime_mxfqkfg8_0_sppjlh","code":"TELEPORT","message":"位置校验失败（速度超出合理范围）"}],"results":[{"operationId":"op_prime_mxfqkfg8_0_sppjlh","operationType":"placeBlock","status":"rejected","ok":false,"code":"TELEPORT","message":"位置校验失败（速度超出合理范围）"}],"raw":{"ok":true,"protocol":"orbit3-world/v1","worldId":"couple-cpl_cda1fb8c57034f74","worldRevision":474,"accepted":[],"rejected":[{"operationId":"op_prime_mxfqkfg8_0_sppjlh","code":"TELEPORT","message":"位置校验失败（速度超出合理范围）"}],"results":[{"operationId":"op_prime_mxfqkfg8_0_sppjlh","operationType":"placeBlock","status":"rejected","ok":false,"code":"TELEPORT","message":"位置校验失败（速度超出合理范围）"}],"serverTime":1796797043140}},{"status":200,"ok":true,"code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏","revision":474,"accepted":[],"rejected":[{"operationId":"op_prime_mxfqkfk8_1_7mykuq","code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏"}],"results":[{"operationId":"op_prime_mxfqkfk8_1_7mykuq","operationType":"placeBlock","status":"rejected","ok":false,"code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏"}],"raw":{"ok":true,"protocol":"orbit3-world/v1","worldId":"couple-cpl_cda1fb8c57034f74","worldRevision":474,"accepted":[],"rejected":[{"operationId":"op_prime_mxfqkfk8_1_7mykuq","code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏"}],"results":[{"operationId":"op_prime_mxfqkfk8_1_7mykuq","operationType":"placeBlock","status":"rejected","ok":false,"code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏"}],"serverTime":1796797043255}}] / [{"status":200,"ok":true,"code":"TELEPORT","message":"位置校验失败（速度超出合理范围）","revision":474,"accepted":[],"rejected":[{"operationId":"op_prime_mxfqkfnf_0_j3xagg","code":"TELEPORT","message":"位置校验失败（速度超出合理范围）"}],"results":[{"operationId":"op_prime_mxfqkfnf_0_j3xagg","operationType":"placeBlock","status":"rejected","ok":false,"code":"TELEPORT","message":"位置校验失败（速度超出合理范围）"}],"raw":{"ok":true,"protocol":"orbit3-world/v1","worldId":"couple-cpl_cda1fb8c57034f74","worldRevision":474,"accepted":[],"rejected":[{"operationId":"op_prime_mxfqkfnf_0_j3xagg","code":"TELEPORT","message":"位置校验失败（速度超出合理范围）"}],"results":[{"operationId":"op_prime_mxfqkfnf_0_j3xagg","operationType":"placeBlock","status":"rejected","ok":false,"code":"TELEPORT","message":"位置校验失败（速度超出合理范围）"}],"serverTime":1796797043418}},{"status":200,"ok":true,"code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏","revision":474,"accepted":[],"rejected":[{"operationId":"op_prime_mxfqkfry_1_1ixh8l","code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏"}],"results":[{"operationId":"op_prime_mxfqkfry_1_1ixh8l","operationType":"placeBlock","status":"rejected","ok":false,"code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏"}],"raw":{"ok":true,"protocol":"orbit3-world/v1","worldId":"couple-cpl_cda1fb8c57034f74","worldRevision":474,"accepted":[],"rejected":[{"operationId":"op_prime_mxfqkfry_1_1ixh8l","code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏"}],"results":[{"operationId":"op_prime_mxfqkfry_1_1ixh8l","operationType":"placeBlock","status":"rejected","ok":false,"code":"BEDROCK_LOCKED","message":"基岩层不可建造或破坏"}],"serverTime":1796797043536}}]
+
+### 2 未登录无法访问正式世界
+  ✅ GET /api/orbit3/world → 401 AUTH；POST /api/orbit3/build → 401 AUTH；POST /api/orbit3/demolition/start → 401
+
+### 3 情侣A双方进入同一个世界（worldId 相同）
+  ✅ 双方 worldId = couple-cpl_556c5bfa0582405a
+
+### 4 情侣B拥有独立世界（worldId 不同）
+  ✅ 情侣A couple-cpl_556c5bfa0582405a ≠ 情侣B couple-cpl_e6cc4b2f6349440f
+
+### 5 情侣A不能读取或修改情侣B的世界（改 worldId 也试）
+  ✅ 读 HTTP 403 NOT_MEMBER；写 HTTP 403 NOT_MEMBER
+
+### 6 A1 放置建筑
+  ✅ 在 22,10,5 放置石块（HTTP 200，revision 1106）
+
+### 7 A2 重新进入看到相同建筑
+  ✅ A2 读取世界，22,10,5 的方块 id = 3
+
+### 8 A2 拆除方块（拆除会话 → 到期 → 完成）
+  ✅ 会话 demo_couple-cpl_556c5bfa0582405a_u_f4d7349efb8c4d62_22_10_5_1796797044659（需 1.05s）→ 完成 HTTP 200
+
+### 9 A1 重新进入看到正确结果（方块已消失）
+  ✅ A1 读取世界，22,10,5 已经是空气
+
+### 10 双方同时向同一位置放置不同方块
+  ✅ 1 方成功，另一方被拒：OCCUPIED
+
+### 11 双方同时拆除同一方块
+  ✅ 1 方拆除成功，另一方被拒：EMPTY_CELL
+
+### 12 双方修改互不相关的方块均成功
+  ✅ 相距 7 格的两次修改都成功（revision 1816 / 1817）
+
+### 13 远处无关修改不会取消当前拆除
+  ✅ 远处 21,9,4 的无关修改（成功）没有取消当前拆除（session demo_couple-cpl_556c5bfa0582405a_u_0dc8700174e349bc_23_11_5_1796797049581）
+
+### 14 重复请求不会重复执行（幂等）
+  ✅ 重复请求返回 duplicate，revision 保持 1111
+
+### 15 提前提交拆除完成请求被拒绝
+  ✅ 需 1.05s 时立刻完成 → HTTP 409 REMOVAL_NOT_READY
+
+### 16 超远距离建造被拒绝
+  ✅ 在 15,4,0（离角色 12.0 格）建造 → HTTP 200 OUT_OF_REACH
+
+### 17 基岩不可破坏（也不可建造）
+  ✅ 拆除基岩 → HTTP 400 BEDROCK_LOCKED；在基岩上建造 → BEDROCK_LOCKED
+
+### 18 网络超时重试后状态一致
+  ✅ 首次请求客户端超时，重试返回 duplicate；世界最终只有 1 个方块（id 3）
+
+### 19 持久化失败时不返回虚假成功
+  ✅ 注入持久化故障 → HTTP 503 WORLD_STORE_UNAVAILABLE（revision 1113 → 1113，未返回成功）；故障期间该格方块 id = 3（注意：报错的同时区块数据仍落库了，服务端写入非原子）；服务端真值复核：故障格 22,11,6 = 3，新格 22,12,6 = 0；撤销故障后在 22,12,6 放置成功 → HTTP 200 applied
+
+### 22 游客存档不会污染正式世界
+  ✅ 游客写入 → HTTP 401 AUTH；正式世界 revision 保持 1114
+
+### 20 刷新 / 退出 / 服务重启后建筑仍存在
+  ✅ 放置于 23,11,6，重新读取世界仍在（id 6）
+
+### 21 解绑后原有会话失去访问权限
+  ✅ 解绑 HTTP 200；旧会话读世界 → HTTP 403 NOT_MEMBER
+
+### 1 游客世界正常试玩
+  ✅ 游客世界类型 local，点地寻路后从 (5.50,25.50) 移动到 (7.89,23.11)，#netState="游客试玩"
+
+### 3.1 双账号浏览器：两人各自看到同一个正式世界（并截图 HUD 网络状态）
+  ✅ 两个浏览器分别是 orbit-mxfl414o-a1@example.com / orbit-mxfl414o-a2@example.com，都看到 worldId=couple-cpl_556c5bfa0582405a；截图：D:\ai\orbit-game-20.3a\stage20.4a\screenshots\02-netstate-1.png, D:\ai\orbit-game-20.3a\stage20.4a\screenshots\04-world-after-build.png, D:\ai\orbit-game-20.3a\stage20.4a\screenshots\03-netstate-2.png
+- 清空本地测试库注册限流计数（auth_attempts）：成功
+- ✅ couple-flow.mjs（6260ms）
+- ✅ build-flow.mjs（4276ms）
+- ✅ coop-flow.mjs（4778ms）
+- ✅ life-flow.mjs（7133ms）
+- ✅ world-flow.mjs（2308ms）
+- ✅ pet-flow.mjs（3789ms）
+- ✅ farm-flow.mjs（58909ms）
+- ✅ engine3d-skeleton.mjs（741ms）
+- ✅ engine3d-world.mjs（536ms）
+- ✅ engine3d-jump.mjs（545ms）
+- ✅ engine3d-build-rules.mjs（271ms）
+- ✅ engine3d-camera.mjs（728ms）
+- ✅ engine3d-input.mjs（1869ms）
+- ✅ engine3d-demolition.mjs（210ms）
+- ✅ engine3d-materials.mjs（395ms）
+- ✅ engine3d-seams.mjs（263ms）
+- ✅ engine3d-bedrock.mjs（466ms）
+- ✅ engine3d-stage202b.mjs（460ms）
+- ✅ engine3d-stage202c.mjs（782ms）
+- ✅ orbit3-protocol.mjs（257ms）
+- ✅ orbit3-rules.mjs（749ms）
+- ✅ orbit3-rules-parity.mjs（280ms）
+
+明细已写入：D:\ai\orbit-game-20.3a\stage20.4a\logs\e2e-204a-1796797190814.json

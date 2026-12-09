@@ -1,5 +1,165 @@
 # 星轨空间交接说明
 
+## 2026-12-09 第 20.4A：服务端权威世界与情侣共享世界（**已部署生产**）
+
+- **状态**：**已上线**。当前版本
+  `795131ee-e155-4379-83e8-61183a64b4c4`（2026-12-09 15:26 CST，100% 流量），
+  **回滚目标 = `9557630f-322b-4caa-9a68-d1babc887db8`（20.3B-02）**。
+  上传包 17,689.45 KiB / gzip 12,609.60 KiB。
+- **生产 D1 已执行迁移** `db/20261209_orbit3_world_v2.sql`（**只执行一次**，纯新增列 / 索引 / 表，
+  无 DELETE / DROP，不改写既有行）：`orbit3_worlds` 7 列 → **12 列**，
+  新增 `orbit3_operations` / `orbit3_targets` / `orbit3_demolition_sessions`。
+  备份 `C:\Temp\orbit-backups\backup-pre-deploy-20.4a-20261209.sql`（6,667,400 B）。
+  **部署与迁移未向生产库写入任何一行数据**（users 19 / sessions 184 / world_maps 4 前后一致，
+  6 张 orbit3 表全部 0 行）。
+- **生产验收**：核验 **19/19**、浏览器（游客模式）**7/7**、回归 e2e **146/0**
+  （20.3A 51 + 20.3B 36 + 20.3B-01 25 + 20.3B-02 34）。
+  部署实录见 `stage20.4a/PRODUCTION-TEST-REPORT-204A.md`。
+  核验期发现并当场修复 1 处生产专属缺陷：`/api/orbit3/position` 未登录曾返回 400
+  （body 校验先于鉴权）→ 改为**鉴权前置返回 401**（补回归断言 I8b，断言数 115 → 116）并热修重发。
+- **分支**：`feature/20.4a-authoritative-world`（自 `feature/20.3b02-playtest-fixes` @ `281c7e1` 切出）。
+  **PR #1~#4 至今全部 OPEN、未合并**，本阶段未做任何合并操作。
+- **本阶段主题**：把「本地单人三维世界」升级为**服务端权威、可持久化、双方共享**的情侣世界；
+  并修掉审计发现的越权洞、并发覆盖与幂等缺口。
+- **交付文档**（全部在 `stage20.4a/`）：
+  `REPORT-204A.md`（总报告）、`ARCHITECTURE-204A.md`、`WORLD-SCHEMA.md`、`WORLD-PROTOCOL.md`、
+  `MIGRATION-PLAN-204A.md`、`SECURITY-REPORT-204A.md`、`E2E-REPORT-204A.md`、
+  `PERFORMANCE-REPORT-204A.md`、`CONTRACT-BRIEF.md`、`BASELINE-204A.md`。
+- **新增源码**：
+  - `src/orbit3-protocol.mjs`（**传输层契约**，客户端与服务端共同 import）：WorldCommand 形状、
+    反伪造字段、错误码全集、中文文案、批次上限（64 条 / 64 KB）。
+  - `src/orbit3-rules-core.mjs`（**共享建造规则核心**，~820 行纯逻辑）：客户端
+    `building/rules.mjs`（734 → 179 行薄封装）与服务端 `orbit3-rules.mjs` 共用同一套判定。
+  - `src/orbit3-world.mjs`（世界归属、生命周期、幂等、并发 CAS、拆除会话、限流）。
+  - `src/engine3d/world/{world-repository,local-provider,remote-provider}.mjs`
+    （统一数据访问边界；游客走本地、情侣走服务端，**共用同一套引擎**）。
+  - `db/20261209_orbit3_world_v2.sql`（迁移：orbit3_worlds 补 5 列 + 4 索引，
+    新增 orbit3_operations / orbit3_targets / orbit3_demolition_sessions）。
+- **关键设计**：
+  1. **归属一律服务端推导**：worldId = `couple-<coupleSpaceId>`，客户端传入的 `userId`/`coupleId`
+     一律 UNTRUSTED；跨情侣访问 → 403 NOT_MEMBER（实测）。
+  2. **先提交、后落地**：客户端只显示"正在提交"的预览，**收到权威确认**才写入本地世界；
+     服务端拒绝 → 撤销预览 + 显示真实中文原因；断网不伪装成已保存。
+  3. **两级 CAS**：逐格 `targetRevision`（`orbit3_targets`）+ 逐区块 `revision`；
+     `worldRevision` 退化为全局单调游标 → **远处无关方块变化不会取消当前合法的拆除/放置**。
+  4. **服务端长按拆除**：`/demolition/start` 发有限期会话 + 按方块类型的 `requiredSeconds`
+     （服务器时钟，不信客户端耗时）→ `/demolition/complete` 复检 → 才正式拆除。
+  5. **幂等**：`operationId` 世界内唯一；重复提交返回既有结果不重复执行；同 id 不同内容 → 拒绝。
+- **修掉的审计漏洞**：
+  - `orbit3-api.mjs` 原 `if (world.coupleId && world.coupleId !== coupleId) return NOT_MEMBER;`
+    在 `couple_id` 为 NULL 时短路跳过校验 → **任意情侣可读写任何无主世界**（worldId 由客户端指定）。
+  - `ensureOrbit3World` 的 `ON CONFLICT ... DO UPDATE SET couple_id=COALESCE(...)` → **世界归属可被改写
+    （实测发生"情侣B 劫持情侣A 的世界"）**；现改为 `ON CONFLICT(id) DO NOTHING` + 回读校验归属。
+  - 未登录 `POST /api/orbit3/build` 曾返回 400（请求体校验先于鉴权）→ 现**鉴权前置，返回 401**；
+    同口径的 `/api/orbit3/position` 在**生产核验时**才发现也是先解析请求体 → 已一并改为鉴权前置。
+  - 请求体顶层从不经过反伪造校验 → 现顶层与每条命令**都过 `validateBatchEnvelope`**。
+- **性能**（本地软渲染口径，见 `PERFORMANCE-REPORT-204A.md`）：情侣模式 fps 190 / drawCalls 11 /
+  三角面 76,770 / 区块 4 / 堆 48.2 MB；P95 帧时 1.9 ms；放置往返平均 632 ms；
+  `GET /api/orbit3/world` 载荷 22,195 B；**无每帧写 D1**（位置上报 2 s 一次）。
+- **验收数字**（本地 / 独立测试库 8788）：
+  - **单元测试 22 个文件 1723 条断言全绿**（新增：orbit3-world 116、orbit3-rules 125、
+    orbit3-rules-parity 121、orbit3-protocol 87、engine3d-204a-provider 72）。
+  - **双账号验收 24 条**（`test/engine3d-204a-e2e.mjs`，真实 HTTP + 真实浏览器）：
+    未登录 401、跨情侣读/写 403、双方同世界、双方独立世界、A1 放置 → A2 重新进入可见 →
+    A2 拆除 → A1 重新进入可见、同格并发只有一方落地、无关目标并发双方都成功、
+    远处无关修改不取消当前拆除、重复请求不重复执行、提前提交拆除被拒、超距被拒、
+    基岩不可破坏、超时重试状态一致、持久化失败不返回虚假成功、解绑后失去访问权限、
+    游客存档不污染正式世界、服务重启后建筑仍在。
+  - **并发压测**：同目标冲突 100 组有效迭代（恰好一方落地 100/100，双方都落地 0）；
+    独立目标并发 100 组（双方都成功 100/100）；幂等 50 组（duplicate 50/50）。
+  - **回归**：20.3A 51/0、20.3B 36/0、20.3B-01 25/0、20.3B-02 34/0；
+    业务 flow 套件（build/couple/life/world/pet/farm）在测试库全部通过
+    —— 其中 `test/farm-flow.mjs` 长期失败（ECONNRESET）本阶段已修复测试基建。
+- **残留信任边界（必须如实告知）**：
+  1. 角色位置仍由客户端上报，服务端只做速度 / 连续性 / 越界校验，**没有服务端移动模拟**；
+  2. 生产登录由上游 `waimai-web.pages.dev` 代理，**"生产会话能否被 Worker 校验"在仓库内无法自证**；
+     生产 `couple_spaces` 现为 0 行（无任何真实情侣关系），**本次部署未创建任何生产测试数据** →
+     情侣世界的**生产双账号验收尚未执行**，需产品负责人用两个真实账号补做；
+  3. 极端争用下逐区块 CAS 重试 5 次仍可能 409；
+  4. **未做真机验收**（触控 / 帧率 / 内存无真机结论），全部为 Playwright 模拟。
+- **下一步**：本阶段**已部署生产**，停在「已上线 + 待真实账号补测」状态。
+  待办：① 用两个真实账号在生产跑一次双账号验收（双方同世界 → 一方放置 → 另一方重进可见 →
+  拆除 → 重进可见）；② 合并 PR #1→#2→#3→#4→#5；
+  ③ 生产迁移 `db/20261209_orbit3_world_v2.sql` **已经执行过，不要再跑**。
+
+## 2026-12-09 第 20.3B-02：【独立试玩】六项 Bug 修复（**已部署生产**，先读这一节）
+
+- **生产状态**：**已上线**。当前版本
+  `9557630f-322b-4caa-9a68-d1babc887db8`（2026-12-09 10:19:47 CST，100% 流量），
+  **回滚目标 = `cccf348a-1d9c-4dff-9afa-9cedfd69b83c`（20.3B）**。
+  本次**一并上线 20.3B-01**（拆除系统专项修复，同一分支链）。上传包 17,557.44 KiB / gzip 12,585.27 KiB；
+  **零 D1 迁移**，部署前后生产库行数完全一致（未写数据）；备份
+  `C:\Temp\orbit-backups\backup-pre-deploy-20.3b02-20261209.sql`。
+- **生产验收**：**生产核验 24/24**（engine3d.js 881,759 B 与本地逐字节一致）；
+  **生产 e2e 34/0 + 51/0 + 36/0 + 25/0 = 146 项全绿**；六个 bug 在生产逐条确认通过。
+  部署实录见 `stage20.3b-02/PRODUCTION-TEST-REPORT.md`。
+
+- **本阶段主题**：在生产环境游客测试世界独立试玩发现的六个可复现问题，全部定位到源码根因并修复。
+- **六个根因（详见 `stage20.3b-02/REPORT-203B02.md` 第二节）**：
+  1. **模式与工具是两份状态**（`engine.modes.mode` 与 `build.tool` 各写各的）→
+     「拆除→交互→建造→点方块」时模式已被改写而工具仍是 `remove` → 状态分叉，报"不在拆除模式"。
+  2. **UI 自行维护高亮**：引擎先发 `op-state`(tool=remove) 再发 `op-mode`(mode=demolish)，
+     `op-mode` 把工具栏高亮改回"放置" → 建造与拆除同时高亮、右侧按钮与工具栏不同步。
+  3. **紧凑横屏布局冲突**：`#hotbar`/`#buildPanel` 居中 + 右侧四键横排 276px → 844×390 下互相遮挡
+     （390×844 实测 `#hudActions×#joyBase` 重叠 **3168 px²**）。
+  4. **落落页隐藏后仍占文档流**（`#landing` 的 `display:flex` 盖过 UA 的 `[hidden]{display:none}`）
+     → 390px 高视口 document 实际 496px，触屏拖动连带滚动。
+  5. **拾取口径分叉**：`pickBuildTarget` 固定 `hitLiquid:true` → 水面永远先被命中，
+     水后的方块点不到 → "偶发拆不掉"；且口径写在三个调用点，规则层管不住。
+  6. **three r186+ 移除 `PCFSoftShadowMap` 常量** → 首次阴影渲染打印兼容性警告。
+- **主要修复**：
+  1. **唯一操作状态源**：新增 `op-state` 事件 + `engine._applyOperation({mode,tool,reason})` 唯一写入口
+     + `_normalizeToolForMode()`（demolish→remove；build 且 tool=remove→place）；
+     `setBuildMode/toggleBuildMode/setBuildTool/setBuildBlock/rotateBuild` 全部改走该入口。
+  2. **HUD 只读状态**：`hud.setOperationState()` 统一驱动高亮；`setOpMode()` 只改徽标与右侧动作按钮；
+     快捷栏点击不再自行 toggle / 自行进建造模式。
+  3. **紧凑横屏 HUD**：≤480px 高时右侧四键改竖排（视觉自下而上），快捷栏与建造面板锚定在
+     摇杆与操作键之间的空白带；`body.in-game` 全屏不滚动；补全竖屏媒体查询（置于紧凑横屏块之后，
+     修掉"前部竖屏块被后部基础规则覆盖"的隐性缺陷）。
+  4. **拾取用途下沉规则层**：`PICK_PURPOSE` + `hitLiquidForPurpose()` —— **REMOVE 用途强制不把水当命中面**，
+     调用方绕不过；三处调用统一传 `tool`。
+  5. **输入层订阅操作模式**：模式切换即结束长按（`mode-exit` / `modal-open`）并**作废手势**，
+     抬手不再发"迟到的拆除请求"；第一/三人称统一走 `_aimNdc()`。
+  6. **渲染兼容**：`THREE.PCFSoftShadowMap` → `THREE.PCFShadowMap`（three 官方回退目标，视觉等价）。
+- **验收**：单元测试 18 个文件 **1301 条断言全绿**；e2e 新套件 `test/engine3d-203b02-e2e.mjs` **34/0**
+  （50 轮模式切换、5 种视口布局、第一·三人称放置拆除、移动端点按/长按/拖动）；
+  回归 `engine3d-build-e2e` **51/0**、`engine3d-203b-e2e` **36/0**、`engine3d-203b01-e2e` **25/0**、
+  `engine3d-203b-shots` **9/0**。报告见 `stage20.3b-02/REPORT-203B02.md`。
+- **状态**：**已部署生产**（见上）。分支 `feature/20.3b02-playtest-fixes`，
+  基于 `feature/20.3b01-demolition-fix`。
+- **未改动**：距离限制（放置 5 / 拆除 4 / 交互 2）、基岩保护、碰撞与视线判定**原样保留**；
+  存档格式仍 `orbit3d-world/v1`，**无新增 D1 迁移**。
+- **遗留**：**未做真机测试**（全部为模拟视口 + 合成 PointerEvent）；服务端 3D 校验端点仍未接客户端。
+
+## 2026-12-09 第 20.3B-01：方块拆除系统专项修复（**未部署生产**，先读这一节）
+
+- **本阶段主题**：玩家反馈「方块有时能拆、有时不能拆」→ 直接查源码、复现、修复、回归。
+  15 条排查项已逐条核对，核心根因是**视线判定自身的假阳性**：
+  遮挡射线从**角色脚底**出发，角色站在 1 格台阶/方块上时射线钻进**自己脚下的支撑块**
+  → 身边所有地面方块被判 `OCCLUDED`「目标被挡住了」→ **长按拆除永远点不动**。
+- **主要修复**：
+  1. `isOccluded()` 改为**眼高起点**（+1.55）+ **忽略角色同一竖直列** + 视线终点取目标格内最近可见点
+     + 射线起始格不参与命中；客户端 `building/rules.mjs` 与服务端 `src/orbit3-rules.mjs` **逐行同算法**
+     （另有 5 场景跨实现一致性哨兵测试）。
+  2. **拆除目标锁定**：长按即锁定 `{cell, blockId, revision}`，`tick()` 内**不做任何射线检测**；
+     新增取消理由 `camera-move` / `pinch` / `modal-open` / `target-modified` / `lost-sight` / `mode-blocked`。
+  3. **进度 100% 后只提交一次**：`session.removeLocked({cell, expectedBlockId})`（跳过距离/视线复算，
+     但校验 id 一致、不可破坏硬拒）—— 修掉「进度满了却拆不掉」。
+  4. **移动端手势冲突**：长按容差 12px 与拖动阈值 10px **解耦**；鼠标右键永远转镜头
+     （此前右键被误判双指）；输入层尊重引擎返回值，不误杀别人的长按。
+  5. **幽灵来源不是方块而是装饰**：草/树不检查支撑块且编辑后不重建 → 挖掉支撑块后悬空；
+     已按 world 数据过滤 + 编辑后按需重建（方块网格与碰撞本就同源，无隐形碰撞）。
+  6. **失败必有提示**：距离太远 / 被遮挡 / 不可破坏 / 交互模式 / 世界同步中 / 目标已被改动。
+  7. **开发调试面板**：`src/engine3d/engine/demolition-debug.mjs`，**仅 `?debug=1` 挂载**，
+     生产默认不存在（e2e 有断言）。
+- **验收**：单元测试 16 个文件 **1014 条断言全绿**；
+  e2e 新套件 `test/engine3d-203b01-e2e.mjs` **25/0**（含 **100 次合法拆除重复测试**）；
+  回归 `engine3d-build-e2e` **51/0**、`engine3d-203b-e2e` **36/0**。
+  报告见 `stage20.3b-01/REPORT-203B01.md` 与 `stage20.3b-01/E2E-REPORT-203B01.md`。
+- **状态**：**已部署生产** —— 与 20.3B-02 同一次发布上线（版本 `9557630f-322b-4caa-9a68-d1babc887db8`）。
+  分支 `feature/20.3b01-demolition-fix`，基于 `feature/20.3b-build-fixes`。
+- **遗留**：服务端 3D 校验端点仍未接客户端；拆除掉落尚未进背包；真机触屏容差待实机校准。
+
 ## 2026-12-09 第 20.3B：建造系统修复与操作体验重构，**已部署生产**（先读这一节）
 
 - **本阶段主题**：15 条规格全项落地 —— 跳跃五相位、镜头与建造解耦、统一距离限制、

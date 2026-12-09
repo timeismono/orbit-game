@@ -7,7 +7,7 @@
 //
 // 设计原则：
 //   1. 距离/遮挡一律用**服务端记录的角色位置** ctx.actor.position，
-//      绝不���用 cmd 里带的坐标。
+//      绝不使用 cmd 里带的坐标。
 //   2. 客户端上报的位置只能通过「速度约束」才被接受为新的
 //      服务端真值（反传送），见 validateActorPosition。
 //   3. 反伪造：命令体不得携带服务端字段（coupleId / dust / qty …），
@@ -16,14 +16,63 @@
 //      一律 BEDROCK_LOCKED。
 //   5. 所有可调参数取自 src/engine3d/config/tuning.mjs（TUNING）。
 //
+// ★ 20.4A-2b：**建造规则内核不再有两份实现**。
+//   本模块只保留「服务端职责」：反伪造、反传送、错误码映射、
+//   命令结构校验；所有**几何与判定**（距离、视线遮挡、六面依附、
+//   方块白名单、不可破坏、级联、角色占位、拆除耗时、旋转）一律
+//   委托给共享核心 src/orbit3-rules-core.mjs —— 客户端
+//   src/engine3d/building/rules.mjs import 的是**同一个文件**。
+//   跨实现一致性由 test/orbit3-rules-parity.mjs 逐场景守住。
+//
 // 本模块无 D1 依赖、无 three 依赖，可在 Node 中直接单测。
 // ============================================================
 
 import { TUNING } from "./engine3d/config/tuning.mjs";
-import { BLOCK, BLOCK_DEFS, isLiquid, isSolid } from "./engine3d/voxel/blocks.mjs";
+import { BLOCK, BLOCK_DEFS } from "./engine3d/voxel/blocks.mjs";
+import {
+  // —— 共享核心（客户端/服务端同一份实现）——
+  ACTOR_BODY_DEFAULTS,
+  ATTACH_DIRS,
+  BUILD_MESSAGES,
+  EYE_HEIGHT_FALLBACK,
+  NEUTRAL_CODES,
+  PICK_PURPOSE,
+  SUPPORT_DIRS,
+  bedrockLayerThickness,
+  canPlace,
+  canRemove,
+  canRotate,
+  cascadeRemoval,
+  cellCenter,
+  demolitionSecondsFor,
+  distanceToCell,
+  eyeOrigin,
+  hasNeighborSupport,
+  hasSupport,
+  hitLiquidForPurpose,
+  isBedrockBlock,
+  isBuildableBlock,
+  isIndestructibleBlock,
+  isLiquidBlock,
+  isOccluded,
+  isPrototypeShape,
+  isRotatableBlock,
+  nearestVisiblePoint,
+  normalizeRotation,
+  pickCell,
+  pickPurposeForTool,
+  pickRayOptions,
+  raycastCells,
+  raycastIgnore,
+  registerIndestructible,
+  unregisterIndestructible,
+  withinReach,
+  actorCells,
+  actorOverlapsCell
+} from "./orbit3-rules-core.mjs";
 
-/** 服务端支持的命令类型。 */
-export const ORBIT3_OPS = Object.freeze(["place", "remove", "interact"]);
+/** 服务端支持的命令类型（传输层 placeBlock/removeBlock/rotateBlock 由 provider 层转换）。 */
+export const ORBIT3_OPS = Object.freeze(["place", "remove", "interact", "rotate"]);
 
 /** 命令体中禁止出现的字段（客户端自报的服务端事实 → 反伪造）。 */
 export const ORBIT3_FORBIDDEN_FIELDS = Object.freeze([
@@ -46,10 +95,34 @@ export const ORBIT3_CODES = Object.freeze({
   OCCLUDED: "OCCLUDED",
   TELEPORT: "TELEPORT",
   ACTOR_POSITION_UNKNOWN: "ACTOR_POSITION_UNKNOWN",
-  WORLD_STORE_UNAVAILABLE: "WORLD_STORE_UNAVAILABLE"
+  WORLD_STORE_UNAVAILABLE: "WORLD_STORE_UNAVAILABLE",
+  // —— 20.4A-2b 新增（共享核心的中性码映射）——
+  NO_SUPPORT: "NO_SUPPORT",
+  ACTOR_OCCUPIED: "ACTOR_OCCUPIED",
+  LIQUID: "LIQUID",
+  NOT_SOLID: "NOT_SOLID",
+  // 契约 §3：同一格被改动 -> TARGET_CONFLICT（与传输层 orbit3-protocol.mjs 同名）
+  TARGET_CONFLICT: "TARGET_CONFLICT"
 });
 
-/** 默认文案。 */
+/** 中性码（共享核心）-> 服务端错误码。两端判定同源，只是文案/协议码不同。 */
+export const NEUTRAL_TO_SERVER_CODE = Object.freeze({
+  [NEUTRAL_CODES.INVALID]: ORBIT3_CODES.INVALID_TARGET,
+  [NEUTRAL_CODES.BLOCK_NOT_BUILDABLE]: ORBIT3_CODES.BLOCK_NOT_ALLOWED,
+  [NEUTRAL_CODES.OUT_OF_BOUNDS]: ORBIT3_CODES.OUT_OF_BOUNDS,
+  [NEUTRAL_CODES.PROTECTED]: ORBIT3_CODES.BEDROCK_LOCKED,
+  [NEUTRAL_CODES.INDESTRUCTIBLE]: ORBIT3_CODES.BEDROCK_LOCKED,
+  [NEUTRAL_CODES.OCCUPIED]: ORBIT3_CODES.OCCUPIED,
+  [NEUTRAL_CODES.EMPTY]: ORBIT3_CODES.EMPTY_CELL,
+  [NEUTRAL_CODES.LIQUID]: ORBIT3_CODES.LIQUID,
+  [NEUTRAL_CODES.NOT_SOLID]: ORBIT3_CODES.NOT_SOLID,
+  [NEUTRAL_CODES.NO_SUPPORT]: ORBIT3_CODES.NO_SUPPORT,
+  [NEUTRAL_CODES.OUT_OF_REACH]: ORBIT3_CODES.OUT_OF_REACH,
+  [NEUTRAL_CODES.OCCLUDED]: ORBIT3_CODES.OCCLUDED,
+  [NEUTRAL_CODES.ACTOR_OCCUPIED]: ORBIT3_CODES.ACTOR_OCCUPIED
+});
+
+/** 默认文案（全部中文，客户端可直接展示）。 */
 const MESSAGES = Object.freeze({
   [ORBIT3_CODES.INVALID_COMMAND]: "命令格式非法",
   [ORBIT3_CODES.UNTRUSTED]: "命令携带了不允许自报的数据",
@@ -64,11 +137,35 @@ const MESSAGES = Object.freeze({
   [ORBIT3_CODES.OCCLUDED]: "目标被挡住了",
   [ORBIT3_CODES.TELEPORT]: "位置校验失败（速度超出合理范围）",
   [ORBIT3_CODES.ACTOR_POSITION_UNKNOWN]: "服务端尚未记录角色位置",
-  [ORBIT3_CODES.WORLD_STORE_UNAVAILABLE]: "服务端世界数据暂不可用"
+  [ORBIT3_CODES.WORLD_STORE_UNAVAILABLE]: "服务端世界数据暂不可用",
+  [ORBIT3_CODES.NO_SUPPORT]: "缺少支撑（需贴靠已有方块）",
+  [ORBIT3_CODES.ACTOR_OCCUPIED]: "这个位置站着人",
+  [ORBIT3_CODES.LIQUID]: "水域不可拆除",
+  [ORBIT3_CODES.NOT_SOLID]: "该方块不可拆除",
+  [ORBIT3_CODES.TARGET_CONFLICT]: "目标已被改动，请刷新后重试",
+  // —— API 层错误码（src/orbit3-api.mjs）——
+  AUTH: "请先登录",
+  NOT_MEMBER: "匹配之后才能一起布置",
+  CONFLICT: "世界已被别人改动，请刷新后重试",
+  REMOVAL_NOT_READY: "拆除进行中，还没到拆除时间",
+  WORLD_NOT_FOUND: "找不到这个世界",
+  METHOD: "不支持的请求",
+  LARGE: "内容太长",
+  BAD_JSON: "无法读取请求内容",
+  SERVER: "服务端处理失败"
 });
 
 function fail(code, message) {
   return { ok: false, code, message: message || MESSAGES[code] || "校验失败" };
+}
+
+/**
+ * 带「中性码」的失败结果。
+ * 服务端错误码面向安全语义（如 BEDROCK_LOCKED），中性码面向**跨端一致性对比**
+ * （与客户端规则的 code 同名空间），两者同时返回，互不替代。
+ */
+function failNeutral(code, neutral, message) {
+  return { ok: false, code, neutral, message: message || MESSAGES[code] || "校验失败" };
 }
 
 /** 错误码 -> 文案（供 API 层复用）。 */
@@ -89,128 +186,96 @@ export function isUntrustedPayload(obj) {
   return false;
 }
 
-/** 目标格中心点。 */
-export function cellCenter(cell) {
-  return { x: cell.x + 0.5, y: cell.y + 0.5, z: cell.z + 0.5 };
+/**
+ * 服务端版体素 DDA 射线（**直接复用共享核心**，与客户端同算法）。
+ * @param {{get:(x:number,y:number,z:number)=>number}} world
+ * @param {{x:number,y:number,z:number}} origin 起点（眼高）
+ * @param {{x:number,y:number,z:number}} direction 方向（无需归一）
+ * @param {number} maxDistance
+ * @param {{hitLiquid?:boolean, limit?:number, ignore?:Set<string>, ignoreColumn?:{x:number,z:number}}} [opts]
+ */
+export function serverRaycast(world, origin, direction, maxDistance, opts = {}) {
+  if (!world || typeof world.get !== "function" || !origin) return [];
+  return raycastCells(world, origin, direction, maxDistance, {
+    hitLiquid: !!opts.hitLiquid,
+    limit: Number.isFinite(opts.limit) ? opts.limit : 256,
+    ignore: opts.ignore instanceof Set ? opts.ignore : null,
+    ignoreColumn: opts.ignoreColumn || null
+  });
 }
 
-/** 角色位置 -> 格中心距离（垂直方向带权重），语义同客户端 rules.mjs。 */
-export function distanceToCell(origin, cell, verticalWeight = TUNING.range.verticalWeight) {
-  if (!origin || !cell) return Infinity;
-  if (!Number.isFinite(origin.x) || !Number.isFinite(origin.y) || !Number.isFinite(origin.z)) {
-    return Infinity;
-  }
-  const c = cellCenter(cell);
-  const weight = Number.isFinite(verticalWeight) ? verticalWeight : 1;
-  return Math.hypot(c.x - origin.x, (c.y - origin.y) * weight, c.z - origin.z);
-}
+// —— 以下均为共享核心的直接再导出（服务端与客户端同一份实现）——
+export {
+  ACTOR_BODY_DEFAULTS,
+  ATTACH_DIRS,
+  BUILD_MESSAGES,
+  EYE_HEIGHT_FALLBACK,
+  NEUTRAL_CODES,
+  PICK_PURPOSE,
+  SUPPORT_DIRS,
+  bedrockLayerThickness,
+  canPlace,
+  canRemove,
+  canRotate,
+  cascadeRemoval,
+  cellCenter,
+  distanceToCell,
+  eyeOrigin,
+  hasNeighborSupport,
+  hasSupport,
+  hitLiquidForPurpose,
+  isOccluded,
+  nearestVisiblePoint,
+  normalizeRotation,
+  pickCell,
+  pickPurposeForTool,
+  pickRayOptions,
+  raycastIgnore,
+  registerIndestructible,
+  unregisterIndestructible,
+  withinReach,
+  actorCells,
+  actorOverlapsCell
+};
 
-/** 该方块 id 是否是玩家可放置的方块（服务端白名单）。 */
+/**
+ * 该方块 id 是否是玩家可放置的方块（服务端白名单 = 共享核心白名单）。
+ */
 export function isPlaceableBlock(blockId) {
-  const id = Number(blockId);
-  if (!Number.isInteger(id)) return false;
-  const def = BLOCK_DEFS[id];
-  if (!def) return false;
-  if (!def.solid || def.liquid) return false;
-  if (def.previewOnly) return false;
-  if (def.indestructible === true) return false;
-  if (def.bedrock === true) return false;
-  if (def.editable === false) return false;
-  return true;
+  return isBuildableBlock(blockId);
 }
 
 /** 该方块 id 是否为基岩（含通用不可破坏判定）。 */
 export function isBedrockId(blockId) {
-  const id = Number(blockId);
-  if (id === BLOCK.BEDROCK) return true;
-  const def = BLOCK_DEFS[id];
-  return !!(def && def.bedrock === true);
+  return isBedrockBlock(blockId);
 }
 
 /** 该方块 id 是否不可破坏（通用标记，兼容后续扩展）。 */
 export function isIndestructibleId(blockId) {
-  const id = Number(blockId);
-  if (id === BLOCK.BEDROCK) return true;
-  const def = BLOCK_DEFS[id];
-  return !!(def && def.indestructible === true);
+  return isIndestructibleBlock(blockId);
 }
 
-// ------------------------------------------------------------
-// 服务端版体素 DDA 射线（语义与客户端 building/picker.mjs 一致）
-// ------------------------------------------------------------
+/** 该方块 id 是否为原型形态（半高板/楔形/台阶：可拆但不可建造）。 */
+export function isPrototypeBlockId(blockId) {
+  return isPrototypeShape(blockId);
+}
 
-/**
- * 沿主轴步进的 DDA 射线，返回经过的格子直到命中第一个实体格。
- * @param {{get:(x:number,y:number,z:number)=>number}} world
- * @param {{x:number,y:number,z:number}} origin 起点（脚底）
- * @param {{x:number,y:number,z:number}} direction 方向（无需归一）
- * @param {number} maxDistance
- * @param {{hitLiquid?:boolean, limit?:number}} [opts]
- */
-export function serverRaycast(world, origin, direction, maxDistance, opts = {}) {
-  const hitLiquid = !!opts.hitLiquid;
-  const limit = Number.isFinite(opts.limit) ? opts.limit : 256;
-  const cells = [];
-  if (!world || typeof world.get !== "function" || !origin) return cells;
-  const len = Math.hypot(direction.x, direction.y, direction.z) || 1;
-  const dx = direction.x / len, dy = direction.y / len, dz = direction.z / len;
-  let x = Math.floor(origin.x), y = Math.floor(origin.y), z = Math.floor(origin.z);
-  const stepX = dx > 0 ? 1 : -1, stepY = dy > 0 ? 1 : -1, stepZ = dz > 0 ? 1 : -1;
-  const tDeltaX = dx !== 0 ? Math.abs(1 / dx) : Infinity;
-  const tDeltaY = dy !== 0 ? Math.abs(1 / dy) : Infinity;
-  const tDeltaZ = dz !== 0 ? Math.abs(1 / dz) : Infinity;
-  const fracX = origin.x - x, fracY = origin.y - y, fracZ = origin.z - z;
-  let tMaxX = dx !== 0 ? (dx > 0 ? 1 - fracX : fracX) * tDeltaX : Infinity;
-  let tMaxY = dy !== 0 ? (dy > 0 ? 1 - fracY : fracY) * tDeltaY : Infinity;
-  let tMaxZ = dz !== 0 ? (dz > 0 ? 1 - fracZ : fracZ) * tDeltaZ : Infinity;
-  let nx = 0, ny = 0, nz = 0, t = 0;
-  for (let i = 0; i < limit; i += 1) {
-    const id = world.get(x, y, z);
-    const solid = id !== BLOCK.AIR && (isSolid(id) || (hitLiquid && isLiquid(id)));
-    cells.push({ x, y, z, nx, ny, nz, t, blockId: id, solid });
-    if (solid) return cells;
-    if (tMaxX < tMaxY && tMaxX < tMaxZ) {
-      x += stepX; t = tMaxX; tMaxX += tDeltaX; nx = -stepX; ny = 0; nz = 0;
-    } else if (tMaxY < tMaxZ) {
-      y += stepY; t = tMaxY; tMaxY += tDeltaY; nx = 0; ny = -stepY; nz = 0;
-    } else {
-      z += stepZ; t = tMaxZ; tMaxZ += tDeltaZ; nx = 0; ny = 0; nz = -stepZ;
-    }
-    if (t > maxDistance) break;
-  }
-  return cells;
+/** 该方块 id 是否可旋转。 */
+export function isRotatableId(blockId) {
+  return isRotatableBlock(blockId);
+}
+
+/** 该方块 id 是否是液体。 */
+export function isLiquidId(blockId) {
+  return isLiquidBlock(blockId);
 }
 
 /**
- * 视线遮挡判定：从角色的「眼高」射向目标格中心，途中先撞到实体格 -> 遮挡。
- * 与客户端 building/rules.mjs 同语义：射线起点是眼高而不是脚底，
- * 否则角色站在台阶上时身边地面方块会被误判成被遮挡。
+ * 拆除该方块所需时长（秒）；Infinity 表示不可破坏。
+ * @param {number} blockId
  */
-export function isOccluded(world, origin, cell, opts = {}) {
-  if (!world || !origin || !cell) return false;
-  const c = cellCenter(cell);
-  const eye = Number.isFinite(opts.eyeHeight)
-    ? opts.eyeHeight
-    : (Number.isFinite(TUNING.camera?.follow?.targetHeight) ? TUNING.camera.follow.targetHeight : 1.55);
-  const ox = origin.x;
-  const oy = origin.y + eye;
-  const oz = origin.z;
-  let dx = c.x - ox;
-  let dy = c.y - oy;
-  let dz = c.z - oz;
-  const dist = Math.hypot(dx, dy, dz);
-  if (!(dist > 1e-6)) return false;
-  if (Number.isFinite(opts.maxDistance) && dist > opts.maxDistance) return false;
-  const len = dist || 1;
-  dx /= len; dy /= len; dz /= len;
-  const cells = serverRaycast(world, { x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }, dist + 1e-3, { limit: 256 });
-  for (let i = 0; i < cells.length; i += 1) {
-    const c2 = cells[i];
-    if (i === 0) continue;                                  // 起点所在格不算遮挡
-    if (c2.x === cell.x && c2.y === cell.y && c2.z === cell.z) return false;
-    if (c2.solid) return true;
-  }
-  return false;
+export function demolitionSecondsForId(blockId) {
+  return demolitionSecondsFor(blockId);
 }
 
 // ------------------------------------------------------------
@@ -263,18 +328,56 @@ export function validateActorPosition(claimed, actor, opts = {}) {
 // ------------------------------------------------------------
 
 /**
+ * 归一化目标格：接受 {target:{x,y,z}} 或扁平的 {x,y,z}。
+ */
+export function normalizeTarget(cmd) {
+  const src = (cmd && cmd.target && typeof cmd.target === "object") ? cmd.target : cmd;
+  if (!src) return null;
+  const x = Number(src.x), y = Number(src.y), z = Number(src.z);
+  if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(z)) return null;
+  return { x, y, z };
+}
+
+/**
+ * 把共享核心的中性判定结果映射成服务端错误码。
+ * @param {{ok:boolean, reason?:string, code?:string}} check
+ */
+export function neutralToServerFailure(check) {
+  const neutral = check.code || NEUTRAL_CODES.INVALID;
+  const code = NEUTRAL_TO_SERVER_CODE[neutral] || ORBIT3_CODES.INVALID_COMMAND;
+  return { ok: false, code, neutral, message: MESSAGES[code] || check.reason || "校验失败" };
+}
+
+/**
  * 校验一条 3D 建造/交互命令。
  *
+ * 判定顺序与**客户端完全一致**（共享核心 canPlace/canRemove/canRotate）：
+ *   放置：白名单 -> 整数格 -> 界内 -> 受保护层 -> 占用 -> 距离 -> 视线
+ *         -> 六面依附 -> 角色占位
+ *   拆除：整数格 -> 界内 -> 空 -> 水 -> 非实体 -> 不可破坏 -> 距离 -> 视线
+ *   旋转：整数格 -> 界内 -> 空 -> 水 -> 不可破坏 -> 可旋转 -> 距离
+ *
+ * 服务端额外保留的硬规则（客户端不适用）：
+ *   · 受保护层（基岩层，y < layerThickness）一律 BEDROCK_LOCKED。
+ *   · 放置基岩 / 拆除基岩一律 BEDROCK_LOCKED。
+ *   · 乐观锁：cmd.expectedTargetVersion 与 ctx.currentTargetVersion 不一致
+ *     -> TARGET_CONFLICT（契约 §3）。
+ *
  * @param {object} cmd 命令体：
- *   { op:"place"|"remove"|"interact",
- *     target:{x,y,z}, blockId?:number, position?:{x,y,z} }
+ *   { op:"place"|"remove"|"interact"|"rotate",
+ *     target:{x,y,z}, blockId?:number, rot?:number,
+ *     expectedTargetVersion?:number, position?:{x,y,z} }
  * @param {object} ctx 上下文：
  *   { world,                                  // 服务端世界真值（get/inBounds）
  *     actor:{ id, position, lastPosition, lastMoveAt, maxSpeed },
  *     range?:{place,remove,interact,verticalWeight},
  *     bedrock?:{layerThickness},
- *     now?:number }
- * @returns {{ok:true} | {ok:false, code:string, message:string}}
+ *     now?:number,
+ *     currentTargetVersion?:number,           // 服务端记录的目标格版本
+ *     requireLineOfSight?:boolean,            // 覆盖 TUNING 的视线要求（跨端一致性测试用）
+ *     ignore?:Set<string>,                    // 忽略格集合（依附判定）
+ *     actorBody?:{halfWidth:number,height:number} }
+ * @returns {{ok:true} | {ok:false, code:string, message:string, neutral?:string}}
  */
 export function validateOrbit3Command(cmd, ctx = {}) {
   if (!cmd || typeof cmd !== "object" || Array.isArray(cmd)) {
@@ -306,76 +409,111 @@ export function validateOrbit3Command(cmd, ctx = {}) {
     return fail(ORBIT3_CODES.OUT_OF_BOUNDS);
   }
 
-  // ---- 基岩硬拒 ----
+  // ---- 基岩层硬拒（受保护区域） ----
+  // 放置：直接拒绝（中性码 PROTECTED，与客户端 canPlace 的受保护层判定一致）。
+  // 拆除 / 旋转：交由共享核心先判（基岩会得到 INDESTRUCTIBLE），
+  //   只有在核心判定「本来可以拆」时才叠加层保护（中性码 PROTECTED）。
   const layerThickness = Number.isFinite(ctx.bedrock?.layerThickness)
     ? ctx.bedrock.layerThickness
     : TUNING.bedrock.layerThickness;
-  if (target.y < layerThickness) return fail(ORBIT3_CODES.BEDROCK_LOCKED);
-  const currentId = world.get(target.x, target.y, target.z);
-  if (isBedrockId(currentId) || isIndestructibleId(currentId)) {
-    return fail(ORBIT3_CODES.BEDROCK_LOCKED);
+  const inProtectedLayer = target.y < layerThickness;
+  if (inProtectedLayer && cmd.op === "place") {
+    return failNeutral(ORBIT3_CODES.BEDROCK_LOCKED, NEUTRAL_CODES.PROTECTED);
   }
 
-  // ---- 距离：用服务端真值位置 ----
+  // ---- 距离基准：服务端记录的角色位置（绝不用客户端上报的坐标） ----
   const range = ctx.range || TUNING.range;
   const verticalWeight = Number.isFinite(range.verticalWeight) ? range.verticalWeight : 1;
-  const maxDistance = Number.isFinite(range[cmd.op]) ? range[cmd.op] : TUNING.range[cmd.op];
   const origin = ctx.actor && ctx.actor.position ? ctx.actor.position : null;
   if (!origin) return fail(ORBIT3_CODES.ACTOR_POSITION_UNKNOWN);
   if (!Number.isFinite(origin.x) || !Number.isFinite(origin.y) || !Number.isFinite(origin.z)) {
     return fail(ORBIT3_CODES.ACTOR_POSITION_UNKNOWN);
   }
-  if (Number.isFinite(maxDistance)) {
-    const dist = distanceToCell(origin, target, verticalWeight);
-    if (dist > maxDistance) return fail(ORBIT3_CODES.OUT_OF_REACH);
+
+  // ---- 乐观锁：目标格版本（契约 §3：局部冲突检测） ----
+  const expectedVersion = Number(cmd.expectedTargetVersion);
+  if (Number.isFinite(expectedVersion) && Number.isFinite(ctx.currentTargetVersion)
+    && expectedVersion !== ctx.currentTargetVersion) {
+    return fail(ORBIT3_CODES.TARGET_CONFLICT, MESSAGES[ORBIT3_CODES.TARGET_CONFLICT]);
   }
 
-  // ---- 视线（拆除默认要求；放置按配置） ----
-  const requireLos = cmd.op === "remove"
-    ? TUNING.range.requireLineOfSightForRemove
-    : (cmd.op === "place" ? TUNING.range.requireLineOfSightForPlace : false);
-  if (requireLos && isOccluded(world, origin, target, { maxDistance })) {
-    return fail(ORBIT3_CODES.OCCLUDED);
-  }
+  /** 某个操作的最大可达距离（rotate 复用 place 的距离口径）。 */
+  const maxDistanceFor = (op) => {
+    const v = range[op];
+    if (Number.isFinite(v)) return v;
+    if (op === "rotate") {
+      return Number.isFinite(range.place) ? range.place : TUNING.range.place;
+    }
+    return TUNING.range[op];
+  };
 
-  // ---- 操作专属规则 ----
+  /**
+   * 是否要求视线通畅。
+   * 默认取 TUNING（拆除 true / 放置 false），ctx.requireLineOfSight 可显式覆盖
+   * （供跨端一致性测试与后续策略开关使用）。
+   */
+  const requireLineOfSightFor = (op) => {
+    if (typeof ctx.requireLineOfSight === "boolean") return ctx.requireLineOfSight;
+    if (op === "remove") return TUNING.range.requireLineOfSightForRemove;
+    if (op === "place") return TUNING.range.requireLineOfSightForPlace;
+    return false;
+  };
+
+  // ---- 操作专属规则（全部走共享核心，保证两端同源） ----
   if (cmd.op === "place") {
     const blockId = Number(cmd.blockId);
-    if (!isPlaceableBlock(blockId)) {
-      if (isBedrockId(blockId) || isIndestructibleId(blockId)) {
-        return fail(ORBIT3_CODES.BEDROCK_LOCKED);
-      }
-      return fail(ORBIT3_CODES.BLOCK_NOT_ALLOWED);
+    if (isBedrockId(blockId) || isIndestructibleId(blockId)) {
+      // 安全码 BEDROCK_LOCKED；中性码与客户端白名单判定一致（BLOCK_NOT_BUILDABLE）
+      return failNeutral(ORBIT3_CODES.BEDROCK_LOCKED, NEUTRAL_CODES.BLOCK_NOT_BUILDABLE);
     }
-    if (currentId !== BLOCK.AIR) return fail(ORBIT3_CODES.OCCUPIED);
-  } else if (cmd.op === "remove") {
-    if (currentId === BLOCK.AIR) return fail(ORBIT3_CODES.EMPTY_CELL);
+    const check = canPlace(world, target, blockId, {
+      origin,
+      maxDistance: maxDistanceFor("place"),
+      requireLineOfSight: requireLineOfSightFor("place"),
+      verticalWeight,
+      actors: ctx.actor ? [ctx.actor] : [],
+      actorBody: ctx.actorBody || null,
+      ignore: ctx.ignore || null
+    });
+    if (!check.ok) return neutralToServerFailure(check);
+    return { ok: true };
   }
 
+  if (cmd.op === "remove") {
+    const check = canRemove(world, target, {
+      origin,
+      maxDistance: maxDistanceFor("remove"),
+      requireLineOfSight: requireLineOfSightFor("remove"),
+      verticalWeight
+    });
+    if (!check.ok) return neutralToServerFailure(check);
+    // 受保护层：核心判定「本来可以拆」时才叠加层保护（基岩本身已由核心判为 INDESTRUCTIBLE）
+    if (inProtectedLayer) {
+      return failNeutral(ORBIT3_CODES.BEDROCK_LOCKED, NEUTRAL_CODES.PROTECTED);
+    }
+    return { ok: true };
+  }
+
+  if (cmd.op === "rotate") {
+    const check = canRotate(world, target, {
+      origin,
+      maxDistance: maxDistanceFor("rotate"),
+      verticalWeight
+    });
+    if (!check.ok) return neutralToServerFailure(check);
+    if (inProtectedLayer) {
+      return failNeutral(ORBIT3_CODES.BEDROCK_LOCKED, NEUTRAL_CODES.PROTECTED);
+    }
+    return { ok: true };
+  }
+
+  // ---- interact：只做距离校验（不改世界） ----
+  const interactDistance = maxDistanceFor("interact");
+  if (Number.isFinite(interactDistance)) {
+    const dist = distanceToCell(origin, target, verticalWeight);
+    if (dist > interactDistance) return fail(ORBIT3_CODES.OUT_OF_REACH);
+  }
   return { ok: true };
-}
-
-/** 归一化目标格：接受 {target:{x,y,z}} 或扁平的 {x,y,z}。 */
-export function normalizeTarget(cmd) {
-  const src = (cmd && cmd.target && typeof cmd.target === "object") ? cmd.target : cmd;
-  if (!src) return null;
-  const x = Number(src.x), y = Number(src.y), z = Number(src.z);
-  if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(z)) return null;
-  return { x, y, z };
-}
-
-/**
- * 拆除该方块所需时长（秒）；Infinity 表示不可破坏。
- * @param {number} blockId
- */
-export function demolitionSecondsForId(blockId) {
-  const def = BLOCK_DEFS[Number(blockId)];
-  if (!def) return TUNING.demolition.defaultSeconds;
-  if (def.indestructible === true) return TUNING.demolition.unbreakable;
-  const table = TUNING.demolition.seconds || {};
-  const s = table[def.id];
-  if (s === undefined) return TUNING.demolition.defaultSeconds;
-  return s;
 }
 
 export { BLOCK, BLOCK_DEFS };
