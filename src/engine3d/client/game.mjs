@@ -12,6 +12,7 @@ import { createInputManager } from "./input.mjs";
 import { createOrientationManager } from "./orientation.mjs";
 import { createHud } from "./hud.mjs";
 import { createDebugPanel } from "../engine/debug.mjs";
+import { createDemolitionDebugPanel } from "../engine/demolition-debug.mjs";
 import { BLOCK_IDS, blockDef } from "../voxel/index.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -81,6 +82,11 @@ async function enterWorld() {
   const hud = createHud(stage);
   hud.setCoupleInfo(coupleData);
   const debugPanel = createDebugPanel($("dbgMount"));
+  // 20.3B-01：拆除调试面板 —— **仅开发模式**挂载（?debug=1）。
+  // 正式生产环境不带该参数 → 面板根本不存在（默认隐藏）。
+  const devDebug = new URLSearchParams(location.search).get("debug") === "1";
+  const demolitionDebug = devDebug ? createDemolitionDebugPanel($("dbgMount")) : null;
+  if (demolitionDebug) demolitionDebug.toggle(true);
 
   let engine = null;
   let input = null;
@@ -96,6 +102,7 @@ async function enterWorld() {
     if (window.__orbit3d === engine) delete window.__orbit3d;
     hud.dispose();
     debugPanel.dispose();
+    if (demolitionDebug) demolitionDebug.dispose();
     location.href = "/";
   };
 
@@ -132,7 +139,10 @@ async function enterWorld() {
         if (type === "camera-mode") hud.setModeLabel({ follow: "跟随镜头", overhead: "俯视镜头", free: "自由镜头" }[payload.mode] || "");
         if (type === "context-lost") $("contextOverlay").hidden = false;
         if (type === "context-restored") { $("contextOverlay").hidden = true; hud.toast("画面已恢复", "info"); }
-        if (type === "tick") debugPanel.update(engine.debugSnapshot());
+        if (type === "tick") {
+          debugPanel.update(engine.debugSnapshot());
+          if (demolitionDebug) demolitionDebug.update(engine.demolitionDebug());
+        }
         if (type === "build-mode") {
           $("buildPanel").hidden = !payload.enabled;
           $("btnBuild").classList.toggle("on", !!payload.enabled);

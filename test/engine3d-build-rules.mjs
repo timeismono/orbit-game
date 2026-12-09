@@ -317,6 +317,86 @@ function makeWorld() {
 }
 
 // ============================================================
+// 20.3B-01：视线假阳性回归（站高处 / 台阶 / 矮墙）
+// 根因：射线从眼高射向「目标格中心」，角色站在 1 格高的方块上时，
+//       自己脚下那块支撑方块（同一竖直列）先被命中 -> 身边所有地面
+//       方块都被判 OCCLUDED -> 「有时能拆有时不能拆」。
+// 修法：① 忽略与角色同一竖直列（x 与 z 都相同）的格；
+//       ② 视线终点用目标格内离角色最近的那个点（钳制在 AABB 内）。
+// ============================================================
+{
+  // ① 站在 1 格高方块上 -> 斜前方地面方块可见且可拆
+  const stand = makeWorld();
+  stand.set(4, 0, 4, BLOCK.STONE, true);      // 角色脚下的支撑方块（同一列）
+  stand.set(5, 0, 5, BLOCK.STONE, true);      // 斜前方一格的地面方块（拆除目标）
+  stand.set(4, 1, 4, BLOCK.STONE, true);      // 角色头顶（同一列，不该遮挡）
+  const feet = { x: 4.5, y: 1, z: 4.5 };
+  ok("站高处：斜前方地面方块不判遮挡",
+    isOccluded(stand, feet, { x: 5, y: 0, z: 5 }) === false);
+  const standRemove = canRemove(stand, { x: 5, y: 0, z: 5 }, { origin: feet, requireLineOfSight: true });
+  ok("站高处：斜前方地面方块可拆", standRemove.ok === true, JSON.stringify(standRemove));
+
+  // ② 脚下正下方那块（先抵达目标格）视为可见可拆
+  const under = canRemove(stand, { x: 4, y: 0, z: 4 }, { origin: feet, requireLineOfSight: true });
+  ok("站高处：脚下正下方的方块可拆", under.ok === true, JSON.stringify(under));
+
+  // ③ 不同列的墙仍然遮挡（不得因放宽规则导致穿墙拆除）
+  const wall = makeWorld();
+  wall.set(4, 0, 4, BLOCK.STONE, true);      // 角色脚下的支撑方块（同一列）
+  wall.set(6, 0, 4, BLOCK.STONE, true);      // 挡在中间 different 列的墙
+  wall.set(6, 1, 4, BLOCK.STONE, true);
+  wall.set(7, 0, 4, BLOCK.STONE, true);      // 墙后的目标
+  const blocked = canRemove(wall, { x: 7, y: 0, z: 4 }, { origin: feet, requireLineOfSight: true });
+  ok("站高处：不同列的墙仍然遮挡",
+    isOccluded(wall, feet, { x: 7, y: 0, z: 4 }) === true);
+  ok("站高处：穿墙拆除被拒（OCCLUDED）",
+    blocked.ok === false && blocked.code === "OCCLUDED", JSON.stringify(blocked));
+  // 同一列的支撑方块不参与遮挡判定（站高处时脚下那列不再是障碍）
+  ok("站高处：同一列的支撑方块不算遮挡",
+    isOccluded(wall, feet, { x: 4, y: 0, z: 4 }) === false);
+
+  // 同一列的高墙不遮挡（角色贴着它站，拆它自己那一列的目标）
+  const column = makeWorld();
+  column.set(4, 0, 4, BLOCK.STONE, true);
+  column.set(4, 1, 4, BLOCK.STONE, true);
+  column.set(4, 0, 5, BLOCK.STONE, true);
+  ok("同一列的方块不算遮挡",
+    isOccluded(column, feet, { x: 4, y: 0, z: 5 }) === false);
+
+  // ignoreColumn=false 时恢复旧口径（整列实体都算遮挡）
+  const strict = isOccluded(column, feet, { x: 4, y: 0, z: 5 }, { ignoreColumn: false });
+  ok("ignoreColumn=false 时同列实体也算遮挡", strict === true);
+}
+
+// ============================================================
+// 20.3B-01：可拆白名单复核（逐 id）
+// 结论：
+//   grass/dirt/stone/sand/plank/snow/farmland_dry/farmland_wet/
+//   stone_brick/moss_rock/stone_path/grass_slope/stone_steps -> 可拆
+//   water -> LIQUID（不可拆）；air -> EMPTY（不可拆）；bedrock -> INDESTRUCTIBLE
+// ============================================================
+{
+  const removable = [
+    BLOCK.GRASS, BLOCK.DIRT, BLOCK.STONE, BLOCK.SAND, BLOCK.PLANK,
+    BLOCK.SNOW, BLOCK.FARMLAND_DRY, BLOCK.FARMLAND_WET,
+    BLOCK.STONE_BRICK, BLOCK.MOSS_ROCK,
+    BLOCK.STONE_PATH, BLOCK.GRASS_SLOPE, BLOCK.STONE_STEPS
+  ];
+  for (const id of removable) {
+    const w = makeWorld();
+    w.set(4, 1, 4, id, true);
+    const r = canRemove(w, { x: 4, y: 1, z: 4 }, { origin: { x: 4.5, y: 1, z: 4.5 } });
+    ok(`普通方块 ${id} 可拆`, r.ok === true, JSON.stringify(r));
+  }
+  const w2 = makeWorld();
+  w2.set(4, 1, 4, BLOCK.WATER, true);
+  ok("水体不可拆（LIQUID）",
+    canRemove(w2, { x: 4, y: 1, z: 4 }).code === "LIQUID");
+  ok("空格不可拆（EMPTY）",
+    canRemove(w2, { x: 5, y: 1, z: 4 }).code === "EMPTY");
+}
+
+// ============================================================
 // 不可破坏方块（基岩）
 // ============================================================
 {

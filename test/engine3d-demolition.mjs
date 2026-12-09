@@ -104,7 +104,7 @@ function makeWorld() {
   }
 }
 
-// ---------- 目标切换：先取消旧的 ----------
+// ---------- 目标锁定（20.3B-01）：换目标不改变已锁定的目标 ----------
 {
   const seen = [];
   const tracker = new DemolitionTracker({
@@ -112,9 +112,77 @@ function makeWorld() {
     onCancel: (reason) => seen.push(reason)
   });
   tracker.begin({ x: 1, y: 2, z: 3 }, BLOCK.STONE, 1.05);
+  tracker.tick(0.3);
+  const progressBefore = tracker.progress;
+  // 射线重算得到新目标 -> 不得改变锁定目标，也不得重置进度
+  const switched = tracker.begin({ x: 2, y: 2, z: 3 }, BLOCK.STONE, 1.05);
+  ok("锁定模式下换目标被拒绝", switched === false);
+  ok("锁定模式下换目标不触发取消", seen.length === 0);
+  ok("锁定模式下目标保持不变", tracker.target.cell.x === 1);
+  ok("锁定模式下进度不重置", Math.abs(tracker.progress - progressBefore) < 1e-9);
+  // 同格重复 begin 也不得重置进度
+  const again = tracker.begin({ x: 1, y: 2, z: 3 }, BLOCK.STONE, 1.05);
+  ok("同格重复 begin 被拒绝", again === false);
+  ok("同格重复 begin 进度不重置", Math.abs(tracker.progress - progressBefore) < 1e-9);
+  ok("locked 快照含 cell/blockId/revision", tracker.locked
+    && tracker.locked.cell.x === 1 && tracker.locked.blockId === BLOCK.STONE
+    && Number.isFinite(tracker.locked.revision));
+}
+
+// ---------- 显式 retarget 才切目标（取消理由 target-change） ----------
+{
+  const seen = [];
+  const tracker = new DemolitionTracker({
+    getRevision: () => 0,
+    onCancel: (reason) => seen.push(reason)
+  });
+  tracker.begin({ x: 1, y: 2, z: 3 }, BLOCK.STONE, 1.05);
+  const switched = tracker.retarget({ x: 2, y: 2, z: 3 }, BLOCK.STONE, 1.05);
+  ok("retarget 先取消旧的", seen.length === 1 && seen[0] === DEMOLISH_REASONS.TARGET_CHANGE);
+  ok("retarget 后目标是新格", tracker.target.cell.x === 2);
+  ok("retarget 返回 true", switched === true);
+}
+
+// ---------- lockTarget=false 时保留旧行为（换目标即取消） ----------
+{
+  const seen = [];
+  const tracker = new DemolitionTracker({
+    getRevision: () => 0,
+    lockTarget: false,
+    onCancel: (reason) => seen.push(reason)
+  });
+  tracker.begin({ x: 1, y: 2, z: 3 }, BLOCK.STONE, 1.05);
   tracker.begin({ x: 2, y: 2, z: 3 }, BLOCK.STONE, 1.05);
-  ok("换目标先取消旧的", seen.length === 1 && seen[0] === DEMOLISH_REASONS.TARGET_CHANGE);
-  ok("换目标后目标是新格", tracker.target.cell.x === 2);
+  ok("lockTarget=false 换目标先取消旧的", seen.length === 1 && seen[0] === DEMOLISH_REASONS.TARGET_CHANGE);
+  ok("lockTarget=false 换目标后目标是新格", tracker.target.cell.x === 2);
+}
+
+// ---------- 外部 validate 回调取消（20.3B-01） ----------
+{
+  let seen = null;
+  const tracker = new DemolitionTracker({
+    getRevision: () => 0,
+    validate: (locked) => (locked.cell.x === 2 ? "target-modified" : null),
+    onCancel: (reason) => { seen = reason; }
+  });
+  tracker.begin({ x: 2, y: 2, z: 3 }, BLOCK.STONE, 1.05);
+  tracker.tick(0.1);
+  ok("validate 返回理由即取消", seen === DEMOLISH_REASONS.TARGET_MODIFIED);
+  ok("validate 取消后不再拆除", tracker.isActive === false);
+}
+{
+  let seen = null;
+  let calls = 0;
+  const tracker = new DemolitionTracker({
+    getRevision: () => 0,
+    validate: () => { calls += 1; return null; },
+    onCancel: (reason) => { seen = reason; }
+  });
+  tracker.begin({ x: 1, y: 2, z: 3 }, BLOCK.STONE, 1.05);
+  tracker.tick(0.1);
+  tracker.tick(0.1);
+  ok("validate 返回 null 继续推进", tracker.isActive === true && seen === null);
+  ok("validate 每帧被调用", calls >= 2);
 }
 
 // ---------- 世界版本变化 -> 立即取消 ----------

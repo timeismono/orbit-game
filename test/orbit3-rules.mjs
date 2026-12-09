@@ -10,13 +10,16 @@ import assert from "node:assert";
 import { BLOCK, VoxelWorld } from "../src/engine3d/voxel/index.mjs";
 import { TUNING } from "../src/engine3d/config/tuning.mjs";
 import {
+  ORBIT3_CODES,
   demolitionSecondsForId,
   isOccluded,
   isPlaceableBlock,
+  orbit3Message,
   serverRaycast,
   validateActorPosition,
   validateOrbit3Command
 } from "../src/orbit3-rules.mjs";
+import { isOccluded as clientIsOccluded } from "../src/engine3d/building/rules.mjs";
 import { handleOrbit3Build, handleOrbit3World } from "../src/orbit3-api.mjs";
 import { decodeChunkBase64, encodeChunkBase64 } from "../src/orbit3-store.mjs";
 
@@ -28,7 +31,7 @@ function ok(name, cond) {
 }
 
 // ------------------------------------------------------------
-// 测试用世界：16×16×16，y=0 基岩，y=1 石质地��
+// 测试用世界：16×16×16，y=0 基岩，y=1 石质地表
 // ------------------------------------------------------------
 function makeWorld() {
   const world = new VoxelWorld({ sizeX: 16, sizeY: 16, sizeZ: 16 });
@@ -409,5 +412,118 @@ ok("base64 chunk codec round-trips", (() => {
   for (let i = 0; i < bytes.length; i += 1) if (back[i] !== bytes[i]) return false;
   return true;
 })());
+
+// ------------------------------------------------------------
+// C) 跨实现一致性：客户端 building/rules.mjs 与服务端 orbit3-rules.mjs
+//    的 isOccluded 必须是同一套算法（同列忽略 + 最近可见点 + 眼高 1.55）
+// ------------------------------------------------------------
+function occlusionScenarios() {
+  const list = [];
+
+  // ① 角色站在 1 格高方块上，目标在斜前方地面方块 -> 可见
+  //    （旧实现会先命中脚下支撑块 -> 假阳性遮挡，这就是「有时能拆有时不能拆」）
+  {
+    const world = new VoxelWorld({ sizeX: 16, sizeY: 16, sizeZ: 16 });
+    world.set(5, 1, 5, BLOCK.STONE, false);   // 角色脚下的支撑块
+    world.set(6, 1, 6, BLOCK.STONE, false);   // 斜前方的地面目标
+    list.push({
+      name: "standing on a block, diagonal ground target",
+      world, origin: { x: 5.5, y: 2, z: 5.5 }, cell: { x: 6, y: 1, z: 6 }, expect: false
+    });
+  }
+  // ② 目标在不同列、中间有墙 -> 遮挡
+  {
+    const world = new VoxelWorld({ sizeX: 16, sizeY: 16, sizeZ: 16 });
+    world.set(5, 1, 5, BLOCK.STONE, false);   // 脚下支撑
+    world.set(7, 2, 5, BLOCK.STONE, false);   // 挡在中间的墙（不同列）
+    world.set(8, 1, 5, BLOCK.STONE, false);   // 目标
+    list.push({
+      name: "wall between actor and target",
+      world, origin: { x: 5.5, y: 2, z: 5.5 }, cell: { x: 8, y: 1, z: 5 }, expect: true
+    });
+  }
+  // ③ 目标在脚下正下方（同一列，中间隔着支撑块）-> 可见
+  {
+    const world = new VoxelWorld({ sizeX: 16, sizeY: 16, sizeZ: 16 });
+    world.set(5, 1, 5, BLOCK.STONE, false);   // 脚下的支撑块
+    world.set(5, 0, 5, BLOCK.STONE, false);   // 再下面一格（目标）
+    list.push({
+      name: "target straight below the feet",
+      world, origin: { x: 5.5, y: 2, z: 5.5 }, cell: { x: 5, y: 0, z: 5 }, expect: false
+    });
+  }
+  // ④ 目标在同列但不同高度（脚下正下方，无遮挡物）-> 可见
+  {
+    const world = new VoxelWorld({ sizeX: 16, sizeY: 16, sizeZ: 16 });
+    world.set(5, 2, 5, BLOCK.STONE, false);
+    world.set(6, 2, 5, BLOCK.STONE, false);
+    list.push({
+      name: "neighbour block at the same height",
+      world, origin: { x: 5.5, y: 3, z: 5.5 }, cell: { x: 6, y: 2, z: 5 }, expect: false
+    });
+  }
+  // ⑤ 超出 maxDistance -> 直接不判遮挡（交给距离规则）
+  {
+    const world = new VoxelWorld({ sizeX: 16, sizeY: 16, sizeZ: 16 });
+    world.set(7, 2, 5, BLOCK.STONE, false);   // 墙
+    world.set(8, 1, 5, BLOCK.STONE, false);   // 目标
+    list.push({
+      name: "beyond maxDistance short-circuits",
+      world, origin: { x: 5.5, y: 2, z: 5.5 }, cell: { x: 8, y: 1, z: 5 },
+      opts: { maxDistance: 1 }, expect: false
+    });
+  }
+  return list;
+}
+for (const sc of occlusionScenarios()) {
+  const clientVerdict = clientIsOccluded(sc.world, sc.origin, sc.cell, sc.opts || {});
+  const serverVerdict = isOccluded(sc.world, sc.origin, sc.cell, sc.opts || {});
+  ok(`occlusion consistency (client == server): ${sc.name}`, clientVerdict === serverVerdict);
+  ok(`occlusion expectation: ${sc.name}`, serverVerdict === sc.expect);
+}
+
+// ------------------------------------------------------------
+// D) 错误码文案覆盖：每个 code 都有非空中文 message
+// ------------------------------------------------------------
+const ALL_CODES = [
+  ...Object.values(ORBIT3_CODES),
+  "AUTH", "NOT_MEMBER", "CONFLICT", "REMOVAL_NOT_READY",
+  "WORLD_NOT_FOUND", "METHOD", "LARGE", "BAD_JSON", "SERVER"
+];
+for (const code of ALL_CODES) {
+  const msg = orbit3Message(code);
+  ok(`message exists and is Chinese: ${code}`,
+    typeof msg === "string" && msg.trim().length > 0 && msg !== "校验失败"
+    && /[\u4e00-\u9fa5]/.test(msg));
+}
+{
+  // 401 / 403 的响应体也必须带 message
+  const { env } = makeFakeEnv();
+  const noAuth = await handleOrbit3Build(postRequest({ commands: [] }, ""), env, { method: "POST" });
+  const naBody = await bodyOf(noAuth);
+  ok("401 response carries a message", noAuth.status === 401 && typeof naBody.message === "string"
+    && naBody.message.length > 0 && naBody.message === naBody.error);
+  const notMemberEnv = makeFakeEnv({ member: null });
+  const notMember = await handleOrbit3Build(postRequest({ commands: [] }), notMemberEnv.env, { method: "POST" });
+  const nmBody = await bodyOf(notMember);
+  ok("403 response carries a message", notMember.status === 403 && nmBody.code === "NOT_MEMBER"
+    && typeof nmBody.message === "string" && nmBody.message.length > 0 && nmBody.message === nmBody.error);
+}
+{
+  // REMOVAL_NOT_READY 必须带 requiredSeconds / elapsedSeconds
+  const { env } = makeFakeEnv();
+  const res = await handleOrbit3Build(postRequest({
+    worldId: "dev-test",
+    revision: 0,
+    position: { x: 5.5, y: 5, z: 25.5 },
+    commands: [{ op: "remove", target: { x: 5, y: 4, z: 25 } }]
+  }), env, { method: "POST" });
+  const body = await bodyOf(res);
+  ok("REMOVAL_NOT_READY carries requiredSeconds", res.status === 409 && body.code === "REMOVAL_NOT_READY"
+    && Number.isFinite(body.requiredSeconds) && body.requiredSeconds > 0);
+  ok("REMOVAL_NOT_READY carries elapsedSeconds", Number.isFinite(body.elapsedSeconds) && body.elapsedSeconds >= 0);
+  ok("REMOVAL_NOT_READY message tells the remaining time",
+    typeof body.message === "string" && /还需/.test(body.message));
+}
 
 console.log(`\n${passed} assertions passed.`);

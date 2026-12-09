@@ -10,6 +10,7 @@
 // ============================================================
 import * as THREE from "three";
 import { chunkKey } from "../voxel/index.mjs";
+import { isSolid } from "../voxel/blocks.mjs";
 import { buildChunkMeshData } from "../voxel/mesher.mjs";
 import { MaterialRegistry } from "./materials.mjs";
 import { buildDecorations, disposeDecorations } from "./decorations.mjs";
@@ -128,19 +129,52 @@ export class GameRenderer {
   buildWorld(world) {
     this.world = world;
     for (const chunk of world.allChunks()) this.rebuildChunk(world, chunk);
-    this._buildDecorations();
+    this._buildDecorations(this._supportedSpots(world));
   }
 
-  _buildDecorations() {
+  /**
+   * 仍然有支撑的装饰点位（支撑方块被挖掉的点位会被剔除）。
+   * 装饰只依据世界数据判断是否绘制 -> 消除「方块拆了但草/树悬空」的幽灵。
+   */
+  _supportedSpots(world) {
+    if (!world) return [];
+    if (typeof world.supportedDecorSpots === "function") return world.supportedDecorSpots();
+    const spots = Array.isArray(world.decorSpots) ? world.decorSpots : [];
+    return spots.filter((s) => s && isSolid(world.get(s.x, s.topY, s.z)));
+  }
+
+  /** 装饰点位签名：用于判断「编辑后装饰集合是否变化」。 */
+  _decorSignature(spots) {
+    return spots.map((s) => `${s.x},${s.topY},${s.z},${s.kind}`).join(";");
+  }
+
+  _buildDecorations(spots = null) {
     if (this.decorations) {
       this.worldGroup.remove(this.decorations);
       disposeDecorations(this.decorations);
       this.decorations = null;
     }
-    if (!this.world || !Array.isArray(this.world.decorSpots)) return;
+    if (!this.world) return;
+    const list = Array.isArray(spots) ? spots : [];
+    this._decorSig = this._decorSignature(list);
+    if (!list.length) return;
     const preset = QUALITY_PRESETS[this.quality];
-    this.decorations = buildDecorations(this.world, { density: preset.decorDensity });
+    const view = { seed: this.world.seed, decorSpots: list };
+    this.decorations = buildDecorations(view, { density: preset.decorDensity });
     this.worldGroup.add(this.decorations);
+  }
+
+  /**
+   * 编辑后刷新装饰：只有当「有支撑的装饰点位集合」变化时才重建，
+   * 避免每帧重建 InstancedMesh。
+   */
+  _refreshDecorations(world) {
+    if (!this.world) return false;
+    const spots = this._supportedSpots(world || this.world);
+    const sig = this._decorSignature(spots);
+    if (sig === this._decorSig) return false;
+    this._buildDecorations(spots);
+    return true;
   }
 
   /** 局部重建一个区块（编辑/脏标记时调用），旧几何释放。 */
@@ -176,6 +210,8 @@ export class GameRenderer {
     for (const chunk of world.allChunks()) {
       if (chunk.dirty) { this.rebuildChunk(world, chunk); n += 1; }
     }
+    // 编辑后装饰集合可能变化（支撑方块被挖掉 -> 装饰消失），按需重建
+    if (n > 0) this._refreshDecorations(world);
     return n;
   }
 
@@ -213,7 +249,7 @@ export class GameRenderer {
     if (this.world) {
       for (const chunk of this.world.allChunks()) chunk.dirty = true;
       this.refreshDirtyChunks(this.world);
-      this._buildDecorations();
+      this._buildDecorations(this._supportedSpots(this.world));
     }
   }
 

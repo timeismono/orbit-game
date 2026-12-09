@@ -9,14 +9,16 @@
 //   - currentAuth -> 401 AUTH
 //   - memberOf    -> 403 NOT_MEMBER
 //   - 乐观锁冲突  -> 409 CONFLICT
-//   - 统一失败体  -> { ok:false, error, code }
+//   - 统一失败体  -> { ok:false, error, message, code }
+//     （error 与 message 同文：error 兼容既有客户端，message 是
+//      给 UI 直接显示的人类可读中文文案）
 //   - 反伪造：命令体不得携带服务端字段（见 orbit3-rules.mjs）
 //   - 服务端不信任客户端坐标：距离/遮挡一律用服务端记录的角色位置
 //
 // 降级：D1 未绑定或表不存在 -> 503 WORLD_STORE_UNAVAILABLE（不 500）。
 // ============================================================
 
-import { json, fail, currentAuth } from "./session.js";
+import { json, currentAuth } from "./session.js";
 import { TUNING } from "./engine3d/config/tuning.mjs";
 import {
   ORBIT3_CODES,
@@ -70,8 +72,20 @@ function statusForCode(code) {
   }
 }
 
+/**
+ * 统一失败体：{ ok:false, error, message, code, ...extra }。
+ * error 与 message 同文（前者兼容既有客户端，后者是给 UI 直接显示的
+ * 人类可读文案），extra 用于 REMOVAL_NOT_READY 之类的附加字段。
+ */
+function failDetail(code, message, extra = null, status = null) {
+  const text = message || orbit3Message(code);
+  const body = { ok: false, error: text, message: text, code };
+  if (extra && typeof extra === "object") Object.assign(body, extra);
+  return json(body, status == null ? statusForCode(code) : status);
+}
+
 function failCode(code, message) {
-  return fail(message || orbit3Message(code), statusForCode(code), code);
+  return failDetail(code, message);
 }
 
 /** 情侣默认世界 id（无请求指定时）。 */
@@ -152,15 +166,15 @@ async function acceptActorPosition(env, worldId, userId, claimed, prevActor, opt
  */
 export async function handleOrbit3World(request, env, ctx = {}) {
   const method = (ctx.method || request.method || "GET").toUpperCase();
-  if (method !== "GET") return fail("不支持的请求", 405, "METHOD");
+  if (method !== "GET") return failDetail("METHOD", null, null, 405);
   if (!env || !env.DB || typeof env.DB.prepare !== "function") {
-    return failCode(WORLD_STORE_UNAVAILABLE, "D1 未绑定，无法读取服务端世界");
+    return failDetail(WORLD_STORE_UNAVAILABLE, "D1 未绑定，无法读取服务端世界");
   }
   try {
     const auth = await currentAuth(request, env);
-    if (!auth) return fail("请先登录", 401, "AUTH");
+    if (!auth) return failDetail("AUTH");
     const member = await memberOf(env, auth.user.id);
-    if (!member) return fail("匹配之后才能一起布置", 403, "NOT_MEMBER");
+    if (!member) return failDetail("NOT_MEMBER");
 
     let requestedId = null;
     try {
@@ -198,7 +212,7 @@ export async function handleOrbit3World(request, env, ctx = {}) {
       }
     });
   } catch (err) {
-    return fail("服务端世界数据读取失败", 500, "SERVER");
+    return failDetail("SERVER", null, null, 500);
   }
 }
 
@@ -213,24 +227,24 @@ export async function handleOrbit3World(request, env, ctx = {}) {
  *
  * 响应：
  *   200 { ok:true, revision, applied:[...] }
- *   4xx { ok:false, error, code }
+ *   4xx { ok:false, error, message, code }
  */
 export async function handleOrbit3Build(request, env, ctx = {}) {
   const method = (ctx.method || request.method || "POST").toUpperCase();
-  if (method !== "POST") return fail("不支持的请求", 405, "METHOD");
+  if (method !== "POST") return failDetail("METHOD", null, null, 405);
   if (!env || !env.DB || typeof env.DB.prepare !== "function") {
-    return failCode(WORLD_STORE_UNAVAILABLE, "D1 未绑定，无法处理 3D 建造请求");
+    return failDetail(WORLD_STORE_UNAVAILABLE, "D1 未绑定，无法处理 3D 建造请求");
   }
   try {
     const auth = await currentAuth(request, env);
-    if (!auth) return fail("请先登录", 401, "AUTH");
+    if (!auth) return failDetail("AUTH");
     const member = await memberOf(env, auth.user.id);
-    if (!member) return fail("匹配之后才能一起布置", 403, "NOT_MEMBER");
+    if (!member) return failDetail("NOT_MEMBER");
 
     const text = await request.text();
-    if (text.length > MAX_BODY_BYTES) return fail("内容太长", 400, "LARGE");
+    if (text.length > MAX_BODY_BYTES) return failDetail("LARGE");
     let body = null;
-    try { body = JSON.parse(text || "{}"); } catch { return fail("无法读取", 400, "BAD_JSON"); }
+    try { body = JSON.parse(text || "{}"); } catch { return failDetail("BAD_JSON"); }
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return failCode(ORBIT3_CODES.INVALID_COMMAND);
     }
@@ -239,7 +253,7 @@ export async function handleOrbit3Build(request, env, ctx = {}) {
       ? body.commands
       : (body.command ? [body.command] : []);
     if (!commands.length) return failCode(ORBIT3_CODES.INVALID_COMMAND);
-    if (commands.length > 64) return fail("单次命令过多", 400, "LARGE");
+    if (commands.length > 64) return failDetail("LARGE", "单次命令过多");
 
     const loaded = await resolveWorld(env, member.couple_id, body.worldId);
     if (!loaded.ok) return failCode(loaded.code, loaded.message);
@@ -278,7 +292,12 @@ export async function handleOrbit3Build(request, env, ctx = {}) {
       const target = normalizeTarget(cmd);
       if (cmd.op === "remove") {
         const gate = await gateRemoval(env, state.worldId, auth.user.id, target, state.world, now);
-        if (!gate.ok) return failCode(gate.code, gate.message);
+        if (!gate.ok) {
+          return failDetail(gate.code, gate.message, {
+            requiredSeconds: gate.requiredSeconds,
+            elapsedSeconds: gate.elapsedSeconds
+          });
+        }
       }
       if (cmd.op === "place") {
         edits.push({ x: target.x, y: target.y, z: target.z, blockId: Number(cmd.blockId) });
@@ -312,13 +331,15 @@ export async function handleOrbit3Build(request, env, ctx = {}) {
 
     return json({ ok: true, revision: result.revision, applied });
   } catch (err) {
-    return fail("服务端处理失败", 500, "SERVER");
+    return failDetail("SERVER", null, null, 500);
   }
 }
 
 /**
  * 拆除耗时闸门：同一 (角色, 格) 的拆除必须累计到 TUNING.demolition
  * 给出的时长才允许真正删除，避免快速请求绕过拆除限制。
+ * 拒绝时返回 requiredSeconds / elapsedSeconds，客户端可显示
+ * 「还要按住 0.6 秒」。
  */
 async function gateRemoval(env, worldId, actorId, target, world, now) {
   const cellKey = `${target.x},${target.y},${target.z}`;
@@ -334,6 +355,7 @@ async function gateRemoval(env, worldId, actorId, target, world, now) {
   }
   const pending = pendingRes.removal;
   const fresh = pending && !pending.done && pending.cell === cellKey && Number.isFinite(pending.startedAt);
+  const requiredSeconds = Math.round((durationMs / 1000) * 1000) / 1000;
   if (!fresh) {
     const started = await putPendingRemoval(env, worldId, actorId, cellKey, {
       cell: cellKey,
@@ -345,7 +367,9 @@ async function gateRemoval(env, worldId, actorId, target, world, now) {
     return {
       ok: false,
       code: "REMOVAL_NOT_READY",
-      message: `拆除进行中，还需 ${(durationMs / 1000).toFixed(2)} 秒`
+      message: `拆除进行中，还需 ${requiredSeconds.toFixed(2)} 秒`,
+      requiredSeconds,
+      elapsedSeconds: 0
     };
   }
   const elapsed = now - pending.startedAt;
@@ -353,8 +377,10 @@ async function gateRemoval(env, worldId, actorId, target, world, now) {
     return {
       ok: false,
       code: "REMOVAL_NOT_READY",
-      message: `拆除进行中，还需 ${((durationMs - elapsed) / 1000).toFixed(2)} 秒`
+      message: `拆除进行中，还需 ${((durationMs - elapsed) / 1000).toFixed(2)} 秒`,
+      requiredSeconds,
+      elapsedSeconds: Math.round((elapsed / 1000) * 1000) / 1000
     };
   }
-  return { ok: true };
+  return { ok: true, requiredSeconds, elapsedSeconds: Math.round((elapsed / 1000) * 1000) / 1000 };
 }

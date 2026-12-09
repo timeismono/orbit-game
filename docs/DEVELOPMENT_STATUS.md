@@ -1087,3 +1087,31 @@ MD5 与本地 home.html 一致；/login 200。
 
 `e2fc834` 15 条规格全项落地 → `18d5a2f` 桌面悬停预览 + 截图脚本 → `bd9e293` 报告补例 →
 `9f499b6` 刷新 e2e 报告 → `e32b2f4` 报告定稿 → 部署收尾提交（本次）。
+
+### 第 20.3B-01 阶段补充：方块拆除系统专项修复（未部署生产）
+
+玩家反馈「方块有时能拆、有时不能拆」。本阶段直接查源码、复现、修复，并给出本地回归结果。
+
+**核心根因（视线判定自身的假阳性）**：`isOccluded()` 的遮挡射线起点在**角色脚底**；
+角色站在 1 格高方块/台阶上时，射线立刻钻进**自己脚下的支撑方块** → 身边所有地面方块被判
+`OCCLUDED`「目标被挡住了」→ **长按拆除永远点不动**。叠加"拖动阈值 10px 与长按取消共用同一阈值"，
+形成「站在高处 / 地面上 / 手指轻微抖动」三类最常见场景下拆除必失败或随机失败。
+
+**修复要点**
+
+| # | 修复 | 落点 |
+|---|---|---|
+| 1 | 视线判定：眼高起点 + 忽略角色同一竖直列 + 终点取最近可见点 + 起始格不参与命中 | `building/rules.mjs`、`src/orbit3-rules.mjs`（逐行同算法） |
+| 2 | 拆除目标锁定（cell/blockId/revision），`tick()` 内不做射线检测 | `building/demolition.mjs` |
+| 3 | 进度 100% 后只提交一次（`removeLocked`，校验 id 一致） | `building/session.mjs`、`engine/index.mjs` |
+| 4 | 移动端手势解耦（长按容差 12px、右键永远转镜头、归属指针保护） | `client/input.mjs`、`camera/index.mjs` |
+| 5 | 装饰幽灵修复（支撑块被挖后草/树悬空且不重建） | `rendering/index.mjs`、`voxel/index.mjs` |
+| 6 | 失败提示分流 + 开发调试面板（仅 `?debug=1`） | `engine/index.mjs`、`engine/demolition-debug.mjs`、`client/game.mjs` |
+| 7 | 服务端错误码 24 个中文文案 + 拆除闸门时间字段 | `src/orbit3-rules.mjs`、`src/orbit3-api.mjs` |
+
+**验收**：单元测试 16 文件 **1014 条断言全绿**；e2e 新套件 `test/engine3d-203b01-e2e.mjs`
+**25/0**（含 **100 次合法拆除重复测试** + 非法拆除 + 第一/三人称 + PC/移动端）；
+回归 `engine3d-build-e2e` **51/0**、`engine3d-203b-e2e` **36/0**；全程无 console.error。
+
+**状态**：分支 `feature/20.3b01-demolition-fix`（基于 `feature/20.3b-build-fixes`），
+**未部署生产**。报告 `stage20.3b-01/REPORT-203B01.md`。

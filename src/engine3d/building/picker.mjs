@@ -19,8 +19,14 @@ export { raycastIgnore };
 /**
  * 建造拾取：返回命中方块、命中面与「放置目标格」。
  * @param {Set<string>} [opts.ignore] 忽略格集合（本次手势刚放下的方块）
+ * @param {boolean} [opts.hitLiquid] 射线是否把水体当作命中面（默认 true）。
+ *        拆除模式必须传 false —— 否则水面会先被命中，
+ *        水面下 / 水面后的方块根本点不到（「有时不能拆」的一类成因）。
+ * @param {number} [opts.maxDistance]
  */
-export function pickBuildTarget(world, camera, ndc, { ignore = null, maxDistance = 60 } = {}) {
+export function pickBuildTarget(world, camera, ndc, {
+  ignore = null, maxDistance = 60, hitLiquid = true
+} = {}) {
   const raycaster = new THREE.Raycaster();
   raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), camera);
   const o = raycaster.ray.origin, d = raycaster.ray.direction;
@@ -29,7 +35,7 @@ export function pickBuildTarget(world, camera, ndc, { ignore = null, maxDistance
     { x: o.x, y: o.y, z: o.z },
     { x: d.x, y: d.y, z: d.z },
     maxDistance,
-    { hitLiquid: true, ignore }
+    { hitLiquid, ignore }
   );
   if (!hit) return null;
   const face = { x: hit.nx, y: hit.ny, z: hit.nz };

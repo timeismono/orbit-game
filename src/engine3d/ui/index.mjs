@@ -165,6 +165,8 @@ const GAME_CSS = `
     background: rgba(10,16,11,.72); border-radius: 12px; border: 1px solid rgba(255,255,255,.14); }
   .dbg-panel b { color: #ffd98a; }
   .dbg-panel[hidden] { display: none; }
+  /* 20.3B-01：拆除调试面板（仅 ?debug=1 开发模式挂载）——放左下角，避开性能面板 */
+  .dbg-panel.dbg-demolition { top: auto; bottom: calc(12px + env(safe-area-inset-bottom)); }
   @media (prefers-reduced-motion: reduce) { .rotate-icon { animation: none; } }
 `;
 

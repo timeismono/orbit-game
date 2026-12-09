@@ -54,7 +54,13 @@ export const TUNING = Object.freeze({
       placeTooFar: "距离太远，走近一点再放置",
       removeTooFar: "距离太远，走近一点再拆除",
       interactTooFar: "距离太远，走近一点再交互",
-      occluded: "目标被挡住了"
+      occluded: "目标被挡住了",
+      /** 20.3B-01：状态互斥导致操作被拒（交互模式 / 面板遮挡）。 */
+      modeBlocked: "当前处于交互模式，先退出再操作",
+      /** 20.3B-01：世界版本/存档同步中。 */
+      syncing: "世界状态正在同步，请稍后重试",
+      /** 20.3B-01：目标在长按期间被别的操作改动了。 */
+      targetModified: "目标已被改动，请重新选择"
     })
   }),
 
@@ -70,12 +76,39 @@ export const TUNING = Object.freeze({
     unbreakable: Infinity,
     /** 达到该比例即触发完成（留一点尾段手感）。 */
     completeRatio: 1,
+    // ---------------------------------------------------------
+    // 20.3B-01：长按手势参数（与 camera.dragThresholdPx 解耦）
+    // ---------------------------------------------------------
+    /** 鼠标长按起算阈值（毫秒）：按住超过该时长才进入拆除进度。 */
+    holdMs: 220,
+    /** 触屏长按起算阈值（毫秒）：比鼠标略长，避免误触。 */
+    holdMsTouch: 260,
+    /**
+     * 长按期间的「手指抖动容差」（CSS 像素）。
+     * 位移 <= 该值 → 视作轻微抖动，**不**取消拆除进度；
+     * 位移 > 该值 → 视作玩家主动旋转镜头 → 取消拆除并升级为镜头手势。
+     * 注意：该值必须 >= camera.dragThresholdPx，否则轻微抖动会先被
+     * 「拖动升级」逻辑截走，导致长按拆除被无故取消。
+     */
+    holdMoveTolerancePx: 12,
+    /** 拆除进度期间是否持续校验目标仍然可见（被新方块挡住即取消）。 */
+    requireSightDuringProgress: true,
     /** 取消条件开关。 */
     cancelOnRelease: true,
     cancelOnTargetChange: true,
     cancelOnOutOfRange: true,
     cancelOnModeExit: true,
     cancelOnVersionChange: true,
+    /** 玩家主动旋转镜头 → 取消（20.3B-01）。 */
+    cancelOnCameraMove: true,
+    /** 双指缩放 → 取消（20.3B-01）。 */
+    cancelOnPinch: true,
+    /** 打开面板（UI_MODAL）→ 取消（20.3B-01）。 */
+    cancelOnModalOpen: true,
+    /** 目标被其它操作修改/移除 → 取消（20.3B-01）。 */
+    cancelOnTargetModified: true,
+    /** 目标不再满足合法视线 → 取消（20.3B-01）。 */
+    cancelOnLostSight: true,
     /** 反馈效果开关。 */
     showProgressRing: true,
     showCracks: true,

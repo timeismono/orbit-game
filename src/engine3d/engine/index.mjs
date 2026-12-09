@@ -33,7 +33,10 @@ import { resolveVoidFall } from "../voxel/void-guard.mjs";
 import { createLocalStore } from "../persistence/index.mjs";
 import { BuildSession, BUILD_TOOL } from "../building/session.mjs";
 import { BuildPreview } from "../building/preview.mjs";
-import { targetCellFromHit, canPlace, canRemove, BUILD_MESSAGES } from "../building/rules.mjs";
+import {
+  targetCellFromHit, canPlace, canRemove, BUILD_MESSAGES,
+  distanceToCell, withinReach, isOccluded, isIndestructibleBlock
+} from "../building/rules.mjs";
 import { pickBuildTarget } from "../building/picker.mjs";
 import { DemolitionTracker, DEMOLISH_REASONS, removalSecondsForBlock } from "../building/demolition.mjs";
 import { DemolitionEffects } from "../building/effects.mjs";
@@ -123,7 +126,15 @@ export class Engine {
       active: false,
       progress: 0,
       target: null,
-      reason: null
+      reason: null,
+      // 20.3B-01：拆除目标锁定信息（世界坐标 + 方块类型 + 版本）
+      lock: null,
+      // 20.3B-01：最近一次拆除请求结果（成功/失败 + 错误码）
+      lastRequest: null,
+      // 20.3B-01：最近一次失败原因（供调试面板与 HUD 提示）
+      lastFailure: null,
+      // 20.3B-01：最近一次射线命中（调试面板）
+      lastHit: null
     };
     this._lodTimer = 0;
     this._lastTs = 0;
@@ -187,6 +198,16 @@ export class Engine {
     await this._spawnCompanions();
     this._initBuilding();
     this._initDemolition();
+    // 20.3B-01：玩家主动旋转镜头 → 取消拆除进度
+    //（规格：只有「主动转镜头 / 双指缩放 / 松手 / 换目标 / 超距 /
+    //  目标被改 / 视线失效 / 退出拆除模式 / 打开面板」才取消）
+    if (this.cameraController && typeof this.cameraController.onRotate === "function") {
+      this.cameraController.onRotate(() => {
+        if (this.demolition.tracker && this.demolition.tracker.isActive) {
+          this.cancelDemolish("camera-move");
+        }
+      });
+    }
     // 20.3B：第一人称时隐藏本地角色模型（引擎负责把模型根交给相机）
     if (this.cameraController && this.character && this.character.modelRoot) {
       this.cameraController.setLocalCharacterRoot(this.character.modelRoot);
@@ -371,7 +392,9 @@ export class Engine {
     const hooks = {
       onComplete: (cell, blockId) => this._onDemolitionComplete(cell, blockId),
       onCancel: (reason, cell) => this._onDemolitionCancel(reason, cell),
-      onProgress: (progress, cell) => this._onDemolitionProgress(progress, cell)
+      onProgress: (progress, cell) => this._onDemolitionProgress(progress, cell),
+      // 20.3B-01：进度期间持续校验锁定目标（不再每帧重算射线）
+      validate: (target) => this._validateDemolitionTarget(target)
     };
     // 优先用会话自带的跟踪器（与世界版本号 / 角色位置绑定）
     this.demolition.tracker = (this.build.session
@@ -386,6 +409,37 @@ export class Engine {
       scene: this.renderer ? this.renderer.scene : null,
       camera: this.camera
     });
+  }
+
+  /**
+   * 20.3B-01：拆除进度期间的目标校验器。
+   * 只做「锁定目标是否仍然合法」的检查，**不做射线重算**，
+   * 因此角色呼吸动画、镜头轻微晃动、每帧拾取都不会重置进度。
+   * @param {{cell:object, blockId:number}|null} target
+   * @returns {string|null} null = 继续；否则为取消理由
+   */
+  _validateDemolitionTarget(target) {
+    if (!target || !target.cell) return "invalid-target";
+    const cell = target.cell;
+    if (!this.world || !this.world.inBounds(cell.x, cell.y, cell.z)) return "target-modified";
+    // 目标方块被别的操作改动 / 移除
+    const current = this.world.get(cell.x, cell.y, cell.z);
+    if (current !== target.blockId) return "target-modified";
+    // 模式被切换（点交互、打开面板等）
+    if (this.modes && !this.modes.isDemolish) return "mode-blocked";
+    const origin = this.character ? this.character.position : null;
+    if (!origin) return null;
+    // 距离（角色位置 -> 目标格中心，禁止用摄像机位置）
+    if (!withinReach(origin, cell, TUNING.range.remove, TUNING.range.verticalWeight)) {
+      return "out-of-range";
+    }
+    // 视线（目标被新放下的方块挡住时取消；判定与 canRemove 完全同源）
+    if (TUNING.demolition.requireSightDuringProgress
+      && TUNING.range.requireLineOfSightForRemove
+      && isOccluded(this.world, origin, cell, { maxDistance: TUNING.range.remove })) {
+      return "lost-sight";
+    }
+    return null;
   }
 
   /** 模式切换：统一广播给 UI，并同步建造面板可见性。 */
@@ -438,16 +492,28 @@ export class Engine {
 
   /**
    * 开始一次拆除长按（拆除模式下按住目标方块）。
+   * 20.3B-01：成功即**锁定**目标（世界坐标 + 方块类型 + 世界版本），
+   * 此后不再因每帧射线重算而重置进度。
    * @param {{x:number,y:number,z:number}} cell
-   * @returns {{ok:boolean, reason?:string, code?:string}}
+   * @returns {{ok:boolean, reason?:string, code?:string, seconds?:number}}
    */
   beginDemolishHold(cell) {
     if (!this.modes.isDemolish || !this.demolition.tracker) {
-      return { ok: false, reason: "不在拆除模式", code: "NOT_DEMOLISH" };
+      const msg = this.modes && this.modes.isInteract
+        ? (TUNING.range.messages.modeBlocked || "当前处于交互模式，先退出再操作")
+        : "不在拆除模式";
+      this._demolitionFail("mode-blocked", msg, cell);
+      return { ok: false, reason: msg, code: "MODE_BLOCKED" };
     }
-    if (!cell) return { ok: false, reason: "没有命中方块", code: "NO_TARGET" };
+    if (!cell) {
+      this._demolitionFail("no-target", "没有命中方块", cell);
+      return { ok: false, reason: "没有命中方块", code: "NO_TARGET" };
+    }
     const blockId = this.world.get(cell.x, cell.y, cell.z);
-    if (!blockId) return { ok: false, reason: "该格没有方块", code: "EMPTY" };
+    if (!blockId) {
+      this._demolitionFail("empty-cell", BUILD_MESSAGES.emptyCell, cell);
+      return { ok: false, reason: BUILD_MESSAGES.emptyCell, code: "EMPTY" };
+    }
     const check = canRemove(this.world, cell, {
       origin: this.character ? this.character.position : null,
       maxDistance: TUNING.range.remove,
@@ -455,24 +521,76 @@ export class Engine {
     });
     if (!check.ok) {
       this.build.lastError = { op: "remove", code: check.code || "", reason: check.reason || "", cell: { ...cell } };
-      this.emit("toast", { text: check.reason || "无法拆除", kind: "warn" });
+      this._demolitionFail(check.code || "remove-failed", check.reason || "无法拆除", cell);
+      this.emit("toast", { text: this._buildErrorText(check), kind: "warn" });
       return { ok: false, reason: check.reason, code: check.code };
     }
     const seconds = (this.build.session && typeof this.build.session.demolitionSecondsForCell === "function")
       ? this.build.session.demolitionSecondsForCell(cell)
       : removalSecondsForBlock(blockId);
-    const started = this.demolition.tracker.begin(cell, blockId, seconds);
-    if (!started) {
-      const reason2 = this.demolition.tracker.lastReason;
-      if (reason2 === DEMOLISH_REASONS.INDESTRUCTIBLE) {
-        this.emit("toast", { text: "基岩无法破坏", kind: "warn" });
+    const tracker = this.demolition.tracker;
+    // 20.3B-01：长按期间目标已锁定。
+    //   · 同一格再次按下 → **保持进度不重置**（需求：不得因重新按下而重置进度）
+    //   · 换成另一格     → 显式 retarget（先 cancel(target-change) 再 begin），不算「误操作」
+    let started = false;
+    if (tracker.isActive) {
+      const locked = tracker.locked;
+      const same = !!(locked && locked.cell &&
+        locked.cell.x === cell.x && locked.cell.y === cell.y && locked.cell.z === cell.z);
+      if (same) {
+        const msg = "正在拆除该方块，请保持按住";
+        this._demolitionFail("already-active", msg, cell);
+        return { ok: false, reason: msg, code: "ALREADY_ACTIVE" };
       }
-      return { ok: false, reason: reason2, code: "INDESTRUCTIBLE" };
+      if (typeof tracker.retarget === "function") {
+        started = tracker.retarget(cell, blockId, seconds);
+      } else {
+        tracker.cancel(DEMOLISH_REASONS.TARGET_CHANGE);
+        started = tracker.begin(cell, blockId, seconds);
+      }
+    } else {
+      started = tracker.begin(cell, blockId, seconds);
     }
+    if (!started) {
+      const reason2 = tracker.lastReason;
+      const msg = reason2 === DEMOLISH_REASONS.INDESTRUCTIBLE
+        ? BUILD_MESSAGES.indestructible
+        : (reason2 || "无法开始拆除");
+      const code = reason2 === DEMOLISH_REASONS.INDESTRUCTIBLE
+        ? "INDESTRUCTIBLE"
+        : (reason2 || "BEGIN_FAILED");
+      this._demolitionFail(reason2 || "begin-failed", msg, cell);
+      this.emit("toast", { text: msg, kind: "warn" });
+      return { ok: false, reason: reason2, code };
+    }
+    // 20.3B-01：锁定目标（世界坐标 + 方块类型 + 世界版本）
     this.demolition.active = true;
     this.demolition.progress = 0;
     this.demolition.target = { ...cell };
+    this.demolition.lock = {
+      cell: { x: cell.x, y: cell.y, z: cell.z },
+      blockId,
+      revision: this.build.session ? this.build.session.revision : 0,
+      seconds
+    };
+    this.demolition.lastFailure = null;
+    this.demolition.lastRequest = {
+      op: "remove", cell: { ...cell }, blockId, seconds,
+      ok: true, code: "STARTED", at: Date.now()
+    };
     return { ok: true, seconds };
+  }
+
+  /**
+   * 20.3B-01：记录一次拆除失败（调试面板 + HUD 文案分流）。
+   */
+  _demolitionFail(code, reason, cell) {
+    this.demolition.lastFailure = {
+      code: code || "",
+      reason: reason || "",
+      cell: cell ? { x: cell.x, y: cell.y, z: cell.z } : null,
+      at: Date.now()
+    };
   }
 
   /** 结束拆除长按（抬手 / 取消 / 目标切换）。 */
@@ -483,6 +601,7 @@ export class Engine {
       this.demolition.active = false;
       this.demolition.progress = 0;
       this.demolition.target = null;
+      this.demolition.lock = null;
     }
     return canceled;
   }
@@ -505,14 +624,34 @@ export class Engine {
     });
   }
 
+  /**
+   * 20.3B-01：拆除被取消 → 给出明确反馈（区分「玩家主动」与「规则拒绝」）。
+   * 玩家主动（松手 / 转镜头 / 双指缩放 / 打开面板 / 退出模式）不打扰；
+   * 规则拒绝（超距 / 遮挡 / 目标被改 / 模式不对 / 世界同步）必须提示。
+   */
   _onDemolitionCancel(reason, cell) {
     this.demolition.active = false;
     this.demolition.progress = 0;
     this.demolition.target = null;
+    this.demolition.lock = null;
     this.demolition.reason = reason;
     if (this.build.preview && typeof this.build.preview.showDemolition === "function") {
       // 20.3B：取消/完成时整体复位（showDemolition(cell,0) 会留下空环）
       this.build.preview.reset();
+    }
+    const M = TUNING.range.messages || {};
+    const FEEDBACK = {
+      "out-of-range": M.removeTooFar || "距离太远，走近一点再拆除",
+      "lost-sight": M.occluded || "目标被挡住了",
+      "target-modified": M.targetModified || "目标已被改动，请重新选择",
+      "mode-blocked": M.modeBlocked || "当前处于交互模式，先退出再操作",
+      "version-change": M.syncing || "世界状态正在同步，请稍后重试",
+      "indestructible": BUILD_MESSAGES.indestructible
+    };
+    const text = FEEDBACK[reason];
+    if (text) {
+      this._demolitionFail(reason, text, cell);
+      this.emit("toast", { text, kind: "warn" });
     }
     this.emit("demolition", { active: false, progress: 0, target: null, reason });
   }
@@ -522,22 +661,79 @@ export class Engine {
     this.demolition.progress = 0;
     this.demolition.target = null;
     this.demolition.reason = DEMOLISH_REASONS.COMPLETED;
+    this.demolition.lock = null;
     if (this.build.preview && typeof this.build.preview.showDemolition === "function") {
       this.build.preview.reset();
     }
     // 真正拆除走会话（统一校验 + 撤销栈 + 增量重建）
-    const res = this.build.session
-      ? this.build.session.remove({ cell })
-      : { ok: false, reason: "建造会话未就绪" };
+    // 20.3B-01：长按已通过 canRemove 且期间持续校验目标未变，
+    // 因此这里用 removeLocked（跳过距离/视线复算），避免
+    // 「进度满 100% 却因为二次视线判定失败而拆不掉」。
+    const session = this.build.session;
+    let res = { ok: false, reason: "建造会话未就绪" };
+    if (session) {
+      if (typeof session.removeLocked === "function") {
+        res = session.removeLocked({ cell, expectedBlockId: blockId });
+      } else {
+        res = session.remove({ cell });
+      }
+    }
+    this.demolition.lastRequest = {
+      op: "remove",
+      cell: { x: cell.x, y: cell.y, z: cell.z },
+      blockId,
+      ok: !!res.ok,
+      code: res.code || (res.ok ? "OK" : "FAILED"),
+      reason: res.reason || "",
+      at: Date.now()
+    };
     if (!res.ok) {
-      this.emit("toast", { text: res.reason || "无法拆除", kind: "warn" });
+      this._demolitionFail(res.code || "remove-failed", res.reason || "无法拆除", cell);
+      this.emit("toast", { text: this._buildErrorText(res), kind: "warn" });
       return;
     }
+    this.build.lastError = null;
+    this.demolition.lastFailure = null;
     this.build.ignoreCells.delete(`${cell.x},${cell.y},${cell.z}`);
     // 碎屑 / 音效 / 触觉
     if (this.demolition.effects && typeof this.demolition.effects.burst === "function") {
       this.demolition.effects.burst(cell, blockId);
     }
+  }
+
+  /**
+   * 20.3B-01：拆除调试信息（仅开发调试面板使用；生产默认不显示）。
+   */
+  demolitionDebug() {
+    const lock = this.demolition.lock;
+    const origin = this.character ? this.character.position : null;
+    const target = lock ? lock.cell : (this.demolition.tracker ? this.demolition.tracker.target : null);
+    const cell = target ? target.cell : null;
+    const current = cell ? this.world.get(cell.x, cell.y, cell.z) : 0;
+    const def = cell ? blockDef(current) : null;
+    const distance = (origin && cell)
+      ? Math.round(distanceToCell(origin, cell, TUNING.range.verticalWeight) * 1000) / 1000
+      : null;
+    return {
+      opMode: this.modes ? this.modes.mode : null,
+      viewMode: this.viewMode,
+      active: !!(this.demolition.tracker && this.demolition.tracker.isActive),
+      progress: this.demolition.tracker ? this.demolition.tracker.progress : 0,
+      elapsed: this.demolition.tracker ? this.demolition.tracker.elapsed : 0,
+      required: lock ? lock.seconds : null,
+      lock: lock ? { ...lock, cell: { ...lock.cell } } : null,
+      cell: cell ? { ...cell } : null,
+      blockId: cell ? current : null,
+      blockName: def ? (def.name || def.id) : null,
+      protected: cell ? isIndestructibleBlock(current) : false,
+      distance,
+      allowedDistance: TUNING.range.remove,
+      inReach: distance === null ? null : distance <= TUNING.range.remove,
+      lastHit: this.demolition.lastHit ? { ...this.demolition.lastHit } : null,
+      lastRequest: this.demolition.lastRequest ? { ...this.demolition.lastRequest } : null,
+      lastFailure: this.demolition.lastFailure ? { ...this.demolition.lastFailure } : null,
+      lastReason: this.demolition.reason || null
+    };
   }
 
   // ---------------- 视角 ----------------
@@ -701,9 +897,20 @@ export class Engine {
     if (!this.modes.acceptsBuildInput()) { this.build.preview.hide(); return null; }
     // 20.3B：拆除进行中不动放置预览（否则 show() 会清掉进度环导致闪烁）
     if (this.demolition.tracker && this.demolition.tracker.isActive) return null;
-    const hit = pickBuildTarget(this.world, this.camera, ndc, { ignore: this.build.ignoreCells });
-    if (!hit) { this.build.preview.hide(); return null; }
     const tool = this.build.tool;
+    // 20.3B-01：拆除模式不把水体当作命中面（水面后的方块必须点得到）
+    const hit = pickBuildTarget(this.world, this.camera, ndc, {
+      ignore: this.build.ignoreCells,
+      hitLiquid: tool !== BUILD_TOOL.REMOVE
+    });
+    this.demolition.lastHit = hit ? {
+      cell: { x: hit.block.x, y: hit.block.y, z: hit.block.z },
+      blockId: hit.block.id,
+      name: hit.block.def ? (hit.block.def.name || hit.block.def.id) : null,
+      face: { ...hit.face },
+      distance: Math.round(hit.distance * 1000) / 1000
+    } : null;
+    if (!hit) { this.build.preview.hide(); return null; }
     let cell = null;
     let check = null;
     const origin = this.character ? this.character.position : null;
@@ -734,7 +941,18 @@ export class Engine {
   /** 探测建造命中（不含副作用，供输入层判断「涂抹」还是「转镜头」）。 */
   probeBuildHit(ndc) {
     if (!this.build.enabled) return null;
-    return pickBuildTarget(this.world, this.camera, ndc, { ignore: this.build.ignoreCells });
+    const hit = pickBuildTarget(this.world, this.camera, ndc, {
+      ignore: this.build.ignoreCells,
+      hitLiquid: this.build.tool !== BUILD_TOOL.REMOVE
+    });
+    this.demolition.lastHit = hit ? {
+      cell: { x: hit.block.x, y: hit.block.y, z: hit.block.z },
+      blockId: hit.block.id,
+      name: hit.block.def ? (hit.block.def.name || hit.block.def.id) : null,
+      face: { ...hit.face },
+      distance: Math.round(hit.distance * 1000) / 1000
+    } : null;
+    return hit;
   }
 
   /** 开始一次建造手势：清空忽略集合与上一格记录。 */
@@ -1195,8 +1413,14 @@ export class Engine {
       demolition: {
         active: !!(this.demolition.tracker && this.demolition.tracker.isActive),
         progress: this.demolition.tracker ? this.demolition.tracker.progress : 0,
+        elapsed: this.demolition.tracker ? this.demolition.tracker.elapsed : 0,
         target: this.demolition.tracker ? this.demolition.tracker.target : null,
-        reason: this.demolition.reason || null
+        reason: this.demolition.reason || null,
+        // 20.3B-01：目标锁定 / 最近请求 / 最近失败（调试面板与测试断言用）
+        lock: this.demolition.lock ? { ...this.demolition.lock } : null,
+        lastRequest: this.demolition.lastRequest ? { ...this.demolition.lastRequest } : null,
+        lastFailure: this.demolition.lastFailure ? { ...this.demolition.lastFailure } : null,
+        lastHit: this.demolition.lastHit ? { ...this.demolition.lastHit } : null
       },
       camera: this.cameraController ? {
         mode: this.cameraController.mode || null,

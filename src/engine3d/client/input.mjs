@@ -24,6 +24,19 @@
 // - DEMOLISH 模式的拆除统一走「长按进度」（engine.beginDemolishHold /
 //   endDemolishHold），不再用 handleBuildAction 做拆除；PLACE 仍走
 //   handleBuildAction；
+// 20.3B-01（拆除专项修复）：
+// - 长按阈值：鼠标 TUNING.demolition.holdMs、触屏 holdMsTouch；
+// - 长按**进行中**的抖动容差是 TUNING.demolition.holdMoveTolerancePx（12px），
+//   与「点按 vs 转镜头」的 dragThresholdPx（10px）**解耦**：
+//   容差内的漂移不升级、不取消、也不调用 cc.orbit（镜头不晃）；
+//   超过容差 → 判定为主动转镜头 → endDemolishHold("camera-move") + 升级镜头手势；
+// - pointerdown **不再要求当场命中**才能长按：到期时用当前指针位置重新
+//   probeBuildHit 一次，命中才开始拆除（没命中则静默不开始）；
+// - pointerup / pointercancel 增加 window 级兜底（手指滑出画布再松开也能收尾）；
+// - pointerleave 不再取消拆除，只清建造预览；
+// - 只有**触屏**的第二根手指才进 pinch；鼠标右键/中键永远是镜头手势；
+// - 取消理由只使用引擎登记过的固定字符串：release / camera-move /
+//   pinch / modal-open；
 // - 输入层只产出「意图」，具体动作交给引擎与状态机（engine.modes）。
 // 保留键位：WASD/方向键移动、Shift 跑、Space 跳、1/2/3 切 follow/
 // overhead/free、R 复位、自由模式 Q/E + Shift 加速；
@@ -37,6 +50,27 @@ const TAP_MAX_PX = TUNE.tapMaxPx;               // 严格位移上限（px，兼
 const DRAG_THRESHOLD_PX = TUNE.dragThresholdPx; // 拖动升级阈值（px）
 const ORBIT_SENSITIVITY = TUNE.orbitSensitivity;
 const JOYSTICK_RADIUS = 52;                    // 摇杆半径（px，与 HUD 视觉一致）
+
+// ---------- 拆除长按（20.3B-01） ----------
+// Lead 负责 TUNING.demolition；这里全部从 TUNING 读，并给出兜底默认值，
+// 以便在 Lead 补齐配置前行为依然正确。
+const DEMO = TUNING.demolition || {};
+/** 鼠标长按拆除阈值（ms）。 */
+const HOLD_MS = DEMO.holdMs ?? 220;
+/** 触屏长按拆除阈值（ms）。 */
+const HOLD_MS_TOUCH = DEMO.holdMsTouch ?? 260;
+/**
+ * 长按进行中的抖动容差（px）。
+ * 与 DRAG_THRESHOLD_PX **解耦**：后者是「点按 vs 转镜头」的分界，
+ * 前者才是「按住时拇指漂移不算主动转镜头」的容差。
+ */
+const HOLD_MOVE_TOLERANCE_PX = DEMO.holdMoveTolerancePx ?? 12;
+/** 玩家主动旋转镜头时取消拆除。 */
+const CANCEL_ON_CAMERA_MOVE = DEMO.cancelOnCameraMove !== false;
+/** 双指缩放时取消拆除。 */
+const CANCEL_ON_PINCH = DEMO.cancelOnPinch !== false;
+/** 打开 UI_MODAL 时取消拆除。 */
+const CANCEL_ON_MODAL_OPEN = DEMO.cancelOnModalOpen !== false;
 
 /** HUD 与全屏遮罩：其上的指针事件不参与镜头手势。 */
 export const HUD_SELECTOR = "[data-hud], #loadingOverlay, #guideOverlay, #contextOverlay";
@@ -55,7 +89,10 @@ export const INPUT_CONSTANTS = Object.freeze({
   TAP_MAX_PX,
   DRAG_THRESHOLD_PX,
   ORBIT_SENSITIVITY,
-  JOYSTICK_RADIUS
+  JOYSTICK_RADIUS,
+  HOLD_MS,
+  HOLD_MS_TOUCH,
+  HOLD_MOVE_TOLERANCE_PX
 });
 
 export class InputManager {
@@ -86,7 +123,10 @@ export class InputManager {
     this._keys = new Set();
     this._disposed = false;
     this._holdActive = false; // 拆除长按是否进行中
+    this._holdPointerId = null; // 正在进行长按的 pointerId
+    this._rotateUnsub = null;  // 镜头「主动旋转」订阅的取消函数
     this._attach();
+    this._subscribeCameraRotate();
   }
 
   _on(target, type, fn, options) {
@@ -96,6 +136,28 @@ export class InputManager {
   }
 
   get listenerCount() { return this._listeners.length; }
+
+  /**
+   * 订阅相机的「玩家主动操作镜头」事件（20.3B-01）。
+   * 引擎/相机在真正发生旋转或缩放时回调 → 输入层据此取消拆除长按
+   * （规格：只有「主动旋转镜头或双指缩放」才取消拆除）。
+   */
+  _subscribeCameraRotate() {
+    const cc = this.engine && this.engine.cameraController;
+    if (!cc || typeof cc.onRotate !== "function") return;
+    try {
+      this._rotateUnsub = cc.onRotate((reason) => this._onCameraRotate(reason));
+    } catch {
+      this._rotateUnsub = null;
+    }
+  }
+
+  /** 镜头被玩家主动操作（旋转/缩放）→ 取消进行中的拆除长按。 */
+  _onCameraRotate(reason) {
+    if (!this._holdActive) return;
+    if (!CANCEL_ON_CAMERA_MOVE) return;
+    this._endDemolishHold(false, "camera-move");
+  }
 
   /** 当前各 pointerId 的角色（调试/测试用）。 */
   get pointerRoles() {
@@ -112,8 +174,9 @@ export class InputManager {
     this._on(s, "pointercancel", (e) => this._pointerCancel(e));
     // 指针移出画布：画布不再收到 pointermove → 建造预览必须显式清除，
     // 否则会在屏幕上残留一个"幽灵放置框"（规格第六节）。
+    // 20.3B-01：**长按拆除进行中不再取消拆除**（目标已锁定，射线不再重算），
+    // 只清预览——PC 上按住鼠标稍微移出画布不该把拆除进度清零。
     this._on(s, "pointerleave", () => {
-      this._endDemolishHold(true);
       if (this.engine && typeof this.engine.clearBuildPreview === "function") {
         this.engine.clearBuildPreview();
       }
@@ -142,8 +205,15 @@ export class InputManager {
       if (t === this.surface || (this.surface.contains && this.surface.contains(t))) return;
       if (typeof this.engine.clearBuildPreview === "function") this.engine.clearBuildPreview();
     });
-    this._on(window, "pointerup", (e) => this._joyUp(e));
-    this._on(window, "pointercancel", (e) => this._joyUp(e));
+    this._on(window, "pointerup", (e) => {
+      this._joyUp(e);
+      // 20.3B-01：兜底收尾（手指按住后滑出画布再松开 → 画布收不到 pointerup）
+      this._worldPointerFallback(e, "up");
+    });
+    this._on(window, "pointercancel", (e) => {
+      this._joyUp(e);
+      this._worldPointerFallback(e, "cancel");
+    });
     this._on(window, "touchcancel", () => this.resetGestures());
     this._on(window, "keydown", (e) => this._key(e, true));
     this._on(window, "keyup", (e) => this._key(e, false));
@@ -274,10 +344,15 @@ export class InputManager {
   }
 
   _ndc(e) {
+    return this._ndcFromClient(e.clientX, e.clientY);
+  }
+
+  /** 屏幕坐标 → NDC（不依赖事件对象，便于用记录里的坐标重新探测）。 */
+  _ndcFromClient(x, y) {
     const rect = this.surface.getBoundingClientRect();
     return {
-      x: ((e.clientX - rect.left) / rect.width) * 2 - 1,
-      y: -(((e.clientY - rect.top) / rect.height) * 2 - 1)
+      x: ((x - rect.left) / rect.width) * 2 - 1,
+      y: -(((y - rect.top) / rect.height) * 2 - 1)
     };
   }
 
@@ -293,15 +368,26 @@ export class InputManager {
     const button = typeof e.button === "number" ? e.button : 0;
     const isMouse = pointerType === "mouse";
 
-    // 已有手指 → 进入 pinch（缩放在任何状态下都可用）
+    // 20.3B-01：鼠标右键/中键**任何时候**都是镜头手势——
+    // 不能被当成「第二根手指」进 pinch（否则左手长按拆除会被误判成缩放，
+    // 右键也不会转镜头）。它也不影响已经按下的其它指针。
+    if (isMouse && (button === 2 || button === 1)) {
+      const rec = this._makeRecord(e, POINTER_ROLE.CAMERA);
+      this._pointers.set(e.pointerId, rec);
+      e.preventDefault();
+      return;
+    }
+
+    // 已有手指 → 进入 pinch（**只有触屏**的第二根手指；缩放在任何状态下都可用）
     const world = this._worldPointers();
-    if (world.length >= 1) {
+    if (world.length >= 1 && !isMouse) {
       for (const p of world) {
         p.role = POINTER_ROLE.PINCH;
         p.upgraded = true;
         this._clearHoldTimer(p);
-        this._endDemolishHold(true);
       }
+      // 双指缩放 = 主动操作镜头 → 取消拆除（规格：双指缩放才取消拆除）
+      if (CANCEL_ON_PINCH) this._endDemolishHold(false, "pinch");
       const rec = this._makeRecord(e, POINTER_ROLE.PINCH);
       rec.upgraded = true;
       this._pointers.set(e.pointerId, rec);
@@ -310,19 +396,14 @@ export class InputManager {
       return;
     }
 
-    let role = POINTER_ROLE.BUILD_TAP;
+    // 走到这里的指针只有一种角色：点按候选（build-tap）。
+    // 鼠标右键/中键在上面已提前返回（camera），触屏第二指也已转成 pinch。
+    const role = POINTER_ROLE.BUILD_TAP;
     let paint = false;
 
-    if (isMouse && (button === 2 || button === 1)) {
-      // 右键/中键：永远旋转镜头（任何机位、任何模式）
-      role = POINTER_ROLE.CAMERA;
-    }
-
-    if (role === POINTER_ROLE.CAMERA) {
-      // 镜头手势：不参与建造
-    } else if (isMouse && button === 0 && this.allowMousePaint
+    // 20.3A 兼容路径（默认关闭）：按下即命中方块 → 按住拖动连续放置
+    if (isMouse && button === 0 && this.allowMousePaint
       && this.engine.build && this.engine.build.enabled && this._acceptsBuildInput()) {
-      // 20.3A 兼容路径（默认关闭）：按下即命中方块 → 按住拖动连续放置
       const hit = this.engine.probeBuildHit(this._ndc(e));
       if (hit) {
         paint = true;
@@ -334,16 +415,42 @@ export class InputManager {
     rec.paint = paint;
     this._pointers.set(e.pointerId, rec);
 
-    // 拆除模式：只记录候选方块（长按拆除的起点），pointerdown 不锁定建造
-    if (this._isDemolishMode() && this._acceptsBuildInput()
-      && typeof this.engine.probeBuildHit === "function") {
-      const hit = this.engine.probeBuildHit(this._ndc(e));
-      if (hit && hit.block) {
-        rec.cell = { x: hit.block.x, y: hit.block.y, z: hit.block.z };
-        this._scheduleHold(rec);
-      }
+    // 拆除模式：**无条件**启动长按计时器（不再要求按下当场命中）。
+    // 20.3B-01：按下那一帧可能因为手指遮挡 / 相机矩阵未更新而没命中，
+    // 旧实现直接「没有长按」→ 表现为「按住没反应」。
+    // 现在到期时用**当前指针位置**重新探测一次，命中才开始拆除。
+    if (role === POINTER_ROLE.BUILD_TAP && this._isDemolishMode() && this._acceptsBuildInput()) {
+      rec.cell = this._probeCell(this._ndc(e));
+      this._scheduleHold(rec);
     }
     e.preventDefault();
+  }
+
+  /**
+   * 兜底收尾（20.3B-01）：手指按住后滑出画布再松开 → 画布收不到 pointerup，
+   * 拆除长按会卡住（_holdActive 永远为 true）。这里在 window 层补一次。
+   * surface 已经处理过的 pointerId 记录已被删除 → 不会重复处理同一次事件。
+   */
+  _worldPointerFallback(e, kind) {
+    const p = this._pointers.get(e.pointerId);
+    if (!p || p.role === POINTER_ROLE.JOY) return;
+    if (kind === "up") this._pointerUp(e);
+    else this._pointerCancel(e);
+  }
+
+  /** 用 NDC 探测方块格坐标（没命中返回 null）。 */
+  _probeCell(ndc) {
+    const eng = this.engine;
+    if (!eng || typeof eng.probeBuildHit !== "function" || !ndc) return null;
+    try {
+      const hit = eng.probeBuildHit(ndc);
+      if (hit && hit.block) {
+        return { x: hit.block.x, y: hit.block.y, z: hit.block.z };
+      }
+    } catch {
+      /* 引擎未就绪 → 当作没命中 */
+    }
+    return null;
   }
 
   _pinchDistance() {
@@ -360,6 +467,7 @@ export class InputManager {
       this._hoverBuildPreview(e);
       return;
     }
+    this._syncModalCancel();
     const dx = e.clientX - p.x;
     const dy = e.clientY - p.y;
     p.x = e.clientX; p.y = e.clientY;
@@ -367,6 +475,8 @@ export class InputManager {
     const cc = this.engine.cameraController;
 
     if (p.role === POINTER_ROLE.PINCH) {
+      // 双指缩放 = 主动操作镜头 → 取消拆除（规格）
+      if (this._holdActive && CANCEL_ON_PINCH) this._endDemolishHold(false, "pinch");
       const dist = this._pinchDistance();
       if (this._pinchDist > 0 && dist > 0 && cc) {
         const factor = 1 + (this._pinchDist - dist) * TUNE.pinchSensitivity;
@@ -377,6 +487,8 @@ export class InputManager {
     }
 
     if (p.role === POINTER_ROLE.CAMERA) {
+      // 主动旋转镜头 → 取消拆除（兼容没有 onRotate 的引擎实现）
+      if (this._holdActive && CANCEL_ON_CAMERA_MOVE) this._endDemolishHold(false, "camera-move");
       if (cc && this._canRotateCamera()) {
         cc.orbit(dx * ORBIT_SENSITIVITY, dy * ORBIT_SENSITIVITY);
       }
@@ -385,18 +497,40 @@ export class InputManager {
       return;
     }
 
-    // role === build-tap（点按候选）
+    // ---- role === build-tap（点按候选） ----
+
+    // 20.3B-01：**长按拆除进行中**的抖动容差与「点按 vs 转镜头」阈值解耦。
+    // 拇指轻微漂移（≤ holdMoveTolerancePx）不升级、不取消、也**不转镜头**
+    // （镜头晃动会影响瞄准）；超过容差才判定为「玩家主动旋转镜头」。
+    if (this._holdActive && p.role === POINTER_ROLE.BUILD_TAP
+      && (this._holdPointerId === null || this._holdPointerId === p.id)) {
+      if (p.moved <= HOLD_MOVE_TOLERANCE_PX) return;
+      if (CANCEL_ON_CAMERA_MOVE) this._endDemolishHold(false, "camera-move");
+      p.upgraded = true;
+      p.role = POINTER_ROLE.CAMERA;
+      this._clearHoldTimer(p);
+      if (cc && this._canRotateCamera()) {
+        cc.orbit(
+          (e.clientX - p.startX) * ORBIT_SENSITIVITY,
+          (e.clientY - p.startY) * ORBIT_SENSITIVITY
+        );
+      }
+      this._refreshBuildPreview(e);
+      return;
+    }
+
     if (p.paint && this.engine.build && this.engine.build.enabled && this._acceptsBuildInput()) {
       // 20.3A 兼容路径（默认关闭）：按住拖动连续放置
       this._paintAt(e);
       return;
     }
-    if (!p.upgraded && p.moved > DRAG_THRESHOLD_PX) {
+    const threshold = this._upgradeThreshold(p);
+    if (!p.upgraded && p.moved > threshold) {
       // 位移超过阈值 → 一次性升级为镜头旋转（此后绝不放置/拆除）
       p.upgraded = true;
       p.role = POINTER_ROLE.CAMERA;
       this._clearHoldTimer(p);
-      this._endDemolishHold(true);
+      if (CANCEL_ON_CAMERA_MOVE) this._endDemolishHold(false, "camera-move");
       if (cc && this._canRotateCamera()) {
         cc.orbit(
           (e.clientX - p.startX) * ORBIT_SENSITIVITY,
@@ -405,6 +539,18 @@ export class InputManager {
       }
       this._refreshBuildPreview(e);
     }
+  }
+
+  /**
+   * 「点按 → 转镜头」的升级阈值。
+   * 拆除模式下正处于长按计时中时，用长按抖动容差（而不是 dragThresholdPx），
+   * 避免玩家按住不放时拇指轻微漂移就丢掉长按。
+   */
+  _upgradeThreshold(p) {
+    if (p && p.holdTimer && this._isDemolishMode()) {
+      return Math.max(DRAG_THRESHOLD_PX, HOLD_MOVE_TOLERANCE_PX);
+    }
+    return DRAG_THRESHOLD_PX;
   }
 
   _paintAt(e) {
@@ -437,15 +583,34 @@ export class InputManager {
   }
 
   // ---------- 拆除长按 ----------
+  /**
+   * 启动长按计时器（鼠标 holdMs / 触屏 holdMsTouch）。
+   * 计时器到期不代表立刻拆除——到期后还要用当前指针位置重新探测方块。
+   */
   _scheduleHold(rec) {
     this._clearHoldTimer(rec);
-    rec.holdTimer = setTimeout(() => {
-      rec.holdTimer = null;
-      const cur = this._pointers.get(rec.id);
-      if (!cur || cur !== rec || cur.upgraded || !rec.cell) return;
-      if (cur.moved > DRAG_THRESHOLD_PX) return;
-      this._beginDemolishHold(rec.cell);
-    }, TAP_MAX_MS);
+    const delay = rec.pointerType === "touch" ? HOLD_MS_TOUCH : HOLD_MS;
+    rec.holdTimer = setTimeout(() => { this._fireHold(rec); }, delay);
+  }
+
+  /**
+   * 长按到期：用**当前**指针位置重新探测一次方块，命中才开始拆除。
+   * 20.3B-01：按下那一帧可能因为手指遮挡 / 相机矩阵未更新而没命中，
+   * 旧实现直接「没有长按」→ 表现为「按住没反应」。
+   * 没命中 → 静默不开始（玩家本来就没瞄准方块，不该弹提示）。
+   */
+  _fireHold(rec) {
+    rec.holdTimer = null;
+    const cur = this._pointers.get(rec.id);
+    if (!cur || cur !== rec || cur.upgraded) return;
+    if (cur.role !== POINTER_ROLE.BUILD_TAP) return;
+    // 长按期间的抖动容差（与 dragThresholdPx 解耦）
+    if (cur.moved > HOLD_MOVE_TOLERANCE_PX) return;
+    const cell = this._probeCell(this._ndcFromClient(cur.x, cur.y));
+    if (!cell) return; // 静默不开始
+    cur.cell = cell;
+    // 引擎拒绝时**不调用** endDemolishHold：否则会误杀「另一个正在进行的长按」
+    this._beginDemolishHold(cell, cur.id);
   }
 
   _clearHoldTimer(rec) {
@@ -455,30 +620,76 @@ export class InputManager {
     }
   }
 
-  _beginDemolishHold(cell) {
+  /**
+   * 启动一次拆除长按（调用引擎 beginDemolishHold）。
+   *
+   * 20.3B-01：引擎现在会返回明确结果，必须**尊重返回值**：
+   *   - `{ ok: true }`                         → 长按成立，登记归属指针
+   *   - `{ ok: false, code: "ALREADY_ACTIVE" }` → 同一格已有长按在进行中：
+   *     **保持原状态不动**（不重置进度、不抢 _holdPointerId、不再结束它）
+   *   - `{ ok: false, code: 其它 }`             → 本次长按不成立
+   *     （基岩 / 超距 / 遮挡 / 空 / 模式不对 …）
+   *
+   * 关键：失败时**绝不能**把 `_holdActive` 置真，也不能顺手调
+   * `endDemolishHold()` —— 否则抬手/取消时会误杀「另一个正在进行的长按」。
+   *
+   * @param {{x:number,y:number,z:number}} cell 目标格
+   * @param {number|null} [pointerId] 发起该长按的指针
+   * @returns {boolean} 本次输入是否"拥有"了一个进行中的长按
+   */
+  _beginDemolishHold(cell, pointerId = null) {
     if (!cell) return false;
     const eng = this.engine;
     if (!eng || typeof eng.beginDemolishHold !== "function") return false;
+    let res = null;
     try {
-      eng.beginDemolishHold(cell);
+      res = eng.beginDemolishHold(cell);
     } catch {
       return false;
     }
+    if (res && res.ok === false) {
+      // 同一目标已有长按在进行 → 保持原状态不动（不重置进度、不抢归属指针）
+      if (res.code === "ALREADY_ACTIVE") return true;
+      // 其它拒绝原因 → 本次长按不成立
+      return false;
+    }
     this._holdActive = true;
+    this._holdPointerId = pointerId;
     return true;
   }
 
   /**
    * 结束拆除长按。
    * @param {boolean} [force=false] 即使当前没有进行中的长按也通知引擎收尾
-   *        （pointercancel / blur / 拖动升级时必须调用，避免引擎残留长按状态）
+   *        （pointercancel / blur / 复位时必须调用，避免引擎残留长按状态）
+   * @param {string} [reason="release"] 取消理由，会原样传给
+   *        engine.endDemolishHold(reason)，引擎据此做 HUD 反馈。
+   *        只用引擎登记过的固定字符串：
+   *        "release"（松手/取消/复位）、"camera-move"（主动转镜头）、
+   *        "pinch"（双指缩放）、"modal-open"（打开面板）。
    */
-  _endDemolishHold(force = false) {
+  _endDemolishHold(force = false, reason = "release") {
     const eng = this.engine;
     if ((this._holdActive || force) && eng && typeof eng.endDemolishHold === "function") {
-      try { eng.endDemolishHold(); } catch { /* 忽略：引擎已释放 */ }
+      try { eng.endDemolishHold(reason); } catch { /* 忽略：引擎已释放 */ }
     }
     this._holdActive = false;
+    this._holdPointerId = null;
+  }
+
+  /**
+   * 供引擎在打开 UI_MODAL 等场景取消拆除长按（Lead 接线）。
+   * @param {string} [reason="modal-open"] 取消理由
+   */
+  cancelDemolishHold(reason = "modal-open") {
+    this._endDemolishHold(false, reason);
+  }
+
+  /** UI_MODAL 打开时必须结束拆除长按（与引擎侧 cancelDemolishHold 双保险）。 */
+  _syncModalCancel() {
+    if (!this._holdActive) return;
+    if (!CANCEL_ON_MODAL_OPEN) return;
+    if (this._mode() === "ui-modal") this._endDemolishHold(false, "modal-open");
   }
 
   // ---------- 抬起 / 取消 ----------
@@ -496,8 +707,11 @@ export class InputManager {
     const isTap = p.role === POINTER_ROLE.BUILD_TAP && !p.upgraded
       && dt <= TAP_MAX_MS && p.moved <= DRAG_THRESHOLD_PX && worldCount === 0;
 
-    // 拆除长按结束（无论是否点按）
-    this._endDemolishHold();
+    // 拆除长按结束（只有"确实是本指针发起的那个长按"才收尾）
+    // 20.3B-01：不能无条件 endDemolishHold —— 否则抬手会误杀
+    // 「另一个指针 / 另一处」正在进行的长按（多指、快速换目标场景）。
+    const ownsHold = this._holdActive && this._holdPointerId === p.id;
+    if (ownsHold) this._endDemolishHold(false, "release");
 
     if (p.paint) {
       // 20.3A 兼容路径：点击落地一次（拖动已落地的格子不重复处理）
@@ -512,10 +726,17 @@ export class InputManager {
     if (!isTap) return;  // 拖动过 → 绝不放置/拆除
 
     if (this._isDemolishMode()) {
-      // 拆除统一由「长按进度」驱动：这里只给引擎一次开始/结束的机会
-      if (p.cell) {
-        this._beginDemolishHold(p.cell);
-        this._endDemolishHold();
+      // 拆除统一由「长按进度」驱动：这里只给引擎一次开始/结束的机会。
+      // 20.3B-01：点按时可能还没到长按阈值 → 用当前指针位置重新探测一次，
+      // 保证「点一下也能拆」的老行为不至于彻底失效。
+      // 但若本指针已经拥有进行中的长按（ownsHold），上面已经收尾过了，
+      // 这里**不能**再 begin+end —— 否则刚成立的长按会被立刻取消。
+      if (ownsHold) return;
+      const cell = p.cell || this._probeCell(this._ndcFromClient(p.x, p.y));
+      if (cell) {
+        const started = this._beginDemolishHold(cell, p.id);
+        // 只有真的由本指针发起的才收尾（ALREADY_ACTIVE 时归属指针是别人）
+        if (started && this._holdPointerId === p.id) this._endDemolishHold(false, "release");
       }
       return;
     }
@@ -536,8 +757,13 @@ export class InputManager {
     if (!p) return;
     this._pointers.delete(e.pointerId);
     this._clearHoldTimer(p);
-    // 取消：必须通知引擎结束拆除长按（即使没有进行中的长按）
-    this._endDemolishHold(true);
+    // 取消：只有"确实是本指针发起的那个长按"才通知引擎结束，
+    // 不要用 force=true 无条件打断（会误杀别人的长按）。
+    // 理由用 DEMOLISH_REASONS 里的 "release"（引擎只登记了 release /
+    // camera-move / pinch / modal-open 等固定字符串，未登记的理由一律允许取消）
+    if (this._holdActive && this._holdPointerId === p.id) {
+      this._endDemolishHold(false, "release");
+    }
     if (p.paint) {
       this.engine.endBuildGesture && this.engine.endBuildGesture();
       this._paintKey = null;
@@ -555,7 +781,9 @@ export class InputManager {
         this.engine.endBuildGesture();
       }
     }
-    this._endDemolishHold(true);
+    // 复位时结束**本输入自己发起**的长按（force=false）：
+    // 不去打断「不是本输入发起」的长按（例如引擎侧或另一处输入）。
+    this._endDemolishHold(false, "release");
     this._pointers.clear();
     this._joyPointer = null;
     this._pinchDist = 0;
@@ -611,6 +839,7 @@ export class InputManager {
   }
 
   _applyKeys() {
+    this._syncModalCancel();
     const cc = this.engine.cameraController;
     if (cc && cc.mode === "free") {
       this.engine.input.moveX = 0;
@@ -658,6 +887,10 @@ export class InputManager {
     this._pointers.clear();
     this._keys.clear();
     this._joyPointer = null;
+    if (this._rotateUnsub) {
+      try { this._rotateUnsub(); } catch { /* 忽略 */ }
+      this._rotateUnsub = null;
+    }
   }
 }
 

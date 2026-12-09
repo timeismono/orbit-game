@@ -281,42 +281,76 @@ export function raycastIgnore(world, origin, direction, maxDistance, {
 }
 
 /**
- * 视线遮挡判定：从角色的「眼睛高度」射向目标格中心，
+ * 目标格内「离视线起点最近的那个点」（把射线终点钳制在目标格 AABB 内）。
+ * 目的：避免射线瞄准格中心时先擦过目标格自己的棱角，把相邻格误判成遮挡。
+ * @param {{x:number,y:number,z:number}} cell
+ * @param {number} ox @param {number} oy @param {number} oz 视线起点
+ */
+export function nearestVisiblePoint(cell, ox, oy, oz) {
+  const e = 1e-4;                       // 内缩一点，确保终点严格落在目标格内部
+  const minX = cell.x + e, maxX = cell.x + 1 - e;
+  const minY = cell.y + e, maxY = cell.y + 1 - e;
+  const minZ = cell.z + e, maxZ = cell.z + 1 - e;
+  return {
+    x: Math.min(Math.max(ox, minX), maxX),
+    y: Math.min(Math.max(oy, minY), maxY),
+    z: Math.min(Math.max(oz, minZ), maxZ)
+  };
+}
+
+/**
+ * 视线遮挡判定：从角色的「眼睛高度」射向**目标格内离角色最近的那个点**，
  * 若在抵达目标格之前先撞上实体方块 -> 被遮挡。
  * 距离用「角色位置」而不是相机位置（禁止拆相机看得见但角色够不到的方块）。
  *
- * 注意：射线起点必须是眼高而不是脚底 —— 角色站在 1 格高的台阶上时，
- * 从脚底出发的射线会立刻钻进「脚下那块支撑方块」，导致身边所有地面方块
- * 都被误判成被遮挡（OCCLUDED），拆除永远点不动。
+ * 20.3B-01 修复（假阳性）：
+ *   角色站在 1 格高的方块 / 台阶 / 矮墙上时，脚底那一列的实体方块
+ *   （自己脚下的支撑块、头顶的块）会先被射线命中 -> 身边所有地面方块
+ *   都被误判成 OCCLUDED -> 长按拆除永远点不动（「有时能拆有时不能拆」）。
+ *   修法：
+ *   ① 忽略「与角色同一竖直列（x 与 z 都相同）」的格 —— 角色自己所在列
+ *      的方块永远不算遮挡（不同列的墙依旧算遮挡，不影响穿墙保护）。
+ *   ② 视线终点用目标格的最近可见点（钳制在目标格 AABB 内），避免瞄准
+ *      格中心时把目标格自己的棱角算作遮挡。
  *
  * @param {object} world
  * @param {{x:number,y:number,z:number}} origin 角色脚底位置
  * @param {{x:number,y:number,z:number}} cell 目标格
- * @param {{maxDistance?:number, eyeHeight?:number}} [opts] maxDistance：超出则不判遮挡（交给距离规则）；eyeHeight：眼高，默认取 TUNING.camera.follow.targetHeight
+ * @param {object} [opts]
+ * @param {number} [opts.maxDistance] 超出则不判遮挡（交给距离规则）
+ * @param {number} [opts.eyeHeight] 眼高，默认取 TUNING.camera.follow.targetHeight
+ * @param {boolean} [opts.ignoreColumn] 是否忽略角色所在竖直列，默认 true
  * @returns {boolean} true = 被遮挡
  */
-export function isOccluded(world, origin, cell, { maxDistance, eyeHeight } = {}) {
+export function isOccluded(world, origin, cell, {
+  maxDistance, eyeHeight, ignoreColumn = true
+} = {}) {
   if (!world || !origin || !cell) return false;
-  const c = cellCenter(cell);
   const eye = Number.isFinite(eyeHeight)
     ? eyeHeight
     : (Number.isFinite(TUNING.camera?.follow?.targetHeight) ? TUNING.camera.follow.targetHeight : 1.55);
   const ox = origin.x;
   const oy = origin.y + eye;
   const oz = origin.z;
-  let dx = c.x - ox;
-  let dy = c.y - oy;
-  let dz = c.z - oz;
+  // 终点：目标格内离角色最近的那个点（钳制在 AABB 内）
+  const end = nearestVisiblePoint(cell, ox, oy, oz);
+  let dx = end.x - ox;
+  let dy = end.y - oy;
+  let dz = end.z - oz;
   const dist = Math.hypot(dx, dy, dz);
   if (!(dist > 1e-6)) return false;
   if (Number.isFinite(maxDistance) && dist > maxDistance) return false;
   const len = dist || 1;
   dx /= len; dy /= len; dz /= len;
+  // 角色所在竖直列（x、z 都相同）：这些格永远不算遮挡
+  const columnX = Math.floor(ox);
+  const columnZ = Math.floor(oz);
   const cells = raycastCells(world, { x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }, dist + 1e-3, { limit: 256 });
   for (let i = 0; i < cells.length; i += 1) {
     const c2 = cells[i];
     if (i === 0) continue;                       // 起点所在格不算遮挡（角色可能贴在墙里）
     if (c2.x === cell.x && c2.y === cell.y && c2.z === cell.z) return false;  // 先抵达目标格 -> 可见
+    if (ignoreColumn && c2.x === columnX && c2.z === columnZ) continue;       // 自己所在列 -> 不算遮挡
     if (c2.solid) return true;                  // 先撞上实体 -> 遮挡
   }
   return false;
@@ -400,7 +434,17 @@ export function canPlace(world, cell, blockId, opts = {}) {
 }
 
 /**
- * 拆除合法性判定（水体与非实体格不可拆；不可破坏方块不可拆；
+ * 形态是否只是「原型形态」（半高板 / 楔形 / 台阶：尚未做碰撞适配，
+ * 因此 def.solid=false）。这类方块并非「不可拆」—— 它们只是还没接入
+ * 物理系统；玩家若在世界里看到它们，应当允许拆掉。
+ */
+export function isPrototypeShape(blockId) {
+  const shape = shapeOf(blockId);
+  return !!(shape && shape.prototype);
+}
+
+/**
+ * 拆除合法性判定（水体与空格不可拆；不可破坏方块不可拆；
  * 距离与遮挡用「角色位置」判定）。
  *
  * @param {object} world
@@ -424,7 +468,11 @@ export function canRemove(world, cell, opts = {}) {
   const current = world.get(x, y, z);
   if (current === 0) return { ok: false, reason: BUILD_MESSAGES.emptyCell, code: "EMPTY" };
   if (isLiquid(current)) return { ok: false, reason: BUILD_MESSAGES.liquid, code: "LIQUID" };
-  if (!isSolid(current)) return { ok: false, reason: BUILD_MESSAGES.notSolid, code: "NOT_SOLID" };
+  // 非实体方块：只有「原型形态」（石板路/草坡/石阶）允许拆 ——
+  // 它们 solid=false 只是因为尚未做碰撞适配，不等于不可拆。
+  if (!isSolid(current) && !isPrototypeShape(current)) {
+    return { ok: false, reason: BUILD_MESSAGES.notSolid, code: "NOT_SOLID" };
+  }
   if (isIndestructibleBlock(current)) {
     return { ok: false, reason: BUILD_MESSAGES.indestructible, code: "INDESTRUCTIBLE" };
   }

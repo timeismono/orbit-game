@@ -134,6 +134,8 @@ function makeEngine(opts = {}) {
     zooms: [],
     beginHold: [],
     endHold: 0,
+    endHoldReasons: [],
+    probeHits: 0,
     cameraModes: [],
     viewToggles: 0,
     beginGesture: 0,
@@ -162,13 +164,22 @@ function makeEngine(opts = {}) {
     cameraController: {
       mode: "follow",
       viewMode: "third",
-      orbit(dy, dp) { calls.orbits.push([dy, dp]); },
-      zoom(f) { calls.zooms.push(f); },
+      _rotate: null,
+      // 20.3B-01：镜头「主动旋转」出口（输入层据此取消拆除长按）
+      onRotate(fn) { this._rotate = fn; return () => { this._rotate = null; }; },
+      orbit(dy, dp) {
+        calls.orbits.push([dy, dp]);
+        if (this._rotate) this._rotate("orbit", this);
+      },
+      zoom(f) {
+        calls.zooms.push(f);
+        if (this._rotate) this._rotate("zoom", this);
+      },
       reset() { calls.reset++; },
       toggleViewMode() { return "first"; },
       setViewMode(m) { this.viewMode = m; return true; }
     },
-    probeBuildHit() { return hit; },
+    probeBuildHit() { calls.probeHits++; return hit; },
     updateBuildPreview(ndc) {
       calls.previews.push(ndc);
       return { cell: { x: 1, y: 3, z: 3 }, valid: true, tool: "place" };
@@ -176,8 +187,8 @@ function makeEngine(opts = {}) {
     beginBuildGesture() { calls.beginGesture++; },
     endBuildGesture() { calls.endGesture++; },
     handleBuildAction(ndc, o) { calls.buildActions.push({ ndc, o }); return { ok: true }; },
-    beginDemolishHold(cell) { calls.beginHold.push(cell); },
-    endDemolishHold() { calls.endHold++; },
+    beginDemolishHold(cell) { calls.beginHold.push(cell); return { ok: true }; },
+    endDemolishHold(reason) { calls.endHold++; calls.endHoldReasons.push(reason); },
     setCameraMode(m) { calls.cameraModes.push(m); },
     toggleViewMode() { calls.viewToggles++; return "first"; },
     handleTap(ndc) { calls.taps.push(ndc); }
@@ -428,8 +439,18 @@ ok("指针角色定义完整",
   d2.dom.stage.dispatchEvent(makeEvent("pointermove", { pointerId: 82, pointerType: "touch", clientX: 180, clientY: 100, target: d2.dom.stage }));
   await new Promise(r => setTimeout(r, TUNE.tapMaxMs + 60));
   ok("拖动升级后不触发拆除长按", d2.calls.beginHold.length === 0);
-  ok("拖动升级后调用了 endDemolishHold", d2.calls.endHold >= 1);
   ok("拖动升级后不调用 handleBuildAction", d2.calls.buildActions.length === 0);
+  ok("拖动升级后指针转为镜头手势", d2.im.pointerRoles[82] === POINTER_ROLE.CAMERA);
+
+  // 20.3B-01：长按**已经开始**之后再拖动 → 取消拆除，理由为 camera-move
+  const d3 = setup({ mode: "demolish", buildEnabled: true, tool: "remove" });
+  d3.dom.stage.dispatchEvent(makeEvent("pointerdown", { pointerId: 83, pointerType: "touch", clientX: 100, clientY: 100, target: d3.dom.stage }));
+  await new Promise(r => setTimeout(r, TUNE.tapMaxMs + 60));
+  ok("长按已开始", d3.calls.beginHold.length === 1);
+  d3.dom.stage.dispatchEvent(makeEvent("pointermove", { pointerId: 83, pointerType: "touch", clientX: 180, clientY: 100, target: d3.dom.stage }));
+  ok("长按中大幅拖动取消拆除", d3.calls.endHold === 1);
+  ok("取消理由为 camera-move", d3.calls.endHoldReasons[0] === "camera-move");
+  ok("长按中大幅拖动转为镜头手势", d3.im.pointerRoles[83] === POINTER_ROLE.CAMERA);
 }
 
 // ============================================================

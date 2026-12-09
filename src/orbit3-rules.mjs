@@ -7,7 +7,7 @@
 //
 // 设计原则：
 //   1. 距离/遮挡一律用**服务端记录的角色位置** ctx.actor.position，
-//      绝不���用 cmd 里带的坐标。
+//      绝不使用 cmd 里带的坐标。
 //   2. 客户端上报的位置只能通过「速度约束」才被接受为新的
 //      服务端真值（反传送），见 validateActorPosition。
 //   3. 反伪造：命令体不得携带服务端字段（coupleId / dust / qty …），
@@ -49,7 +49,7 @@ export const ORBIT3_CODES = Object.freeze({
   WORLD_STORE_UNAVAILABLE: "WORLD_STORE_UNAVAILABLE"
 });
 
-/** 默认文案。 */
+/** 默认文案（全部中文，客户端可直接展示）。 */
 const MESSAGES = Object.freeze({
   [ORBIT3_CODES.INVALID_COMMAND]: "命令格式非法",
   [ORBIT3_CODES.UNTRUSTED]: "命令携带了不允许自报的数据",
@@ -64,7 +64,17 @@ const MESSAGES = Object.freeze({
   [ORBIT3_CODES.OCCLUDED]: "目标被挡住了",
   [ORBIT3_CODES.TELEPORT]: "位置校验失败（速度超出合理范围）",
   [ORBIT3_CODES.ACTOR_POSITION_UNKNOWN]: "服务端尚未记录角色位置",
-  [ORBIT3_CODES.WORLD_STORE_UNAVAILABLE]: "服务端世界数据暂不可用"
+  [ORBIT3_CODES.WORLD_STORE_UNAVAILABLE]: "服务端世界数据暂不可用",
+  // —— API 层错误码（src/orbit3-api.mjs）——
+  AUTH: "请先登录",
+  NOT_MEMBER: "匹配之后才能一起布置",
+  CONFLICT: "世界已被别人改动，请刷新后重试",
+  REMOVAL_NOT_READY: "拆除进行中，还没到拆除时间",
+  WORLD_NOT_FOUND: "找不到这个世界",
+  METHOD: "不支持的请求",
+  LARGE: "内容太长",
+  BAD_JSON: "无法读取请求内容",
+  SERVER: "服务端处理失败"
 });
 
 function fail(code, message) {
@@ -142,14 +152,18 @@ export function isIndestructibleId(blockId) {
 /**
  * 沿主轴步进的 DDA 射线，返回经过的格子直到命中第一个实体格。
  * @param {{get:(x:number,y:number,z:number)=>number}} world
- * @param {{x:number,y:number,z:number}} origin 起点（脚底）
+ * @param {{x:number,y:number,z:number}} origin 起点（眼高）
  * @param {{x:number,y:number,z:number}} direction 方向（无需归一）
  * @param {number} maxDistance
- * @param {{hitLiquid?:boolean, limit?:number}} [opts]
+ * @param {{hitLiquid?:boolean, limit?:number, ignore?:Set<string>, ignoreColumn?:{x:number,z:number}}} [opts]
+ *        ignore：需要跳过的格（"x,y,z" 键集合，语义同客户端 raycastCells）
+ *        ignoreColumn：整列忽略（角色自身所在竖直列 x/z 相同的所有格）
  */
 export function serverRaycast(world, origin, direction, maxDistance, opts = {}) {
   const hitLiquid = !!opts.hitLiquid;
   const limit = Number.isFinite(opts.limit) ? opts.limit : 256;
+  const ignore = opts.ignore instanceof Set ? opts.ignore : null;
+  const ignoreColumn = opts.ignoreColumn || null;
   const cells = [];
   if (!world || typeof world.get !== "function" || !origin) return cells;
   const len = Math.hypot(direction.x, direction.y, direction.z) || 1;
@@ -166,7 +180,9 @@ export function serverRaycast(world, origin, direction, maxDistance, opts = {}) 
   let nx = 0, ny = 0, nz = 0, t = 0;
   for (let i = 0; i < limit; i += 1) {
     const id = world.get(x, y, z);
-    const solid = id !== BLOCK.AIR && (isSolid(id) || (hitLiquid && isLiquid(id)));
+    const skipped = (ignore ? ignore.has(`${x},${y},${z}`) : false)
+      || (ignoreColumn ? (x === ignoreColumn.x && z === ignoreColumn.z) : false);
+    const solid = !skipped && id !== BLOCK.AIR && (isSolid(id) || (hitLiquid && isLiquid(id)));
     cells.push({ x, y, z, nx, ny, nz, t, blockId: id, solid });
     if (solid) return cells;
     if (tMaxX < tMaxY && tMaxX < tMaxZ) {
@@ -182,33 +198,70 @@ export function serverRaycast(world, origin, direction, maxDistance, opts = {}) 
 }
 
 /**
- * 视线遮挡判定：从角色的「眼高」射向目标格中心，途中先撞到实体格 -> 遮挡。
- * 与客户端 building/rules.mjs 同语义：射线起点是眼高而不是脚底，
- * 否则角色站在台阶上时身边地面方块会被误判成被遮挡。
+ * 目标格内「离视线起点最近的那个点」（把终点钳制在目标格 AABB 内）。
+ * 与客户端 src/engine3d/building/rules.mjs 的 nearestVisiblePoint 同源同算法。
+ * @param {{x:number,y:number,z:number}} cell
+ * @param {number} ox @param {number} oy @param {number} oz 视线起点
+ */
+export function nearestVisiblePoint(cell, ox, oy, oz) {
+  const e = 1e-4;                       // 内缩一点，确保终点严格落在目标格内部
+  const minX = cell.x + e, maxX = cell.x + 1 - e;
+  const minY = cell.y + e, maxY = cell.y + 1 - e;
+  const minZ = cell.z + e, maxZ = cell.z + 1 - e;
+  return {
+    x: Math.min(Math.max(ox, minX), maxX),
+    y: Math.min(Math.max(oy, minY), maxY),
+    z: Math.min(Math.max(oz, minZ), maxZ)
+  };
+}
+
+/**
+ * 视线遮挡判定（服务端版，**与客户端 building/rules.mjs 逐行同算法**）。
+ *
+ * 20.3B-01 统一语义（客户端与服务端必须完全一致）：
+ *   1. 起点是**眼高**（origin.y + eyeHeight，默认 TUNING.camera.follow.targetHeight ?? 1.55）；
+ *   2. 终点是**目标格内离观察者最近的可见点**（nearestVisiblePoint：把眼点
+ *      钳制进目标格 AABB 内缩 1e-4），不取格中心；
+ *   3. **忽略角色自身所在竖直列**（x 与 z 都相同的格）：角色站在台阶/方块上时，
+ *      射线不再穿过自己脚下的支撑块造成假阳性遮挡（不同列的墙依旧算遮挡）；
+ *   4. 距离超出 maxDistance 直接判「不遮挡」（交给距离规则）。
+ *
+ * 判定顺序与客户端一致：先抵达目标格 -> 可见；再跳过同列格；再判实体 -> 遮挡。
+ *
+ * @param {object} world
+ * @param {{x:number,y:number,z:number}} origin 角色脚底位置
+ * @param {{x:number,y:number,z:number}} cell 目标格
+ * @param {{maxDistance?:number, eyeHeight?:number, ignoreColumn?:boolean}} [opts]
+ * @returns {boolean} true = 被遮挡
  */
 export function isOccluded(world, origin, cell, opts = {}) {
   if (!world || !origin || !cell) return false;
-  const c = cellCenter(cell);
   const eye = Number.isFinite(opts.eyeHeight)
     ? opts.eyeHeight
     : (Number.isFinite(TUNING.camera?.follow?.targetHeight) ? TUNING.camera.follow.targetHeight : 1.55);
   const ox = origin.x;
   const oy = origin.y + eye;
   const oz = origin.z;
-  let dx = c.x - ox;
-  let dy = c.y - oy;
-  let dz = c.z - oz;
+  // 终点：目标格内离角色最近的那个点（钳制在 AABB 内）
+  const end = nearestVisiblePoint(cell, ox, oy, oz);
+  let dx = end.x - ox;
+  let dy = end.y - oy;
+  let dz = end.z - oz;
   const dist = Math.hypot(dx, dy, dz);
   if (!(dist > 1e-6)) return false;
   if (Number.isFinite(opts.maxDistance) && dist > opts.maxDistance) return false;
   const len = dist || 1;
   dx /= len; dy /= len; dz /= len;
+  // 角色所在竖直列（x、z 都相同）：这些格永远不算遮挡
+  const columnX = Math.floor(ox);
+  const columnZ = Math.floor(oz);
+  const ignoreColumn = opts.ignoreColumn !== false;
   const cells = serverRaycast(world, { x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }, dist + 1e-3, { limit: 256 });
-  for (let i = 0; i < cells.length; i += 1) {
+  for (let i = 1; i < cells.length; i += 1) {
     const c2 = cells[i];
-    if (i === 0) continue;                                  // 起点所在格不算遮挡
-    if (c2.x === cell.x && c2.y === cell.y && c2.z === cell.z) return false;
-    if (c2.solid) return true;
+    if (c2.x === cell.x && c2.y === cell.y && c2.z === cell.z) return false;  // 先抵达目标格 -> 可见
+    if (ignoreColumn && c2.x === columnX && c2.z === columnZ) continue;       // 自己所在列 -> 不算遮挡
+    if (c2.solid) return true;                                              // 先撞上实体 -> 遮挡
   }
   return false;
 }

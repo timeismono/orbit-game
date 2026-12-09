@@ -98,6 +98,7 @@ export class CameraController {
     this._storage = storage;
     this._transition = null;
     this._viewModeListeners = new Set();
+    this._rotateListeners = new Set();
     this._localCharacterRoot = null;
 
     this._desired = new THREE.Vector3();
@@ -168,6 +169,37 @@ export class CameraController {
     if (typeof fn !== "function") return () => {};
     this._viewModeListeners.add(fn);
     return () => this._viewModeListeners.delete(fn);
+  }
+
+  /**
+   * 订阅「玩家主动操作镜头」事件（20.3B-01）。
+   * 回调签名 (reason: "orbit" | "zoom", controller)。
+   * 用途：引擎据此判断「玩家正在主动旋转/缩放镜头」，从而取消拆除长按。
+   * 只在**确实产生了镜头变化**时触发，不改变任何现有镜头行为。
+   * @returns {() => void} 取消订阅函数
+   */
+  onRotate(fn) {
+    if (typeof fn !== "function") return () => {};
+    this._rotateListeners.add(fn);
+    return () => { this._rotateListeners.delete(fn); };
+  }
+
+  /** 派发镜头主动操作事件（监听器异常不影响镜头）。 */
+  _emitRotate(reason) {
+    if (!this._rotateListeners || this._rotateListeners.size === 0) return;
+    for (const fn of Array.from(this._rotateListeners)) {
+      try { fn(reason, this); } catch { /* 监听器异常不影响镜头 */ }
+    }
+  }
+
+  /** 当前旋转参数快照（用于判断 orbit 是否真的改变了镜头）。 */
+  _orbitSnapshot() {
+    return [
+      this._viewMode === "first" ? this.firstYaw : this.yaw,
+      this._viewMode === "first" ? this.firstPitch : this.pitch,
+      this.freeYaw, this.freePitch,
+      this.overheadYaw, this.overheadTilt
+    ].join("|");
   }
 
   /**
@@ -244,12 +276,11 @@ export class CameraController {
    * （20.3B：俯视拖动不再平移焦点，改为旋转镜头）。
    */
   orbit(dYaw, dPitch) {
+    const before = this._orbitSnapshot();
     if (this._viewMode === "first") {
       this.firstYaw -= dYaw;
       this.firstPitch = THREE.MathUtils.clamp(this.firstPitch + dPitch, -1.35, 1.35);
-      return;
-    }
-    if (this.mode === "follow") {
+    } else if (this.mode === "follow") {
       this.yaw -= dYaw;
       this.pitch = THREE.MathUtils.clamp(this.pitch + dPitch, FOLLOW.minPitch, FOLLOW.maxPitch);
     } else if (this.mode === "overhead") {
@@ -259,6 +290,8 @@ export class CameraController {
       this.freeYaw -= dYaw;
       this.freePitch = THREE.MathUtils.clamp(this.freePitch + dPitch, -1.4, 1.4);
     }
+    // 20.3B-01：真的动了镜头才通知（引擎据此取消拆除长按）
+    if (this._orbitSnapshot() !== before) this._emitRotate("orbit");
   }
 
   /** 俯视焦点平移（程序化调用；触摸拖动已改为旋转镜头）。 */
@@ -271,17 +304,20 @@ export class CameraController {
 
   /** 缩放（乘法系数，<1 拉近）。第一人称下改为调整视场角。 */
   zoom(factor) {
+    const cam = this.camera;
+    const before = [
+      this._viewMode === "first" ? (cam ? cam.fov : 0) : 0,
+      this.distance, this.overheadHeight,
+      this.freePos.x, this.freePos.y, this.freePos.z
+    ].join("|");
     if (this._viewMode === "first") {
       const min = FP.fovMin ?? 40;
       const max = FP.fovMax ?? 95;
-      const cam = this.camera;
       if (!cam) return;
       cam.fov = THREE.MathUtils.clamp(cam.fov * factor, min, max);
       this._firstFov = cam.fov;
       if (typeof cam.updateProjectionMatrix === "function") cam.updateProjectionMatrix();
-      return;
-    }
-    if (this.mode === "follow") {
+    } else if (this.mode === "follow") {
       this.distance = THREE.MathUtils.clamp(this.distance * factor, FOLLOW.minDistance, FOLLOW.maxDistance);
     } else if (this.mode === "overhead") {
       this.overheadHeight = THREE.MathUtils.clamp(this.overheadHeight * factor, 14, 40);
@@ -290,6 +326,13 @@ export class CameraController {
       this.camera.getWorldDirection(dir);
       this.freePos.addScaledVector(dir, (1 - factor) * 6);
     }
+    // 20.3B-01：真的缩放了才通知（双指缩放要能取消拆除长按）
+    const after = [
+      this._viewMode === "first" ? (cam ? cam.fov : 0) : 0,
+      this.distance, this.overheadHeight,
+      this.freePos.x, this.freePos.y, this.freePos.z
+    ].join("|");
+    if (after !== before) this._emitRotate("zoom");
   }
 
   reset() {
