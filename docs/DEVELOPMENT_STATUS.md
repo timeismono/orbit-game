@@ -1161,3 +1161,75 @@ MD5 与本地 home.html 一致；/login 200。
 （B2/B3/B6 模式与工具、B16/B17/B18 布局与滚动、B10/B11 长按拆除、B15 three 警告）。
 报告 `stage20.3b-02/REPORT-203B02.md` 与 `stage20.3b-02/PRODUCTION-TEST-REPORT.md`。
 **未做真机测试**（全部为模拟视口）。
+
+### 第 20.4A 阶段补充：服务端权威世界与情侣共享世界（**已部署生产**）
+
+把「本地单人三维世界」升级为**服务端权威、可持久化、双方共享**的情侣世界，并修掉审计发现的越权洞、
+并发覆盖与幂等缺口。四个子阶段各有独立实现与验收记录。
+
+**审计发现（本阶段修掉的真问题）**
+
+| # | 问题 | 根因 | 后果 |
+|---|---|---|---|
+| 1 | **跨情侣世界可读可写** | `orbit3-api.mjs` 原写法 `if (world.coupleId && world.coupleId !== coupleId) return NOT_MEMBER;` 在 `couple_id` 为 NULL 时**短路跳过校验**，且 `worldId` 完全由客户端指定 | 任意情侣成员可读写任何无主世界 |
+| 2 | **世界归属可被改写（实测发生劫持）** | `ensureOrbit3World` 用 `ON CONFLICT(id) DO UPDATE SET couple_id=COALESCE(...)` | 情侣B 的一次进入把情侣A 的世界归属改成了 B |
+| 3 | 未登录建造返回 400 而非 401 | 请求体校验先于鉴权 | 语义错误 |
+| 4 | 请求体顶层从不反伪造 | 只逐条校验 `commands` | 顶层可夹带 `userId` 等字段 |
+| 5 | **世界级乐观锁会取消远处无关的合法操作** | `UPDATE orbit3_worlds SET revision=revision+1 WHERE revision=?` | 别人在远处放一块 → 当前合法拆除被取消 |
+| 6 | 无幂等 | 服务端无 operationId 记录 | 重试会重复执行、重复掉落 |
+| 7 | 规则三套并存 | 客户端 `building/rules.mjs`、客户端 `building/protocol.mjs`、服务端 `orbit3-rules.mjs` | 客户端与服务端结论可能不一致 |
+
+**修复要点**
+
+| # | 修复 | 落点 |
+|---|---|---|
+| 1 | **归属一律服务端推导**：worldId = `couple-<coupleSpaceId>`；客户端传 `userId`/`coupleId` 一律 UNTRUSTED；跨情侣 → 403 NOT_MEMBER | `src/orbit3-world.mjs`、`src/orbit3-api.mjs` |
+| 2 | `ensureOrbit3World` 改 `ON CONFLICT(id) DO NOTHING` + 回读校验归属；删掉「按 couple_id 反查任意世界行」 | `src/orbit3-store.mjs` |
+| 3 | **鉴权前置**：未登录一律 401 AUTH | `src/orbit3-api.mjs` |
+| 4 | 顶层与每条命令**都过** `validateBatchEnvelope` | `src/orbit3-protocol.mjs` |
+| 5 | **两级 CAS**：逐格 `targetRevision`（`orbit3_targets`）+ 逐区块 `revision`；`worldRevision` 退化为全局单调游标 | `src/orbit3-store.mjs`、`src/orbit3-world.mjs` |
+| 6 | **幂等**：`orbit3_operations` 主键 `(world_id, operation_id)`；重复提交返回既有结果；同 id 不同内容 → 拒绝；保留 7 天 | `src/orbit3-world.mjs` |
+| 7 | **共享规则核心**：客户端 `building/rules.mjs`（734 → 179 行薄封装）与服务端 `orbit3-rules.mjs` 共用 `orbit3-rules-core.mjs` | `src/orbit3-rules-core.mjs` |
+| 8 | **传输层契约**：`src/orbit3-protocol.mjs` 供客户端与服务端共同 import（WorldCommand 形状 / 反伪造字段 / 错误码全集 / 批次上限 64 条 64 KB） | `src/orbit3-protocol.mjs` |
+| 9 | **服务端长按拆除会话**：`/demolition/start` → 有限期会话 + 服务器时钟的 `requiredSeconds` → `/demolition/complete` 复检 → 才正式拆除 | `src/orbit3-api.mjs`、`src/orbit3-world.mjs` |
+| 10 | **角色位置校验**：速度约束 + 位置连续性 + 5s 上报间隔上限；无位置 → `ACTOR_POSITION_UNKNOWN`；超速 → `TELEPORT` | `src/orbit3-world.mjs` |
+| 11 | **客户端数据边界**：`WorldRepository` / `LocalWorldProvider` / `RemoteWorldProvider`；建造拆除改「先提交 → 等权威确认 → 才落地」；HUD 增世界状态位 | `src/engine3d/world/`、`engine/index.mjs`、`client/hud.mjs`、`ui/index.mjs` |
+| 12 | **开发性能面板**：P95 帧时、区块重建耗时与次数、网络往返、待确认命令数、最近失败原因 | `engine/debug.mjs`、`engine/index.mjs`、`world/remote-provider.mjs` |
+
+**新增表 / 列（迁移 `db/20261209_orbit3_world_v2.sql`，只可执行一次，无 DELETE/DROP；**生产已执行**）**
+
+- `orbit3_worlds` 补 5 列：`world_type` / `owner_user_id` / `generator_version` / `schema_version` / `status`；
+  4 个索引（含唯一部分索引 `idx_orbit3_worlds_couple_active`）。
+- 新表：`orbit3_operations`（幂等账本）、`orbit3_targets`（逐格 targetRevision）、
+  `orbit3_demolition_sessions`（拆除会话）。
+
+**验收**：单元测试 **1723 条断言全绿（22 个文件）**（新增 `orbit3-rules-parity` 121 / `orbit3-rules` 125 /
+`orbit3-protocol` 87 / `orbit3-world` 116 / `engine3d-204a-provider` 72）；
+并发压测（真实 HTTP，独立测试库）**同目标冲突 100 组 → 恰好一方落地 100 组**、
+**独立目标并发 100 组 → 双方都成功 100 组**、**幂等 50 组 → duplicate 50/50**；
+**双账号验收 24 条 pass=24 / fail=0 / blocked=0**（真实 HTTP + 真实浏览器：
+未登录 401、跨情侣读/写 403、双方同世界、双方独立世界、
+A1 放置 → A2 重新进入可见 → A2 拆除 → A1 重新进入可见、同格并发只有一方落地、
+无关目标并发双方都成功、远处无关修改不取消当前拆除、重复请求不重复执行、
+提前提交拆除被拒、超距被拒、基岩不可破坏、超时重试状态一致、
+持久化失败不返回虚假成功、解绑后失去访问权限、游客存档不污染正式世界、服务重启后建筑仍在）；
+回归 e2e **146/0**（20.3A 51 + 20.3B 36 + 20.3B-01 25 + 20.3B-02 34）。
+
+**性能**（本地软渲染口径，见 `stage20.4a/PERFORMANCE-REPORT-204A.md`）：情侣模式 fps 190 /
+drawCalls 11 / 三角面 76,770 / 区块 4 / 堆 48.2 MB / P95 帧时 1.9 ms；
+放置往返平均 632 ms；`GET /api/orbit3/world` 载荷 22,195 B；**无每帧写 D1**（位置上报 2 s 一次）。
+生产实测（游客模式，844×390）：fps 159~210 / P95 1.3~1.9 ms / 区块 4 / 零 console error。
+
+**残留信任边界（如实声明）**：① 角色位置仍由客户端上报，服务端无移动模拟；
+② 生产登录由上游 `waimai-web.pages.dev` 代理，「生产会话能否被 Worker 校验」仓库内无法自证；
+生产 `couple_spaces` 现为 0 行 → **情侣世界的生产双账号验收尚未执行**（本次部署未创建任何生产测试数据）；
+③ 极端争用下逐区块 CAS 重试 5 次仍可能 409；
+④ **未做真机验收**（全部为 Playwright 模拟）；⑤ 未实现实时双屏同步（留待 20.4B）。
+
+**状态**：**已部署生产** —— 版本 `795131ee-e155-4379-83e8-61183a64b4c4`
+（2026-12-09 15:26 CST，100% 流量），**回滚目标 `9557630f-322b-4caa-9a68-d1babc887db8`（20.3B-02）**；
+生产核验 **19/19**、浏览器核验 **7/7**、回归 e2e **146/0**；
+生产 D1 迁移已执行（`orbit3_worlds` 7→12 列 + 3 张新表，**未写入任何一行数据**）。
+分支 `feature/20.4a-authoritative-world`（自 `feature/20.3b02-playtest-fixes` @ `281c7e1` 切出），PR #5。
+生产备份 `C:\Temp\orbit-backups\backup-pre-deploy-20.4a-20261209.sql`（6,667,400 B）。
+报告 `stage20.4a/REPORT-204A.md` 及同目录 8 份配套文档 + `PRODUCTION-TEST-REPORT-204A.md`。

@@ -16,7 +16,7 @@ import { handlePet } from "./pet.js";
 import { handleCoop } from "./coop.js";
 import { handleLife } from "./life.js";
 // 20.3B：3D 体素世界服务端权威接口
-import { handleOrbit3World, handleOrbit3Build } from "./orbit3-api.mjs";
+import { handleOrbit3Request } from "./orbit3-api.mjs";
 import petAtlas from "./pet-atlas.png";
 import terrainAlbedo from "./engine3d/assets/terrain-v2/atlas/terrain_albedo.png";
 import terrainNormal from "./engine3d/assets/terrain-v2/atlas/terrain_normal.png";
@@ -146,7 +146,10 @@ async function guardedProxy(request, env, kind) {
   try {
     await sweepAttempts(env);
     const local = localAuthEnabled(request, env);
-    const ipLimit = kind === "register" ? (local ? 40 : 5) : (local ? 40 : 8);
+    // 本地开发/测试环境放宽注册限额：计数存在 D1 的 auth_attempts 里、跨运行不消失，
+    // 40/小时 会被反复执行的 e2e 与业务回归套件（每轮十几个账号）迅速耗尽。
+    // 生产（local=false）保持 5/小时 不变。
+    const ipLimit = kind === "register" ? (local ? 200 : 5) : (local ? 40 : 8);
     if (await tooMany(env, ipScope, ipLimit, kind === "register" ? 60 * 60 * 1000 : windowMs)) {
       return fail("尝试过于频繁，请稍后再试", 429, "RATE_LIMIT");
     }
@@ -325,12 +328,11 @@ export default {
     if (path === "/api/world/coop" || path.startsWith("/api/world/coop/")) return handleCoop(request, env, path);
     if (path === "/api/world/life") return handleLife(request, env);
     if (path === "/api/world" || path === "/api/world/map" || path === "/api/world/upgrade") return handleWorld(request, env, path);
-    // 20.3B：3D 体素世界的服务端权威接口（基岩/距离/遮挡校验，未绑定 D1 时优雅降级 503）
-    if (path === "/api/orbit3/world" || path === "/api/orbit3/world/map") {
-      return handleOrbit3World(request, env, { path, method: request.method });
-    }
-    if (path === "/api/orbit3/build") {
-      return handleOrbit3Build(request, env, { path, method: request.method });
+    // 20.4A：3D 体素世界的服务端权威接口（归属校验/幂等/并发/拆除会话，未绑定 D1 时优雅降级 503）
+    // 统一分发器覆盖 /api/orbit3/world|/world/map|/world/init|/world/deltas|/world/status
+    // | /build | /demolition/{start,complete,cancel} | /operations/<id> | /position
+    if (path.startsWith("/api/orbit3/")) {
+      return handleOrbit3Request(request, env, { path, method: request.method });
     }
     if ((request.method === "GET" || head) && path === "/admin/legacy") {
       return legacyAdmin(head);

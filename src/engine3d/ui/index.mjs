@@ -115,6 +115,17 @@ const GAME_CSS = `
   #hudOpMode { position: absolute; top: calc(44px + env(safe-area-inset-top)); left: 50%;
     transform: translateX(-50%); padding: 4px 13px; font-size: .7rem; color: #ffe9b8;
     background: rgba(94,52,30,.5); border-radius: 999px; }
+  /* 20.4A：世界状态位（游客试玩 / 情侣共享世界 / 正在连接 / 正在保存 / 已保存 /
+     网络已断开 / 正在恢复世界状态 / 操作冲突）。
+     放在「操作模式」下方、屏幕居中，pointer-events:none —— 只做提示，绝不挡住画面与点击。 */
+  #netState { position: absolute; top: calc(70px + env(safe-area-inset-top)); left: 50%;
+    transform: translateX(-50%); max-width: 62vw; padding: 4px 13px; font-size: .68rem;
+    color: #dcebd2; background: rgba(20,32,22,.55); border-radius: 999px;
+    pointer-events: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #netState[hidden] { display: none; }
+  #netState[data-tone="busy"] { color: #ffe9b8; background: rgba(94,52,30,.55); }
+  #netState[data-tone="ok"] { color: #d8f0cf; }
+  #netState[data-tone="warn"] { color: #ffd8d8; background: rgba(120,44,44,.6); }
   /* 第一人称准星：屏幕中心辅助选取方块 */
   #crosshair { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px;
     margin: -9px 0 0 -9px; pointer-events: none; opacity: 0; transition: opacity .22s; }
@@ -198,6 +209,7 @@ const GAME_CSS = `
     .couple-meta small { font-size: .58rem; }
     .hud-btn { min-width: 38px; height: 38px; font-size: .74rem; padding: 0 9px; border-radius: 11px; }
     #hudOpMode { top: calc(38px + env(safe-area-inset-top)); font-size: .62rem; padding: 3px 10px; }
+    #netState { top: calc(60px + env(safe-area-inset-top)); font-size: .6rem; padding: 3px 10px; max-width: 58vw; }
     #settingsPanel { top: calc(56px + env(safe-area-inset-top)); width: 208px; padding: 10px; }
   }
 
@@ -234,6 +246,7 @@ const GAME_CSS = `
     #hudTopRight { gap: 6px; }
     .hud-btn { min-width: 38px; height: 38px; font-size: .74rem; padding: 0 9px; border-radius: 11px; }
     #hudOpMode { top: calc(38px + env(safe-area-inset-top)); font-size: .62rem; padding: 3px 10px; }
+    #netState { top: calc(60px + env(safe-area-inset-top)); font-size: .6rem; padding: 3px 10px; max-width: 58vw; }
     #settingsPanel { top: calc(56px + env(safe-area-inset-top)); width: 208px; padding: 10px; }
   }
   .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
@@ -302,6 +315,9 @@ export function renderWorldPage() {
     <div id="hudCouple" class="glass" data-hud></div>
     <div id="hudMode" class="glass">跟随镜头</div>
     <div id="hudOpMode" class="glass" data-hud>探索</div>
+    <!-- 20.4A：世界状态位（游客试玩 / 情侣共享世界 / 正在连接 / 正在保存 / 已保存 /
+         网络已断开 / 正在恢复世界状态 / 操作冲突）。不拦截点击。 -->
+    <div id="netState" hidden></div>
     <div id="hudTopRight" data-hud>
       <button class="hud-btn" id="btnViewMode" type="button">第一人称</button>
       <button class="hud-btn" id="btnSettings" type="button">设置</button>

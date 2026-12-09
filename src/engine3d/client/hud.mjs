@@ -36,9 +36,15 @@ export class GameHud {
     this.interactBtn = root.querySelector("#btnInteract");
     this.buildPanelEl = root.querySelector("#buildPanel");
     this.hotbarEl = root.querySelector("#hotbar");
+    this.netStateEl = root.querySelector("#netState");
     this.toolBtns = Array.from(root.querySelectorAll("#buildPanel [data-tool]"));
     this.slotBtns = [];
     this._toastTimer = 0;
+    // 20.4A：世界状态（net-state / save-state）
+    this._worldNet = "";
+    this._worldSave = "";
+    this._worldMode = "";
+    this._worldMessage = "";
   }
 
   /** 用 GET /api/world 的真实响应渲染情侣信息条。 */
@@ -152,6 +158,76 @@ export class GameHud {
     const first = viewMode === "first";
     if (this.viewBtn) this.viewBtn.textContent = first ? "第三人称" : "第一人称";
     this.setCrosshair(first);
+  }
+
+  /**
+   * 20.4A：世界状态位（契约 §16）。
+   *
+   * 只显示一行短提示，**不出现任何阻挡画面的弹窗**：
+   *   游客试玩 / 情侣共享世界 / 正在连接 / 正在保存 / 已保存 /
+   *   网络已断开 / 正在恢复世界状态 / 操作冲突
+   *
+   * @param {{netState?:string, saveState?:string, mode?:string, message?:string}} info
+   */
+  setWorldState(info = {}) {
+    if (info.netState !== undefined) this._worldNet = info.netState || "";
+    if (info.saveState !== undefined) this._worldSave = info.saveState || "";
+    if (info.mode !== undefined) this._worldMode = info.mode || "";
+    if (info.message !== undefined) this._worldMessage = info.message || "";
+    this._renderWorldState();
+  }
+
+  /** net-state 事件（引擎广播）。 */
+  setNetState(state, extra = {}) {
+    this.setWorldState({ ...extra, netState: state });
+  }
+
+  /** save-state 事件（引擎广播）。 */
+  setSaveState(state, extra = {}) {
+    this.setWorldState({ ...extra, saveState: state });
+  }
+
+  /** 把当前世界状态渲染成一行短提示。 */
+  _renderWorldState() {
+    if (!this.netStateEl) return;
+    const net = this._worldNet;
+    const save = this._worldSave;
+    const mode = this._worldMode;
+    let text = "";
+    let tone = "";
+    if (net === "offline") {
+      text = "网络已断开"; tone = "warn";
+    } else if (net === "conflict") {
+      text = "操作冲突"; tone = "warn";
+    } else if (net === "connecting") {
+      text = "正在连接…"; tone = "busy";
+    } else if (net === "recovering") {
+      text = "正在恢复世界状态…"; tone = "busy";
+    } else if (save === "saving" || save === "pending") {
+      text = "正在保存…"; tone = "busy";
+    } else if (save === "saved") {
+      text = "已保存"; tone = "ok";
+    } else if (net === "guest" || mode === "guest") {
+      text = "游客试玩"; tone = "";
+    } else if (net === "online" || mode === "couple" || mode === "personal") {
+      text = mode === "couple" ? "情侣共享世界" : "世界已同步";
+      tone = "ok";
+    }
+    // 服务端给出的具体原因（离线/冲突时）追加在后面，最多 18 字
+    if (this._worldMessage && (tone === "warn" || net === "offline")) {
+      const extra = String(this._worldMessage).slice(0, 18);
+      text = `${text} · ${extra}`;
+    }
+    if (!text) {
+      this.netStateEl.hidden = true;
+      this.netStateEl.textContent = "";
+      this.netStateEl.removeAttribute("data-tone");
+      return;
+    }
+    this.netStateEl.hidden = false;
+    this.netStateEl.textContent = text;
+    if (tone) this.netStateEl.dataset.tone = tone;
+    else this.netStateEl.removeAttribute("data-tone");
   }
 
   /** 第一人称时显示屏幕中心准星（辅助选取方块）。 */

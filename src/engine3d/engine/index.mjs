@@ -30,7 +30,9 @@ import { blockDef } from "../voxel/index.mjs";
 import { BLOCK } from "../voxel/blocks.mjs";
 import { migrateBedrockLayer } from "../voxel/bedrock.mjs";
 import { resolveVoidFall } from "../voxel/void-guard.mjs";
-import { createLocalStore } from "../persistence/index.mjs";
+import { LocalWorldProvider } from "../world/local-provider.mjs";
+import { RemoteWorldProvider } from "../world/remote-provider.mjs";
+import { NET_STATE, SAVE_STATE } from "../world/world-repository.mjs";
 import { BuildSession, BUILD_TOOL } from "../building/session.mjs";
 import { BuildPreview } from "../building/preview.mjs";
 import {
@@ -55,7 +57,11 @@ export const ENGINE_EVENTS = Object.freeze([
   // 20.3B-02：op-state 是**唯一的操作状态事件**（模式 + 工具 + 选中方块），
   // 所有按钮高亮、建造面板可见性、快捷栏选中态都必须由它驱动，
   // 不允许 UI 侧自行 toggle（那正是 bug2「建造与拆除同时高亮」的根因）。
-  "build", "build-mode", "op-mode", "op-state", "view-mode", "demolition"
+  "build", "build-mode", "op-mode", "op-state", "view-mode", "demolition",
+  // 20.4A：net-state（游客试玩 / 正在连接 / 已连接 / 正在恢复世界状态 /
+  // 网络已断开 / 操作冲突）与 save-state（正在保存 / 已保存 / 存档失败）。
+  // HUD 的状态位只由这两个事件驱动，不允许 UI 自行猜测。
+  "net-state", "save-state"
 ]);
 
 export class Engine {
@@ -79,7 +85,17 @@ export class Engine {
     this.quality = config.quality || "medium";
     this.onEvent = config.onEvent || (() => {});
     this.onFrame = config.onFrame || null; // 客户端每帧钩子（自由镜头移动等）
-    this.store = createLocalStore(this.worldId);
+    /**
+     * 20.4A：世界仓储（数据访问层）。
+     *   - 游客试玩 → LocalWorldProvider（存档只在本浏览器，行为与 20.3B 一致）
+     *   - 情侣共享 → RemoteWorldProvider（服务端权威：先提交、后落地）
+     * 引擎其余部分（渲染 / 网格 / 碰撞 / 预览 / 状态机 / 角色 / 镜头 / 输入）
+     * **完全共用**，只替换数据来源与「谁能拍板」。
+     */
+    this.provider = config.provider || this._createProvider(config);
+    this._providerUnsub = null;
+    /** 20.4A：服务端权威模式下的待确认操作（UI 可展示「正在提交」）。 */
+    this.pendingOps = new Set();
     this.assets = new AssetManager();
     this.running = false;
     this.disposed = false;
@@ -88,9 +104,14 @@ export class Engine {
     /** 输入意图（由 client/input 写入）：moveX 右为正，moveZ 下为正（屏幕系） */
     this.input = { moveX: 0, moveZ: 0, run: false, jump: false };
     this.stats = {
-      fps: 0, frameMs: 0, drawCalls: 0, triangles: 0,
-      geometries: 0, textures: 0, chunks: 0, heapMB: null
+      fps: 0, frameMs: 0, frameMsP95: null, drawCalls: 0, triangles: 0,
+      geometries: 0, textures: 0, chunks: 0, heapMB: null,
+      // 20.4A §17：区块重建耗时 / 重建次数 / 待确认命令数 / 网络往返 / 最近失败
+      chunkRebuildMs: 0, chunkRebuilds: 0, pendingOps: 0,
+      netRttMs: null, lastFailure: null
     };
+    /** 20.4A §17：帧时间采样窗口（用于 P95），真实采样不估算。 */
+    this._frameSamples = [];
     this._raf = 0;
     /** 20.3A 自由建造状态（会话 + 预览 + 增量重建 + 存档节流） */
     this.build = {
@@ -105,7 +126,8 @@ export class Engine {
       pendingSaveMs: 0,
       lastAction: null,
       chunkRebuilds: 0,
-      lastChunkRebuilds: 0
+      lastChunkRebuilds: 0,
+      lastChunkRebuildMs: 0
     };
     /** 20.3B LOD 跟踪：controller -> {assetId, level, candidate, since, busy} */
     this.lodState = new Map();
@@ -165,6 +187,32 @@ export class Engine {
 
   emit(type, payload) { this.onEvent(type, payload); }
 
+  /**
+   * 20.4A：按配置创建世界仓储。
+   *   - 游客试玩（默认）→ LocalWorldProvider：存档只在本浏览器。
+   *   - `config.remote === true` → RemoteWorldProvider（服务端权威）。
+   * 也可以由客户端直接注入 `config.provider`（正式流程由登录态决定）。
+   */
+  _createProvider(config) {
+    if (config && config.remote === true) {
+      return new RemoteWorldProvider({
+        baseUrl: (config && config.apiBase) || "",
+        worldId: null
+      });
+    }
+    return new LocalWorldProvider({ worldId: this.worldId });
+  }
+
+  /**
+   * 20.4A：仓储状态变化 → 引擎事件（net-state / save-state）。
+   * HUD 的状态位只由这两个事件驱动。
+   */
+  _onProviderState(evt) {
+    if (!evt) return;
+    if (evt.kind === "net") this.emit("net-state", evt);
+    else if (evt.kind === "save") this.emit("save-state", evt);
+  }
+
   _defaultSeed() {
     return this.sceneKind === "showcase" ? SHOWCASE_SEED
       : this.sceneKind === "home" ? HOME_SEED : DEFAULT_SEED;
@@ -177,11 +225,31 @@ export class Engine {
   }
 
   async init() {
-    const doc = this.store.load();
-    const seed = doc && Number.isFinite(doc.seed) ? doc.seed : this._defaultSeed();
+    // 20.4A：世界数据来源由仓储决定（游客本地存档 / 服务端权威快照）。
+    // 状态事件（net-state / save-state）在这里订阅，UI 只听引擎事件。
+    if (this.provider && typeof this.provider.onStateChange === "function") {
+      this._providerUnsub = this.provider.onStateChange((evt) => this._onProviderState(evt));
+      // 20.4A：provider 在构造时就已确定初始网络状态（游客/远端），
+      // 那时还没有订阅者 —— 这里补发一次，保证 HUD 第一帧就能显示状态。
+      try {
+        this._onProviderState({
+          kind: "net",
+          state: this.provider.netState,
+          worldId: this.provider.worldId || this.worldId,
+          mode: this.provider.mode || null,
+          message: "",
+          at: Date.now(),
+        });
+      } catch { /* 状态补发失败不影响启动 */ }
+    }
+    const loaded = await this._loadWorldData();
+    const seed = Number.isFinite(loaded.seed) ? loaded.seed : this._defaultSeed();
     this.worldSeed = seed;
     this.world = this._generateWorld(seed);
-    if (doc) this.world.applyEdits(doc);
+    if (loaded.doc) this.world.applyEdits(loaded.doc);
+    else if (loaded.chunks && loaded.chunks.length) this._applyRemoteChunks(loaded.chunks);
+    // 20.4A：服务端权威模式下世界 id 由服务端下发（客户端不自选）
+    if (loaded.worldId) this.worldId = loaded.worldId;
     // 20.3B：基岩层补齐（旧存档 y=0 被挖穿的洞恢复基岩；玩家自建的实体方块保留；
     // 补齐走 world.set(..., false)，不写进 world.edits，存档不膨胀）
     migrateBedrockLayer(this.world, this.world.edits, {
@@ -222,6 +290,64 @@ export class Engine {
     document.addEventListener("visibilitychange", this._onVisibility);
     this.emit("boot", { seed });
     return this;
+  }
+
+  /**
+   * 20.4A：读取世界数据（由仓储实现）。
+   * 读取失败**如实报告**（toast + 仓储自己的 net-state），不静默假装成功。
+   */
+  async _loadWorldData() {
+    if (!this.provider || typeof this.provider.loadWorld !== "function") {
+      return { seed: null, doc: null, chunks: null, worldId: null };
+    }
+    let res = null;
+    try {
+      res = await this.provider.loadWorld();
+    } catch (err) {
+      this.emit("toast", { text: "世界数据读取失败，已使用默认世界", kind: "warn" });
+      return { seed: null, doc: null, chunks: null, worldId: null };
+    }
+    if (!res || res.ok === false) {
+      const msg = (res && res.message) || "世界数据读取失败";
+      this.emit("toast", { text: msg, kind: "warn" });
+      return { seed: null, doc: null, chunks: null, worldId: null };
+    }
+    return {
+      seed: Number.isFinite(res.seed) ? res.seed : null,
+      doc: res.doc || null,
+      chunks: res.chunks || null,
+      worldId: res.worldId || null
+    };
+  }
+
+  /**
+   * 20.4A：把服务端区块快照写进客户端体素世界。
+   * 客户端仍用同一套体素数据结构（区块 16³、索引 (y*16+z)*16+x），
+   * 因此只是数据来源不同，渲染 / 碰撞 / 寻路完全共用。
+   */
+  _applyRemoteChunks(chunks) {
+    if (!Array.isArray(chunks) || !chunks.length || !this.world) return 0;
+    let applied = 0;
+    for (const c of chunks) {
+      const bytes = c && c.bytes;
+      if (!bytes || !bytes.length) continue;
+      const cx = c.cx | 0, cy = c.cy | 0, cz = c.cz | 0;
+      for (let y = 0; y < 16; y += 1) {
+        for (let z = 0; z < 16; z += 1) {
+          for (let x = 0; x < 16; x += 1) {
+            const wx = cx * 16 + x;
+            const wy = cy * 16 + y;
+            const wz = cz * 16 + z;
+            if (!this.world.inBounds(wx, wy, wz)) continue;
+            const id = bytes[(y * 16 + z) * 16 + x] | 0;
+            // trackEdit=false：服务端真值不算「本地编辑」，不写进本地增量
+            this.world.set(wx, wy, wz, id, false);
+          }
+        }
+      }
+      applied += 1;
+    }
+    return applied;
   }
 
   async _spawnCharacter(assetId) {
@@ -372,11 +498,63 @@ export class Engine {
       world: this.world,
       actorId: "local",
       getActors: () => this._buildActors(),
-      onChange: (info) => this._onBuildChanged(info)
+      onChange: (info) => this._onBuildChanged(info),
+      // 20.4A：命令出站钩子（服务端权威模式下由引擎转交 provider 提交）
+      onCommand: (command, meta) => this._onSessionCommand(command, meta)
     });
     this.build.preview = new BuildPreview({ scene: this.renderer.scene, gridSize: 32 });
     this.build.blockId = BLOCK.PLANK;
     this.build.tool = BUILD_TOOL.PLACE;
+  }
+
+  /**
+   * 20.4A：当前角色位置（服务端做距离 / 反传送校验的依据）。
+   */
+  _actorPosition() {
+    const p = this.character ? this.character.position : null;
+    if (!p) return null;
+    return { x: p.x, y: p.y, z: p.z };
+  }
+
+  /**
+   * 20.4A：会话命令出站钩子。
+   *   - source:"remote" → 服务端确认后的落地，**不再回传**（避免回环）。
+   *   - source:"local"  → 游客模式：标记待存档；
+   *     服务端权威模式属于异常路径（引擎正常流程走 prepare → submit →
+   *     applyRemote），这里兜底提交，保证两端最终一致。
+   */
+  _onSessionCommand(command, meta = {}) {
+    if (!command) return;
+    const source = (meta && meta.source) || "local";
+    if (source === "remote") return;
+    if (!this.provider || !this.provider.isAuthoritative()) {
+      this.build.pendingSaveMs = 600;
+      return;
+    }
+    this._submitLocalCommand(command);
+  }
+
+  /**
+   * 20.4A：把一条已经本地落地的命令补提交给服务端（兜底路径）。
+   */
+  async _submitLocalCommand(command) {
+    const provider = this.provider;
+    if (!provider || typeof provider.toTransportCommand !== "function") return null;
+    const transport = provider.toTransportCommand(command, { actorPosition: this._actorPosition() });
+    if (!transport) return null;
+    this.pendingOps.add(transport.operationId);
+    try {
+      const res = await provider.submit([transport]);
+      if (res && res.ok === false) {
+        this.emit("toast", { text: (res && res.message) || "服务端拒绝了这次操作", kind: "warn" });
+      }
+      return res;
+    } catch {
+      this.emit("toast", { text: "提交失败：网络异常", kind: "warn" });
+      return null;
+    } finally {
+      this.pendingOps.delete(transport.operationId);
+    }
   }
 
   /**
@@ -656,7 +834,39 @@ export class Engine {
       op: "remove", cell: { ...cell }, blockId, seconds,
       ok: true, code: "STARTED", at: Date.now()
     };
+    // 20.4A：服务端权威 —— 拆除必须先在服务端建立**拆除会话**
+    //（服务端校验目标 / 权限 / 位置 / 距离 / 视线，并记录最早允许完成时间）。
+    if (this.provider && this.provider.isAuthoritative()) {
+      this._startRemoteRemoval({ cell, blockId });
+    }
     return { ok: true, seconds };
+  }
+
+  /**
+   * 20.4A：建立服务端拆除会话。
+   * 服务端拒绝（越权 / 超距 / 遮挡 / 目标不对 / 网络异常）→ 取消本地进度，
+   * **不假装还在拆**，并显示服务端的中文 message。
+   */
+  async _startRemoteRemoval({ cell, blockId }) {
+    const provider = this.provider;
+    let res = null;
+    try {
+      res = await provider.startRemoval({
+        cell, blockId, actorPosition: this._actorPosition()
+      });
+    } catch {
+      res = { ok: false, code: "SERVER", message: "拆除会话建立失败：网络异常" };
+    }
+    if (!res || res.ok === false) {
+      const message = (res && res.message) || "服务端拒绝了这次拆除";
+      this.cancelDemolish("server-rejected");
+      this.demolition.lastRequest = {
+        op: "remove", cell: { ...cell }, blockId,
+        ok: false, code: (res && res.code) || "SERVER", reason: message, at: Date.now()
+      };
+      this._demolitionFail((res && res.code) || "server-rejected", message, cell);
+      this.emit("toast", { text: message, kind: "warn" });
+    }
   }
 
   /**
@@ -674,12 +884,21 @@ export class Engine {
   /** 结束拆除长按（抬手 / 取消 / 目标切换）。 */
   endDemolishHold(reason = DEMOLISH_REASONS.RELEASE) {
     if (!this.demolition.tracker) return false;
+    const lock = this.demolition.lock;
     const canceled = this.demolition.tracker.cancel(reason);
     if (!this.demolition.tracker.isActive) {
       this.demolition.active = false;
       this.demolition.progress = 0;
       this.demolition.target = null;
       this.demolition.lock = null;
+      // 20.4A：服务端权威 —— 抬手 / 取消时同步取消服务端的拆除会话
+      if (lock && lock.cell && this.provider && this.provider.isAuthoritative()
+        && typeof this.provider.cancelRemoval === "function") {
+        try {
+          const p = this.provider.cancelRemoval({ cell: lock.cell });
+          if (p && typeof p.catch === "function") p.catch(() => {});
+        } catch { /* 取消失败不影响本地收尾 */ }
+      }
     }
     return canceled;
   }
@@ -743,6 +962,12 @@ export class Engine {
     if (this.build.preview && typeof this.build.preview.showDemolition === "function") {
       this.build.preview.reset();
     }
+    // 20.4A：服务端权威 —— 进度满了也只是「请求完成」，
+    // 必须服务端二次校验（目标版本 / 规则 / 权限）通过后才落地。
+    if (this.provider && this.provider.isAuthoritative()) {
+      this._completeRemoteRemoval({ cell, blockId });
+      return;
+    }
     // 真正拆除走会话（统一校验 + 撤销栈 + 增量重建）
     // 20.3B-01：长按已通过 canRemove 且期间持续校验目标未变，
     // 因此这里用 removeLocked（跳过距离/视线复算），避免
@@ -774,6 +999,64 @@ export class Engine {
     this.demolition.lastFailure = null;
     this.build.ignoreCells.delete(`${cell.x},${cell.y},${cell.z}`);
     // 碎屑 / 音效 / 触觉
+    if (this.demolition.effects && typeof this.demolition.effects.burst === "function") {
+      this.demolition.effects.burst(cell, blockId);
+    }
+  }
+
+  /**
+   * 20.4A：服务端权威下的拆除完成流程。
+   *
+   *   prepareRemove（只准备命令，不写世界）
+   *     → provider.completeRemoval（服务端二次校验后正式拆除）
+   *       → 成功：session.applyRemote 落地 + 碎屑特效
+   *       → 失败：显示服务端中文 message，**本地世界保持原样**
+   */
+  async _completeRemoteRemoval({ cell, blockId }) {
+    const session = this.build.session;
+    const provider = this.provider;
+    const prepared = session.prepareRemove({ cell, revalidate: false, expectedBlockId: blockId });
+    if (!prepared.ok) {
+      this._demolitionFail(prepared.code || "remove-failed", prepared.reason || "无法拆除", cell);
+      this.demolition.lastRequest = {
+        op: "remove", cell: { ...cell }, blockId,
+        ok: false, code: prepared.code || "FAILED", reason: prepared.reason || "", at: Date.now()
+      };
+      this.emit("toast", { text: this._buildErrorText(prepared), kind: "warn" });
+      return;
+    }
+    let res = null;
+    try {
+      res = await provider.completeRemoval({
+        cell, blockId, actorPosition: this._actorPosition()
+      });
+    } catch {
+      res = { ok: false, code: "SERVER", message: "拆除确认失败：网络异常" };
+    }
+    if (!res || res.ok === false) {
+      const message = (res && res.message) || "服务端未确认拆除";
+      this.demolition.lastRequest = {
+        op: "remove", cell: { ...cell }, blockId,
+        ok: false, code: (res && res.code) || "SERVER", reason: message, at: Date.now()
+      };
+      this._demolitionFail((res && res.code) || "remove-failed", message, cell);
+      this.emit("toast", { text: message, kind: "warn" });
+      return;
+    }
+    // 服务端已确认 → 本地落地（跳过本地距离/视线复算：服务端已校验过）
+    const applied = session.applyRemote(prepared.command, { skipReach: true });
+    if (!applied.ok) {
+      this._demolitionFail(applied.code || "remove-failed", applied.reason || "无法拆除", cell);
+      this.emit("toast", { text: this._buildErrorText(applied), kind: "warn" });
+      return;
+    }
+    this.build.lastError = null;
+    this.demolition.lastFailure = null;
+    this.build.ignoreCells.delete(`${cell.x},${cell.y},${cell.z}`);
+    this.demolition.lastRequest = {
+      op: "remove", cell: { ...cell }, blockId,
+      ok: true, code: "OK", reason: "", at: Date.now()
+    };
     if (this.demolition.effects && typeof this.demolition.effects.burst === "function") {
       this.demolition.effects.burst(cell, blockId);
     }
@@ -939,6 +1222,12 @@ export class Engine {
   /** 撤销上一次建造。 */
   undoBuild() {
     if (!this.build.session) return { ok: false, reason: "建造会话未就绪" };
+    if (this.provider && this.provider.isAuthoritative()) {
+      // 20.4A：撤销会**直接改本地世界**，绕过服务端权威确认 —— 正式世界里不做。
+      const res = { ok: false, reason: "正式世界暂不支持撤销（服务端权威模式）", code: "OPERATION_NOT_IMPLEMENTED" };
+      this.emit("toast", { text: res.reason, kind: "warn" });
+      return res;
+    }
     const result = this.build.session.undo();
     if (result.ok) this.emit("toast", { text: "已撤销", kind: "info" });
     return result;
@@ -947,6 +1236,11 @@ export class Engine {
   /** 重做上一次被撤销的建造。 */
   redoBuild() {
     if (!this.build.session) return { ok: false, reason: "建造会话未就绪" };
+    if (this.provider && this.provider.isAuthoritative()) {
+      const res = { ok: false, reason: "正式世界暂不支持重做（服务端权威模式）", code: "OPERATION_NOT_IMPLEMENTED" };
+      this.emit("toast", { text: res.reason, kind: "warn" });
+      return res;
+    }
     const result = this.build.session.redo();
     if (result.ok) this.emit("toast", { text: "已重做", kind: "info" });
     return result;
@@ -1093,6 +1387,17 @@ export class Engine {
 
     if (tool === BUILD_TOOL.ROTATE) {
       const cell = { x: hit.block.x, y: hit.block.y, z: hit.block.z };
+      if (this.provider && this.provider.isAuthoritative()) {
+        // 20.4A：服务端权威模式下没有「旋转」接口（build API 只收 place/remove/
+        // interact），本地直接写会绕过权威确认 —— 明确拒绝并给出原因，不假装成功。
+        const res = {
+          ok: false,
+          reason: "正式世界暂不支持旋转方块（服务端权威模式）",
+          code: "OPERATION_NOT_IMPLEMENTED",
+        };
+        this.emit("toast", { text: res.reason, kind: "warn" });
+        return res;
+      }
       const res = session.rotateBlock({ cell });
       if (!res.ok) this.emit("toast", { text: res.reason || "无法旋转", kind: "warn" });
       return res;
@@ -1104,6 +1409,12 @@ export class Engine {
       return { ok: true, skipped: true };
     }
     this.build.lastPaintCell = cell;
+    if (this.provider && this.provider.isAuthoritative()) {
+      // 20.4A：服务端权威 —— **先提交、等服务端确认、再落地**。
+      // 确认之前本地世界不发生任何写入（契约 §6）。
+      this._submitPlace({ cell, face: hit.face, blockId: this.build.blockId, ndc, continuous });
+      return { ok: true, pending: true, cell: { ...cell } };
+    }
     const res = session.place({
       cell, face: hit.face, blockId: this.build.blockId
     });
@@ -1121,6 +1432,67 @@ export class Engine {
       this.emit("toast", { text: this._buildErrorText(res), kind: "warn" });
     }
     return res;
+  }
+
+  /**
+   * 20.4A：服务端权威下的放置流程。
+   *
+   *   preparePlace（只校验，不写世界）
+   *     → provider.submit（服务端校验并拍板）
+   *       → 成功：session.applyRemote 落地 + 刷新预览
+   *       → 失败：**撤销临时预览** + 显示服务端中文 message
+   *
+   * 断网 / 未确认时本地世界保持原样（不伪装成已保存）。
+   */
+  async _submitPlace({ cell, face, blockId, ndc, continuous }) {
+    const session = this.build.session;
+    const provider = this.provider;
+    const prepared = session.preparePlace({ cell, face, blockId });
+    if (!prepared.ok) {
+      this.build.lastError = {
+        op: "place", code: prepared.code || "", reason: prepared.reason || "", cell: { ...cell }
+      };
+      this.emit("toast", { text: this._buildErrorText(prepared), kind: "warn" });
+      return prepared;
+    }
+    const transport = typeof provider.toTransportCommand === "function"
+      ? provider.toTransportCommand(prepared.command, { actorPosition: this._actorPosition() })
+      : null;
+    if (!transport) {
+      const msg = "服务端命令构造失败，本次放置未提交";
+      this.build.lastError = { op: "place", code: "OPERATION_NOT_IMPLEMENTED", reason: msg, cell: { ...cell } };
+      this.emit("toast", { text: msg, kind: "warn" });
+      this.clearBuildPreview();
+      return { ok: false, reason: msg, code: "OPERATION_NOT_IMPLEMENTED" };
+    }
+    this.pendingOps.add(transport.operationId);
+    let res = null;
+    try {
+      res = await provider.submit([transport]);
+    } catch (err) {
+      res = { ok: false, code: "SERVER", message: "提交失败：网络异常" };
+    }
+    this.pendingOps.delete(transport.operationId);
+    if (!res || res.ok === false) {
+      const message = (res && res.message) || "服务端拒绝了这次建造";
+      this.build.lastError = {
+        op: "place", code: (res && res.code) || "SERVER", reason: message, cell: { ...cell }
+      };
+      this.emit("toast", { text: message, kind: "warn" });
+      // 服务端未确认 → 撤销临时预览（世界没有被改动）
+      this.clearBuildPreview();
+      return res || { ok: false, reason: message, code: "SERVER" };
+    }
+    // 服务端已确认 → 本地落地（同一套会话与校验，不分叉两套引擎）
+    const applied = session.applyRemote(prepared.command);
+    if (!applied.ok) {
+      this.emit("toast", { text: this._buildErrorText(applied), kind: "warn" });
+      return applied;
+    }
+    this.build.lastError = null;
+    if (continuous) this.build.ignoreCells.add(`${cell.x},${cell.y},${cell.z}`);
+    this.updateBuildPreview(ndc);
+    return applied;
   }
 
   /** 建造失败的统一文案（按 code 分流，规格第四节「超出范围时显示明确反馈」）。 */
@@ -1268,10 +1640,14 @@ export class Engine {
     this._guardVoidFall(c);
     // 20.3A：只重建被改动的区块（增量），不做全量重建
     if (this.renderer && this.renderer.refreshDirtyChunks) {
+      // 20.4A §17：记录本次区块重建耗时（性能面板显示「区块重建耗时」）
+      const rebuildStart = performance.now();
       const rebuilt = this.renderer.refreshDirtyChunks(this.world) || 0;
       if (rebuilt > 0 && this.build) {
         this.build.chunkRebuilds = (this.build.chunkRebuilds || 0) + rebuilt;
         this.build.lastChunkRebuilds = rebuilt;
+        this.build.lastChunkRebuildMs =
+          Math.round((performance.now() - rebuildStart) * 10) / 10;
       }
     }
     // 建造网格贴合脚下地面高度（仅建造模式可见）
@@ -1289,6 +1665,20 @@ export class Engine {
         this.saveWorld();
       }
     }
+    // 20.4A：服务端权威模式下周期上报角色位置（服务端据此做距离 / 视线 /
+    // 反传送校验；长时间不上报会被判为「位置未知」而拒绝命令）。
+    if (this.provider && this.provider.isAuthoritative()) {
+      this._positionReportMs = (this._positionReportMs || 0) + dt * 1000;
+      if (this._positionReportMs >= 2000) {
+        this._positionReportMs = 0;
+        const pos = this._actorPosition();
+        if (pos) {
+          Promise.resolve(this.provider.reportPosition(pos)).catch(() => {
+            // 位置上报失败不打断游戏（状态位由 provider 自己广播）
+          });
+        }
+      }
+    }
     this.renderer.update(dt);
     if (this.onFrame) this.onFrame(dt);
     if (!this.contextLost) this.renderer.render(this.camera);
@@ -1297,15 +1687,25 @@ export class Engine {
     this._statFrames += 1;
     this._statTime += Math.min(rawDt, 1);
     this._statAccum += performance.now() - frameStart;
+    // 20.4A §17：P95 帧时间（近 120 帧窗口，真实采样，不估算）
+    this._frameSamples.push(performance.now() - frameStart);
+    if (this._frameSamples.length > 120) this._frameSamples.shift();
     if (this._statTime >= 0.5) {
       const info = this.renderer.info();
       this.stats.fps = Math.round(this._statFrames / this._statTime);
       this.stats.frameMs = Math.round((this._statAccum / this._statFrames) * 10) / 10;
+      this.stats.frameMsP95 = percentile(this._frameSamples, 0.95);
       this.stats.drawCalls = info.drawCalls;
       this.stats.triangles = info.triangles;
       this.stats.geometries = info.geometries;
       this.stats.textures = info.textures;
       this.stats.chunks = this.renderer.chunkMeshes.size;
+      this.stats.chunkRebuildMs = this.build.lastChunkRebuildMs || 0;
+      this.stats.chunkRebuilds = this.build.chunkRebuilds || 0;
+      this.stats.pendingOps = this.pendingOps ? this.pendingOps.size : 0;
+      this.stats.netRttMs = this.provider && this.provider.netRttMs !== undefined
+        ? this.provider.netRttMs : null;
+      this.stats.lastFailure = (this.provider && this.provider.lastFailure) || null;
       this.stats.heapMB = (typeof performance !== "undefined" && performance.memory)
         ? Math.round(performance.memory.usedJSHeapSize / 1048576 * 10) / 10 : null;
       this._statFrames = 0;
@@ -1419,14 +1819,24 @@ export class Engine {
     return okMode;
   }
 
-  /** 保存当前世界（种子 + 编辑增量）到本地存档。 */
+  /**
+   * 保存当前世界（种子 + 编辑增量）。
+   * 游客模式 → 本地存档（行为与 20.3B 完全一致）；
+   * 服务端权威模式 → 服务端负责落盘，本地**不**写存档，
+   * 未确认的修改不得伪装成已保存（契约 §6）。
+   */
   saveWorld() {
-    return this.store.save(this.world.serializeEdits());
+    if (!this.provider || typeof this.provider.saveLocal !== "function") {
+      return { ok: false, reason: "没有可用的世界仓储" };
+    }
+    return this.provider.saveLocal(this.world.serializeEdits());
   }
 
   /** 重置本地世界：清存档并按默认种子重生（角色回到出生点）。 */
   async resetWorld() {
-    this.store.clear();
+    if (this.provider && typeof this.provider.clearLocal === "function") {
+      this.provider.clearLocal();
+    }
     this.worldSeed = this._defaultSeed();
     this.world = this._generateWorld(this.worldSeed);
     this.spawnCol = this.world.spawnPoint || SPAWN;
@@ -1499,6 +1909,14 @@ export class Engine {
       quality: this.quality,
       scene: this.sceneKind,
       worldId: this.worldId,
+      // 20.4A：世界仓储状态（游客 / 正式、net-state、save-state）
+      world: {
+        kind: this.provider ? this.provider.kind : null,
+        authoritative: this.provider ? !!this.provider.isAuthoritative() : false,
+        netState: this.provider ? this.provider.netState : null,
+        saveState: this.provider ? this.provider.saveState : null,
+        pendingOps: this.pendingOps ? this.pendingOps.size : 0
+      },
       material: this.renderer ? this.renderer.materialStatus() : null,
       cameraMode: this.cameraController ? this.cameraController.mode : null,
       viewMode: this.viewMode,
@@ -1569,6 +1987,11 @@ export class Engine {
       && typeof this.demolition.effects.dispose === "function") {
       this.demolition.effects.dispose();
     }
+    // 20.4A：退订世界仓储状态
+    if (this._providerUnsub) {
+      try { this._providerUnsub(); } catch { /* 退订失败不影响释放 */ }
+      this._providerUnsub = null;
+    }
     if (this.renderer) this.renderer.dispose();
     if (this.assets) this.assets.dispose();
     this.emit("shutdown", {});
@@ -1580,6 +2003,22 @@ export async function createEngine(config) {
   const engine = new Engine(config);
   await engine.init();
   return engine;
+}
+
+/**
+ * 20.4A §17：样本分位数（线性插值）。
+ * @param {number[]} samples 样本（可为空）
+ * @param {number} p 分位（0..1）
+ * @returns {number|null}
+ */
+function percentile(samples, p) {
+  if (!Array.isArray(samples) || !samples.length) return null;
+  const arr = samples.slice().sort((a, b) => a - b);
+  const idx = (arr.length - 1) * p;
+  const lo = Math.floor(idx);
+  const hi = Math.ceil(idx);
+  const v = lo === hi ? arr[lo] : arr[lo] + (arr[hi] - arr[lo]) * (idx - lo);
+  return Math.round(v * 10) / 10;
 }
 
 export function startEngine(engine) { engine.start(); }
