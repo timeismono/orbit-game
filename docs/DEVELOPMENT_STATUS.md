@@ -1150,5 +1150,14 @@ MD5 与本地 home.html 一致；/login 200。
 **未改动**：距离限制（放置 5 / 拆除 4 / 交互 2）、基岩保护、碰撞与视线判定原样保留；
 存档格式仍 `orbit3d-world/v1`，无新增 D1 迁移。
 
-**状态**：分支 `feature/20.3b02-playtest-fixes`（基于 `feature/20.3b-build-fixes`），
-**未部署生产**。报告 `stage20.3b-02/REPORT-203B02.md`。**未做真机测试**（全部为模拟视口）。
+**状态**：分支 `feature/20.3b02-playtest-fixes`（基于 `feature/20.3b01-demolition-fix`），
+**已部署生产**。生产版本 `9557630f-322b-4caa-9a68-d1babc887db8`（2026-12-09 10:19:47 CST，100% 流量），
+回滚目标 `cccf348a`（20.3B）；上传包 17,557.44 KiB / gzip 12,585.27 KiB；**零 D1 迁移**，
+部署前后生产库行数完全一致（未写数据）；备份
+`C:\Temp\orbit-backups\backup-pre-deploy-20.3b02-20261209.sql`（6,666,497 B）。
+
+**生产验收**：**生产核验 24/24**（engine3d.js 881,759 B 与本地逐字节一致）；
+**生产 e2e 34/0 + 51/0 + 36/0 + 25/0 = 146 项全绿**；六个 bug 在生产逐条确认通过
+（B2/B3/B6 模式与工具、B16/B17/B18 布局与滚动、B10/B11 长按拆除、B15 three 警告）。
+报告 `stage20.3b-02/REPORT-203B02.md` 与 `stage20.3b-02/PRODUCTION-TEST-REPORT.md`。
+**未做真机测试**（全部为模拟视口）。
