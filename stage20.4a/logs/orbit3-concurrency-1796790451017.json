@@ -1,0 +1,63 @@
+{
+  "generatedAt": "2026-12-09T04:27:31.012Z",
+  "base": "http://127.0.0.1:8788",
+  "persist": "C:\\Temp\\orbit-state-test",
+  "flavor": "protocol",
+  "flavorProbes": [
+    {
+      "flavor": "protocol",
+      "status": 200,
+      "code": null,
+      "ok": true
+    }
+  ],
+  "worlds": [
+    {
+      "couple": "A",
+      "worldId": "couple-cpl_556c5bfa0582405a",
+      "columns": 3
+    },
+    {
+      "couple": "B",
+      "worldId": "couple-cpl_84426b17d2a54089",
+      "columns": 19
+    }
+  ],
+  "iterations": {
+    "sameTarget": 100,
+    "independent": 100,
+    "idempotent": 50
+  },
+  "counts": {
+    "sameTarget": {
+      "iterations": 28,
+      "oneWinner": 28,
+      "bothOk": 0,
+      "bothRejected": 0,
+      "other": 0,
+      "skipped": 0
+    },
+    "independent": {
+      "iterations": 0,
+      "bothOk": 0,
+      "oneConflict": 0,
+      "bothRejected": 0,
+      "other": 0,
+      "skipped": 0
+    },
+    "idempotent": {
+      "iterations": 0,
+      "submitted": 0,
+      "duplicateHit": 0,
+      "rejected": 0,
+      "revisionAdvanced": 0,
+      "skipped": 0
+    }
+  },
+  "summary": {
+    "pass": 2,
+    "fail": 2,
+    "blocked": 0,
+    "total": 4
+  }
+}

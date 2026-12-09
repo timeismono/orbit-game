@@ -1,0 +1,153 @@
+{
+  "generatedAt": "2026-12-09T05:13:31.398Z",
+  "base": "http://127.0.0.1:8788",
+  "persist": "C:\\Temp\\orbit-state-test",
+  "flavor": "protocol",
+  "summary": {
+    "pass": 14,
+    "fail": 7,
+    "blocked": 2,
+    "total": 23
+  },
+  "rows": [
+    {
+      "section": "§1 权限与隔离",
+      "name": "2 未登录无法访问正式世界",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§1 权限与隔离",
+      "name": "3 情侣A双方进入同一个世界（worldId 相同）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§1 权限与隔离",
+      "name": "4 情侣B拥有独立世界（worldId 不同）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§1 权限与隔离",
+      "name": "5 情侣A不能读取或修改情侣B的世界（改 worldId 也试）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 建造 / 拆除 / 持久化",
+      "name": "6 A1 放置建筑",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 建造 / 拆除 / 持久化",
+      "name": "7 A2 重新进入看到相同建筑",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 建造 / 拆除 / 持久化",
+      "name": "8 A2 拆除方块（拆除会话 → 到期 → 完成）",
+      "status": "fail",
+      "detail": "拆除会话启动失败：HTTP 400 {\"ok\":false,\"error\":\"距离太远，走近一点再操作\",\"message\":\"距离太远，走近一点再操作\",\"code\":\"OUT_OF_REACH\"}"
+    },
+    {
+      "section": "§2 建造 / 拆除 / 持久化",
+      "name": "9 A1 重新进入看到正确结果（方块已消失）",
+      "status": "fail",
+      "detail": "拆除后 23,7,3 的方块 id = 3（期望 0）"
+    },
+    {
+      "section": "§2 建造 / 拆除 / 持久化",
+      "name": "10 双方同时向同一位置放置不同方块",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 建造 / 拆除 / 持久化",
+      "name": "11 双方同时拆除同一方块",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 建造 / 拆除 / 持久化",
+      "name": "12 双方修改互不相关的方块均成功",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 建造 / 拆除 / 持久化",
+      "name": "13 远处无关修改不会取消当前拆除",
+      "status": "fail",
+      "detail": "拆除会话启动失败：{\"ok\":false,\"error\":\"距离太远，走近一点再操作\",\"message\":\"距离太远，走近一点再操作\",\"code\":\"OUT_OF_REACH\"}"
+    },
+    {
+      "section": "§2 建造 / 拆除 / 持久化",
+      "name": "14 重复请求不会重复执行（幂等）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 建造 / 拆除 / 持久化",
+      "name": "15 提前提交拆除完成请求被拒绝",
+      "status": "fail",
+      "detail": "拆除会话启动失败：{\"ok\":false,\"error\":\"目标被挡住了\",\"message\":\"目标被挡住了\",\"code\":\"OCCLUDED\"}"
+    },
+    {
+      "section": "§2 建造 / 拆除 / 持久化",
+      "name": "16 超远距离建造被拒绝",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 建造 / 拆除 / 持久化",
+      "name": "17 基岩不可破坏（也不可建造）",
+      "status": "fail",
+      "detail": "拆除基岩没有被拒绝：{\"ok\":false,\"error\":\"拆除需要先按住方块，等待拆除完成\",\"message\":\"拆除需要先按住方块，等待拆除完成\",\"code\":\"REMOVAL_NOT_READY\",\"operationId\":\"op_bed_mxfo7zyx_e\",\"requiredSeconds\":null,\"elapsedSeconds\":0}"
+    },
+    {
+      "section": "§2 建造 / 拆除 / 持久化",
+      "name": "18 网络超时重试后状态一致",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 建造 / 拆除 / 持久化",
+      "name": "22 游客存档不会污染正式世界",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 建造 / 拆除 / 持久化",
+      "name": "20 刷新 / 退出 / 服务重启后建筑仍存在",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 建造 / 拆除 / 持久化",
+      "name": "21 解绑后原有会话失去访问权限",
+      "status": "fail",
+      "detail": "解绑后仍然可以访问世界：HTTP 200 undefined（解绑响应 HTTP 403）"
+    },
+    {
+      "section": "§3 浏览器（游客 / 双账号）",
+      "name": "1 游客世界正常试玩",
+      "status": "fail",
+      "detail": "页面没有暴露 window.__orbit3d"
+    },
+    {
+      "section": "§3 浏览器（游客 / 双账号）",
+      "name": "3.1 双账号浏览器：两人各自看到同一个正式世界（并截图 HUD 网络状态）",
+      "status": "blocked",
+      "detail": "客户端还没有把两人接到同一个正式世界（worldId：null / null，kind：null / null）"
+    },
+    {
+      "section": "§4 回归（原有业务与引擎测试）",
+      "name": "23/24 原有测试回归",
+      "status": "blocked",
+      "detail": "ORBIT_E2E_SKIP_REGRESSION=1"
+    }
+  ],
+  "regression": null
+}
