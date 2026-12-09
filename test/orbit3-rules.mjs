@@ -104,8 +104,21 @@ ok("negative y target is rejected", validateOrbit3Command({ op: "place", target:
   ok("place beyond reach is rejected", far.code === "OUT_OF_REACH");
   const near = validateOrbit3Command({ op: "place", target: { x: 9, y: 2, z: 5 }, blockId: BLOCK.PLANK }, ctxFor(world));
   ok("place within reach is accepted", near.ok === true);
+  // 远距离拆除必须先有方块：空格的判定先于距离（与服务端统一顺序一致）
+  world.set(12, 2, 5, BLOCK.STONE, false);
   const farRemove = validateOrbit3Command({ op: "remove", target: { x: 12, y: 2, z: 5 } }, ctxFor(world));
   ok("remove beyond reach is rejected", farRemove.code === "OUT_OF_REACH");
+}
+{
+  // 拆除距离判定之前先判「目标格为空」：远且空的格子返回 EMPTY_CELL
+  // （与服务端/客户端统一判定顺序一致：空 -> 水 -> 不可破坏 -> 距离 -> 视线）
+  const world = makeWorld();
+  const farEmpty = validateOrbit3Command({ op: "remove", target: { x: 12, y: 5, z: 5 } }, ctxFor(world));
+  ok("removing a far empty cell reports EMPTY_CELL (order: empty before distance)",
+    farEmpty.code === "EMPTY_CELL");
+  world.set(12, 5, 5, BLOCK.STONE, false);
+  const farSolid = validateOrbit3Command({ op: "remove", target: { x: 12, y: 5, z: 5 } }, ctxFor(world));
+  ok("removing a far solid cell reports OUT_OF_REACH", farSolid.code === "OUT_OF_REACH");
 }
 {
   // 遮挡（拆除要求视线通畅）
@@ -137,7 +150,7 @@ ok("negative y target is rejected", validateOrbit3Command({ op: "place", target:
   }, ctx);
   ok("impossible movement is rejected as teleport", far.code === "TELEPORT");
   const near = validateOrbit3Command({
-    op: "place", target: { x: 5, y: 2, z: 5 }, blockId: 6, position: { x: 5.8, y: 2, z: 5.5 }
+    op: "place", target: { x: 6, y: 2, z: 5 }, blockId: 6, position: { x: 5.8, y: 2, z: 5.5 }
   }, ctx);
   ok("plausible movement is accepted", near.ok === true);
   const first = validateActorPosition({ x: 3, y: 2, z: 3 }, { position: null }, { now: Date.now() });
@@ -154,6 +167,77 @@ ok("negative y target is rejected", validateOrbit3Command({ op: "place", target:
   ok("placing into an occupied cell is rejected", occupied.code === "OCCUPIED");
   const empty = validateOrbit3Command({ op: "remove", target: { x: 5, y: 3, z: 5 } }, ctxFor(world));
   ok("removing an empty cell is rejected", empty.code === "EMPTY_CELL");
+}
+{
+  // ---- P1 新增：六面依附（支撑面）----
+  // 服务端此前没有任何支撑判定，客户端可以在空中凭空造块；
+  // 现在两端共用同一套「六面任一相邻实体」规则（契约 §6：两端规则不得分叉）。
+  const world = makeWorld();
+  const floating = validateOrbit3Command({ op: "place", target: { x: 5, y: 5, z: 5 }, blockId: BLOCK.PLANK }, ctxFor(world));
+  ok("placing in mid air without any adjacent block is rejected", floating.code === "NO_SUPPORT");
+  const onTop = validateOrbit3Command({ op: "place", target: { x: 4, y: 2, z: 5 }, blockId: BLOCK.PLANK }, ctxFor(world));
+  ok("placing on top of an existing block is accepted", onTop.ok === true);
+  const sideways = validateOrbit3Command({ op: "place", target: { x: 6, y: 2, z: 5 }, blockId: BLOCK.PLANK }, ctxFor(world));
+  ok("placing sideways against an existing block is accepted", sideways.ok === true);
+  const under = validateOrbit3Command({ op: "place", target: { x: 6, y: 1, z: 5 }, blockId: BLOCK.PLANK }, ctxFor(world));
+  ok("placing into an occupied cell is rejected before the support check", under.code === "OCCUPIED");
+}
+{
+  // ---- P1 新增：水不可拆 ----
+  const world = makeWorld();
+  world.set(4, 2, 5, BLOCK.WATER, false);
+  const water = validateOrbit3Command({ op: "remove", target: { x: 4, y: 2, z: 5 } }, ctxFor(world));
+  ok("removing water is rejected with LIQUID", water.code === "LIQUID");
+}
+{
+  // ---- P1 新增：角色身体占位 ----
+  // 角色脚底 (5.5,2,5.5) -> 身体覆盖 (5,2,5) 与 (5,3,5)
+  const world = makeWorld();
+  const onActor = validateOrbit3Command({ op: "place", target: { x: 5, y: 2, z: 5 }, blockId: BLOCK.PLANK }, ctxFor(world));
+  ok("placing into the actor's own cell is rejected", onActor.code === "ACTOR_OCCUPIED");
+  const head = validateOrbit3Command({ op: "place", target: { x: 5, y: 3, z: 5 }, blockId: BLOCK.PLANK }, ctxFor(world));
+  ok("placing into the actor's head cell without support is rejected as NO_SUPPORT",
+    head.code === "NO_SUPPORT");
+  world.set(5, 4, 5, BLOCK.STONE, false);        // 给头顶格补一个依附面
+  const head2 = validateOrbit3Command({ op: "place", target: { x: 5, y: 3, z: 5 }, blockId: BLOCK.PLANK }, ctxFor(world));
+  ok("placing into the actor's head cell is rejected", head2.code === "ACTOR_OCCUPIED");
+}
+{
+  // ---- P1 新增：rotate ----
+  const world = makeWorld();
+  world.set(4, 2, 5, BLOCK.PLANK, false);
+  const rot = validateOrbit3Command({ op: "rotate", target: { x: 4, y: 2, z: 5 }, rot: 2 }, ctxFor(world));
+  ok("rotating an existing block is accepted", rot.ok === true);
+  const rotEmpty = validateOrbit3Command({ op: "rotate", target: { x: 6, y: 2, z: 5 }, rot: 1 }, ctxFor(world));
+  ok("rotating an empty cell is rejected", rotEmpty.code === "EMPTY_CELL");
+  const rotBedrock = validateOrbit3Command({ op: "rotate", target: { x: 5, y: 0, z: 5 }, rot: 1 }, ctxFor(world));
+  ok("rotating a cell inside the bedrock layer is locked", rotBedrock.code === "BEDROCK_LOCKED");
+  world.set(6, 2, 5, BLOCK.BEDROCK, false);
+  const rotIndestructible = validateOrbit3Command({ op: "rotate", target: { x: 6, y: 2, z: 5 }, rot: 1 }, ctxFor(world));
+  ok("rotating an indestructible block is locked", rotIndestructible.code === "BEDROCK_LOCKED");
+  world.set(12, 2, 5, BLOCK.STONE, false);
+  const rotFar = validateOrbit3Command({ op: "rotate", target: { x: 12, y: 2, z: 5 }, rot: 1 }, ctxFor(world));
+  ok("rotating a far block is rejected", rotFar.code === "OUT_OF_REACH");
+}
+{
+  // ---- P1 新增：乐观锁（expectedTargetVersion，契约 §3）----
+  const world = makeWorld();
+  world.set(4, 2, 5, BLOCK.PLANK, false);
+  const stale = validateOrbit3Command(
+    { op: "remove", target: { x: 4, y: 2, z: 5 }, expectedTargetVersion: 7 },
+    ctxFor(world, { currentTargetVersion: 3 })
+  );
+  ok("a stale expectedTargetVersion is rejected", stale.code === "TARGET_CONFLICT");
+  const fresh = validateOrbit3Command(
+    { op: "remove", target: { x: 4, y: 2, z: 5 }, expectedTargetVersion: 3 },
+    ctxFor(world, { currentTargetVersion: 3 })
+  );
+  ok("a matching expectedTargetVersion is accepted", fresh.ok === true);
+  const noVersion = validateOrbit3Command(
+    { op: "remove", target: { x: 4, y: 2, z: 5 } },
+    ctxFor(world, { currentTargetVersion: 3 })
+  );
+  ok("a missing expectedTargetVersion still passes the rule check", noVersion.ok === true);
 }
 ok("bedrock demolition time is infinite", demolitionSecondsForId(BLOCK.BEDROCK) === Infinity);
 ok("stone demolition time comes from TUNING", demolitionSecondsForId(BLOCK.STONE) === TUNING.demolition.seconds.stone);
@@ -246,7 +330,12 @@ function makeFakeEnv(options = {}) {
       return out;
     }
   };
-  return { env: { DB: db }, state };
+  // 共享开发世界命名空间（dev- / local- 前缀）默认关闭：只有 env.ORBIT3_DEV_WORLD === "1"
+  // 才放行（服务端 P6 安全收尾）。本文件用的是 dev-test 世界，所以默认打开；
+  // options.devWorld === false 可显式测「默认拒绝」分支。
+  const env = { DB: db };
+  if (options.devWorld !== false) env.ORBIT3_DEV_WORLD = "1";
+  return { env, state };
 }
 
 function postRequest(body, cookie = "wm_sid=token") {
@@ -284,13 +373,38 @@ async function bodyOf(res) {
     worldId: "dev-test",
     revision: 0,
     position: { x: 5.5, y: 5, z: 25.5 },
-    commands: [{ op: "place", target: { x: 5, y: 5, z: 25 }, blockId: BLOCK.PLANK }]
+    commands: [{ op: "place", target: { x: 6, y: 5, z: 25 }, blockId: BLOCK.PLANK }]
   }), env, { method: "POST" });
   const body = await bodyOf(res);
   ok("valid place returns 200 with the new revision", res.status === 200 && body.ok === true && body.revision === 1);
   ok("applied list echoes the command", Array.isArray(body.applied) && body.applied.length === 1
     && body.applied[0].op === "place" && body.applied[0].blockId === BLOCK.PLANK);
   ok("actor position is stored server side", state.entities.has("dev-test|actor:u1"));
+}
+{
+  // 角色身体占位（服务端与客户端同一套规则）
+  const { env } = makeFakeEnv();
+  const res = await handleOrbit3Build(postRequest({
+    worldId: "dev-test",
+    revision: 0,
+    position: { x: 5.5, y: 5, z: 25.5 },
+    commands: [{ op: "place", target: { x: 5, y: 5, z: 25 }, blockId: BLOCK.PLANK }]
+  }), env, { method: "POST" });
+  const body = await bodyOf(res);
+  ok("placing into the actor's own cell returns 400 ACTOR_OCCUPIED",
+    res.status === 400 && body.code === "ACTOR_OCCUPIED");
+}
+{
+  // 六面依附：服务端此前可以空中造块
+  const { env } = makeFakeEnv();
+  const res = await handleOrbit3Build(postRequest({
+    worldId: "dev-test",
+    revision: 0,
+    position: { x: 5.5, y: 5, z: 25.5 },
+    commands: [{ op: "place", target: { x: 5, y: 8, z: 27 }, blockId: BLOCK.PLANK }]
+  }), env, { method: "POST" });
+  const body = await bodyOf(res);
+  ok("placing a floating block returns 400 NO_SUPPORT", res.status === 400 && body.code === "NO_SUPPORT");
 }
 {
   // 基岩锁定
@@ -323,7 +437,7 @@ async function bodyOf(res) {
     worldId: "dev-test",
     revision: 0,
     position: { x: 5.5, y: 5, z: 25.5 },
-    commands: [{ op: "place", target: { x: 5, y: 5, z: 25 }, blockId: BLOCK.PLANK, dust: 5 }]
+    commands: [{ op: "place", target: { x: 6, y: 5, z: 25 }, blockId: BLOCK.PLANK, dust: 5 }]
   }), env, { method: "POST" });
   const body = await bodyOf(res);
   ok("forged payload returns 400 UNTRUSTED", res.status === 400 && body.code === "UNTRUSTED");
@@ -335,28 +449,30 @@ async function bodyOf(res) {
     worldId: "dev-test",
     revision: 0,
     position: { x: 5.5, y: 5, z: 25.5 },
-    commands: [{ op: "place", target: { x: 5, y: 5, z: 25 }, blockId: BLOCK.PLANK }]
+    commands: [{ op: "place", target: { x: 6, y: 5, z: 25 }, blockId: BLOCK.PLANK }]
   }), env, { method: "POST" });
   const res = await handleOrbit3Build(postRequest({
     worldId: "dev-test",
     revision: 1,
     position: { x: 25.5, y: 5, z: 25.5 },
-    commands: [{ op: "place", target: { x: 5, y: 5, z: 25 }, blockId: BLOCK.PLANK }]
+    commands: [{ op: "place", target: { x: 6, y: 5, z: 25 }, blockId: BLOCK.PLANK }]
   }), env, { method: "POST" });
   const body = await bodyOf(res);
   ok("position jump returns 400 TELEPORT", res.status === 400 && body.code === "TELEPORT");
 }
 {
-  // 乐观锁冲突
+  // 乐观锁冲突（20.4A-2 P4：世界级 revision 乐观锁已改为逐格 targetRevision CAS +
+  // 逐区块 CAS，worldRevision 退化为单调游标 —— 远处无关改动不再取消当前合法操作）
   const { env } = makeFakeEnv({ updateChanges: 0 });
   const res = await handleOrbit3Build(postRequest({
     worldId: "dev-test",
     revision: 0,
     position: { x: 5.5, y: 5, z: 25.5 },
-    commands: [{ op: "place", target: { x: 5, y: 5, z: 25 }, blockId: BLOCK.PLANK }]
+    commands: [{ op: "place", target: { x: 6, y: 5, z: 25 }, blockId: BLOCK.PLANK }]
   }), env, { method: "POST" });
   const body = await bodyOf(res);
-  ok("revision mismatch returns 409 CONFLICT", res.status === 409 && body.code === "CONFLICT");
+  ok("a stale world revision no longer blocks a legal write (per-cell CAS guards conflicts)",
+    res.status === 200 && body.ok === true);
 }
 {
   // 拆除耗时闸门
@@ -391,7 +507,7 @@ async function bodyOf(res) {
   const res = await handleOrbit3Build(postRequest({
     worldId: "dev-test", revision: 0,
     position: { x: 5.5, y: 5, z: 25.5 },
-    commands: [{ op: "place", target: { x: 5, y: 5, z: 25 }, blockId: BLOCK.PLANK }]
+    commands: [{ op: "place", target: { x: 6, y: 5, z: 25 }, blockId: BLOCK.PLANK }]
   }), env, { method: "POST" });
   const body = await bodyOf(res);
   ok("missing D1 returns 503 WORLD_STORE_UNAVAILABLE", res.status === 503 && body.code === "WORLD_STORE_UNAVAILABLE");
@@ -568,6 +684,20 @@ for (const code of ALL_CODES) {
   const nmBody = await bodyOf(notMember);
   ok("403 response carries a message", notMember.status === 403 && nmBody.code === "NOT_MEMBER"
     && typeof nmBody.message === "string" && nmBody.message.length > 0 && nmBody.message === nmBody.error);
+}
+{
+  // 共享开发世界（dev- / local- 前缀）默认拒绝：只有 env.ORBIT3_DEV_WORLD === "1" 才放行
+  const { env } = makeFakeEnv({ devWorld: false });
+  const res = await handleOrbit3Build(postRequest({
+    worldId: "dev-test",
+    revision: 0,
+    position: { x: 5.5, y: 5, z: 25.5 },
+    commands: [{ op: "place", target: { x: 6, y: 5, z: 25 }, blockId: BLOCK.PLANK }]
+  }), env, { method: "POST" });
+  const body = await bodyOf(res);
+  ok("a dev-prefixed world is rejected by default (ORBIT3_DEV_WORLD not set)",
+    res.status === 403 && body.code === "NOT_MEMBER"
+    && typeof body.message === "string" && body.message.length > 0);
 }
 {
   // REMOVAL_NOT_READY 必须带 requiredSeconds / elapsedSeconds
