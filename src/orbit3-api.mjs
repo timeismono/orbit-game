@@ -443,6 +443,12 @@ export async function handleOrbit3Position(request, env, ctx = {}) {
     return failDetail(proto.ORBIT3_CODES.WORLD_STORE_UNAVAILABLE, "D1 未绑定，无法记录角色位置");
   }
   try {
+    // 鉴权前置：未登录一律 401，**不先碰请求体**（与 /build、/demolition/* 等端点一致）。
+    // 位置上报虽然不是敏感写入，但保持同一套「先鉴权后解析」口径，避免未登录探测到
+    // 校验细节（400 vs 401 的差异本身就是信息）。
+    const own = await requireOwnership(request, env);
+    if (!own.ok) return own.response;
+
     const parsed = await readBody(request);
     if (!parsed.ok) return failDetail(parsed.code, parsed.message);
     const body = parsed.body;
@@ -463,9 +469,8 @@ export async function handleOrbit3Position(request, env, ctx = {}) {
     }
     const nums = raw;
 
-    // 鉴权 -> 归属（情侣 / 个人）-> 服务端自行决定属于哪个世界
-    const own = await requireOwnership(request, env);
-    if (!own.ok) return own.response;
+    // 归属（情侣 / 个人）-> 服务端自行决定属于哪个世界
+
     // 客户端带的 worldId 只用于收紧校验：必须等于服务端推导出来的世界（P5）
     const requestedWorldId = typeof body.worldId === "string" && body.worldId.trim()
       ? body.worldId.trim()

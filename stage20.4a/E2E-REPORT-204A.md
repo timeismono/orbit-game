@@ -4,7 +4,9 @@
 > 执行人：motion-lead（20.4A-4 双账号验收与并发压测）
 > 唯一事实来源：`stage20.4a/CONTRACT-BRIEF.md`；协议见 `stage20.4a/WORLD-PROTOCOL.md`；传输层 `src/orbit3-protocol.mjs`
 > 运行环境：**独立测试库** `C:\Temp\orbit-state-test`（与开发库 `C:\Temp\orbit-state` 完全隔离）、**独立 dev server** `http://127.0.0.1:8788`（`wrangler dev --port 8788 --ip 127.0.0.1 --persist-to C:\Temp\orbit-state-test --var LOCAL_AUTH:1`）
-> **未提交、未推送、未部署，未触碰生产库与 `src/**`。**
+> 本报告记录的是**独立测试库**上的验收（与生产库完全隔离）。阶段交付时未触碰生产库与 `src/**`；
+> **阶段已于 2026-12-09 15:26 CST 部署生产**，生产侧核验见 `stage20.4a/PRODUCTION-TEST-REPORT-204A.md`
+> （生产核验 19/19、浏览器核验 7/7、回归 e2e 146/0）。
 
 ---
 

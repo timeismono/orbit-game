@@ -758,6 +758,14 @@ function findFarSolid(state, actor, minDistance = 12) {
     env, { path: "/api/orbit3/position", method: "POST" }));
   ok("I8 未登录 -> AUTH", !!noAuth && noAuth.code === "AUTH", JSON.stringify(noAuth));
 
+  // 未登录 + 非法请求体：**仍然必须先鉴权**（返回 AUTH，而不是 INVALID_TARGET）。
+  // 这条是 20.4A 生产核验时发现的口径不一致（生产曾返回 400）。
+  const noAuthBadBody = await json(await handleOrbit3Position(
+    req("/api/orbit3/position", { method: "POST", cookie: "", body: { protocol: "orbit3-world/v1" } }),
+    env, { path: "/api/orbit3/position", method: "POST" }));
+  ok("I8b 未登录 + 非法请求体 -> 仍然 AUTH（鉴权前置）",
+    !!noAuthBadBody && noAuthBadBody.code === "AUTH", JSON.stringify(noAuthBadBody));
+
   // 方法不对
   const wrongMethod = await json(await handleOrbit3Position(
     req("/api/orbit3/position", { method: "GET" }), env,
