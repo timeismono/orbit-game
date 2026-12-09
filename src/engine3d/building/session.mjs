@@ -28,6 +28,14 @@ export const BUILD_TOOL = Object.freeze({
   ROTATE: "rotate"
 });
 
+/** 全部合法工具名（供外部做「工具 ↔ 模式」强耦合校验）。 */
+export const BUILD_TOOL_VALUES = Object.freeze(Object.values(BUILD_TOOL));
+
+/** 工具名是否合法。 */
+export function isBuildTool(tool) {
+  return typeof tool === "string" && BUILD_TOOL_VALUES.includes(tool);
+}
+
 export class BuildSession {
   /**
    * @param {object} opts
@@ -69,11 +77,37 @@ export class BuildSession {
     this.stats = { placed: 0, removed: 0, rotated: 0, commands: 0, cascades: 0 };
   }
 
-  /** 切换建造工具。 */
+  /**
+   * 切换建造工具。
+   *
+   * 合法性校验（20.3B-02）：工具名必须是 BUILD_TOOL 中的字符串，
+   * 非法工具名**一律拒绝且不改变现状**（tool / blockId / rot 全部保持）。
+   * 这样「模式 ↔ 工具」的强耦合可以放在引擎层（唯一操作状态源），
+   * 而会话层不再依赖「调用方记住了当前工具」的隐含约定。
+   *
+   * @param {string} tool "place" | "remove" | "rotate"
+   * @returns {boolean} 是否切换成功
+   */
   setTool(tool) {
-    if (!Object.values(BUILD_TOOL).includes(tool)) return false;
+    if (!isBuildTool(tool)) return false;
     this.tool = tool;
     return true;
+  }
+
+  /**
+   * 当前操作状态快照（只读）。
+   * 引擎层用它把「模式 ↔ 工具」对齐到唯一状态源：
+   * mode=build -> tool ∈ {place, rotate}；mode=demolish -> tool=remove；
+   * mode=normal/interact/ui-modal -> tool 归一化为 place。
+   * @returns {{tool:string, blockId:number, rot:number, revision:number}}
+   */
+  operationState() {
+    return {
+      tool: this.tool,
+      blockId: this.blockId,
+      rot: this.rot,
+      revision: this.revision
+    };
   }
 
   /** 选择当前建造方块（非法方块拒绝）。 */
@@ -139,14 +173,44 @@ export class BuildSession {
   }
 
   /**
+   * 按「当前工具」预演（20.3B-02）。
+   * 调用方不必自己记住当前工具该用放置规则还是拆除规则：
+   *   tool=remove -> 拆除规则；tool=place/rotate -> 放置规则。
+   * @param {{x:number,y:number,z:number}} cell
+   * @returns {{ok:boolean, reason?:string, code?:string}}
+   */
+  previewFor(cell) {
+    return this.tool === BUILD_TOOL.REMOVE
+      ? this.previewRemove(cell)
+      : this.previewPlace(cell);
+  }
+
+  /**
    * 放置方块。
    * @returns {{ok:boolean, reason?:string, code?:string, command?:object, cells?:Array}}
    */
   place({ cell, face = null, blockId = this.blockId, opId = null, rot = this.rot } = {}) {
+    const prepared = this.preparePlace({ cell, face, blockId, opId, rot });
+    if (!prepared.ok) return prepared;
+    return this._applyLocal(prepared.command);
+  }
+
+  /**
+   * 20.4A：**只准备、不落地**一条放置命令。
+   *
+   * 服务端权威模式（RemoteWorldProvider）下必须走
+   *   preparePlace → provider.submit() → 服务端确认 → applyRemote()
+   * 这样「服务端确认之前本地世界不发生任何写入」（契约 §6）。
+   * 本地模式（游客）直接 place() 即可（内部同样复用本方法，规则不分叉）。
+   *
+   * @param {object} opts {cell, face, blockId, opId, rot}
+   * @returns {{ok:boolean, reason?:string, code?:string, command?:object, cell?:object, face?:object, blockId?:number, rot?:number}}
+   */
+  preparePlace({ cell, face = null, blockId = this.blockId, opId = null, rot = this.rot } = {}) {
     if (!cell) return { ok: false, reason: "无效目标格", code: "INVALID" };
     const check = canPlace(this.world, cell, blockId, this._ruleOpts("place"));
     if (!check.ok) return check;
-    const cmd = createBuildCommand({
+    const command = createBuildCommand({
       type: BUILD_CMD.PLACE,
       opId: opId || undefined,
       actor: this.actorId,
@@ -159,7 +223,7 @@ export class BuildSession {
       affected: [{ x: cell.x, y: cell.y, z: cell.z, id: blockId }],
       ts: Date.now()
     });
-    return this._applyLocal(cmd);
+    return { ok: true, command, cell: { ...cell }, face, blockId, rot };
   }
 
   /**
@@ -177,13 +241,29 @@ export class BuildSession {
    * @returns {{ok:boolean, reason?:string, code?:string, cells?:Array, chunks?:Array, revision?:number}}
    */
   remove({ cell, opId = null, revalidate = true, expectedBlockId = null } = {}) {
+    const prepared = this.prepareRemove({ cell, opId, revalidate, expectedBlockId });
+    if (!prepared.ok) {
+      return { ...prepared, cells: [], chunks: [], revision: this.revision };
+    }
+    const result = this._applyLocal(prepared.command, { skipReach: !revalidate });
+    if (result.ok && prepared.chain && prepared.chain.length > 1) {
+      this.stats.cascades += prepared.chain.length - 1;
+    }
+    return result;
+  }
+
+  /**
+   * 20.4A：**只准备、不落地**一条拆除命令（与 preparePlace 同理）。
+   *
+   * @param {object} opts {cell, opId, revalidate, expectedBlockId}
+   * @returns {{ok:boolean, reason?:string, code?:string, command?:object, cell?:object, chain?:Array, affected?:Array}}
+   */
+  prepareRemove({ cell, opId = null, revalidate = true, expectedBlockId = null } = {}) {
     if (!cell) return { ok: false, reason: "无效目标格", code: "INVALID" };
     const check = revalidate
       ? canRemove(this.world, cell, this._ruleOpts("remove"))
       : this._canRemoveUnchecked(cell, expectedBlockId);
-    if (!check.ok) {
-      return { ...check, cells: [], chunks: [], revision: this.revision };
-    }
+    if (!check.ok) return check;
     const current = this.world.get(cell.x, cell.y, cell.z);
     // 级联清单不受距离限制（否则拆柱子时级联会卡住），但排除不可破坏方块
     const chain = cascadeRemoval(this.world, cell, TUNING.demolition.cascadeLimit);
@@ -191,7 +271,7 @@ export class BuildSession {
     const affected = chain.map((c) => ({
       x: c.x, y: c.y, z: c.z, id: this.world.get(c.x, c.y, c.z)
     }));
-    const cmd = createBuildCommand({
+    const command = createBuildCommand({
       type: BUILD_CMD.REMOVE,
       opId: opId || undefined,
       actor: this.actorId,
@@ -202,9 +282,7 @@ export class BuildSession {
       affected,
       ts: Date.now()
     });
-    const result = this._applyLocal(cmd, { skipReach: !revalidate });
-    if (result.ok && chain.length > 1) this.stats.cascades += chain.length - 1;
-    return result;
+    return { ok: true, command, cell: { ...cell }, chain, affected };
   }
 
   /**
@@ -245,7 +323,14 @@ export class BuildSession {
     const current = this.world.get(x, y, z);
     // 目标锁定校验：该格已被改成别的东西（甚至已被拆空）-> 拒绝
     if (expectedBlockId !== null && current !== expectedBlockId) {
-      return { ok: false, reason: "目标已被修改", code: "TARGET_MODIFIED" };
+      // 该格已被清空 = 「同一个目标已经拆过一次」：明确标记，防止重复掉落
+      const alreadyRemoved = current === 0;
+      return {
+        ok: false,
+        reason: alreadyRemoved ? "目标已被拆除（不可重复提交）" : "目标已被修改",
+        code: "TARGET_MODIFIED",
+        alreadyRemoved
+      };
     }
     if (current === 0) return { ok: false, reason: "该格没有方块", code: "EMPTY" };
     if (isLiquid(current)) return { ok: false, reason: "水域不可拆除", code: "LIQUID" };
@@ -260,11 +345,22 @@ export class BuildSession {
    * 不改变几何；命令携带 rot 供未来非立方体扩展）。
    */
   rotateBlock({ cell, opId = null, rot = null } = {}) {
+    const prepared = this.prepareRotate({ cell, opId, rot });
+    if (!prepared.ok) return prepared;
+    this.rot = prepared.rot;
+    return this._applyLocal(prepared.command);
+  }
+
+  /**
+   * 20.4A：**只准备、不落地**一条旋转命令。
+   * 旋转不改几何（当前方块均为立方体），只更新朝向元数据。
+   */
+  prepareRotate({ cell, opId = null, rot = null } = {}) {
     if (!cell) return { ok: false, reason: "无效目标格", code: "INVALID" };
     const current = this.world.get(cell.x, cell.y, cell.z);
     if (current === 0) return { ok: false, reason: "该格没有方块", code: "EMPTY" };
     const nextRot = rot === null ? ((this.rot + 1) % 4) : ((rot % 4) + 4) % 4;
-    const cmd = createBuildCommand({
+    const command = createBuildCommand({
       type: BUILD_CMD.ROTATE,
       opId: opId || undefined,
       actor: this.actorId,
@@ -276,8 +372,7 @@ export class BuildSession {
       affected: [{ x: cell.x, y: cell.y, z: cell.z, id: current }],
       ts: Date.now()
     });
-    this.rot = nextRot;
-    return this._applyLocal(cmd);
+    return { ok: true, command, cell: { ...cell }, rot: nextRot };
   }
 
   /**
@@ -307,13 +402,18 @@ export class BuildSession {
   createDemolitionTracker(hooks = {}) {
     // 默认校验器（长按期间持续校验目标）：
     //   ① 目标格内容变了 / 没了 -> target-modified
-    //   ② 目标不再满足视线（被新方块挡住）-> lost-sight
+    //      （被换成另一种**可拆**方块、或直接被清空，都属于「目标被改」）
+    //   ② 目标变成了不可破坏方块（基岩）-> target-modified
+    //   ③ 目标不再满足视线（被新方块挡住）-> lost-sight
     // 距离由 DemolitionTracker 自己判定（out-of-range）。
     // hooks.validate 若存在则覆盖本默认实现。
     const defaultValidate = (locked) => {
       if (!locked || !locked.cell) return DEMOLISH_REASONS.INVALID_TARGET;
       const current = this.world.get(locked.cell.x, locked.cell.y, locked.cell.z);
+      // 目标格被清空 / 被换成别的方块 -> 目标被修改
       if (current !== locked.blockId) return DEMOLISH_REASONS.TARGET_MODIFIED;
+      // 目标变成不可破坏方块（基岩）-> 同样视为目标被修改（不可拆）
+      if (isIndestructibleBlock(current)) return DEMOLISH_REASONS.TARGET_MODIFIED;
       if (!this.actorOrigin) return null;
       if (!TUNING.range.requireLineOfSightForRemove) return null;
       const occluded = isOccluded(this.world, this.actorOrigin, locked.cell, {
@@ -403,8 +503,14 @@ export class BuildSession {
   /**
    * 应用远端命令（20.4 联网入口）。本地同样走校验与幂等，
    * 保证「两端判定一致」；远端命令不进本地撤销栈。
+   *
+   * 20.4A：新增 `skipReach` 选项 —— 服务端已经做过距离 / 视线校验，
+   * 落地时不再复算（否则长按拆除完成后会因本地视线差异而落地失败）。
+   *
+   * @param {object} raw 远端命令（内部命令或可解析的原始结构）
+   * @param {object} [options] {skipReach}
    */
-  applyRemote(raw) {
+  applyRemote(raw, options = {}) {
     let cmd = null;
     if (raw && raw.protocol && raw.opId && raw.type) {
       cmd = createBuildCommand(raw);
@@ -422,7 +528,7 @@ export class BuildSession {
     if (verdict === "conflict") {
       return { ok: false, reason: "opId 冲突（载荷不一致）", code: "OP_CONFLICT" };
     }
-    const validation = validateBuildCommand(cmd, this._protocolCtx(cmd.type));
+    const validation = validateBuildCommand(cmd, this._protocolCtx(cmd.type, options));
     if (!validation.ok) return validation;
 
     const action = this._resolveAction(cmd, { remote: true });

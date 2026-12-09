@@ -11,14 +11,15 @@ import {
   cascadeRemoval, targetCellFromHit, actorOverlapsCell,
   ATTACH_DIRS, SUPPORT_DIRS, hasNeighborSupport, hasSupport,
   distanceToCell, withinReach, isOccluded, raycastIgnore,
-  registerIndestructible, unregisterIndestructible, BUILD_MESSAGES
+  registerIndestructible, unregisterIndestructible, BUILD_MESSAGES,
+  PICK_PURPOSE, hitLiquidForPurpose, pickPurposeForTool, pickRayOptions, pickCell
 } from "../src/engine3d/building/rules.mjs";
 import {
   BUILD_CMD, BUILD_PROTOCOL_VERSION, LEGACY_PROTOCOL_VERSIONS,
   createBuildCommand, serializeCommand, parseCommand,
   commandHash, CommandLedger, validateBuildCommand
 } from "../src/engine3d/building/protocol.mjs";
-import { BuildSession, BUILD_TOOL } from "../src/engine3d/building/session.mjs";
+import { BuildSession, BUILD_TOOL, isBuildTool } from "../src/engine3d/building/session.mjs";
 import { TUNING } from "../src/engine3d/config/tuning.mjs";
 
 let passed = 0;
@@ -512,6 +513,66 @@ function makeWorld() {
   session.setActorOrigin({ x: 11.5, y: 1, z: 11.5 });
   const nearRemove = session.remove({ cell: { x: 12, y: 0, z: 12 } });
   ok("走近后可以拆除", nearRemove.ok === true);
+}
+
+// ---------- 20.3B-02：拾取用途语义（拆除取样时水面永远不是命中面） ----------
+{
+  ok("放置用途常量", PICK_PURPOSE.PLACE === "place");
+  ok("拆除用途常量", PICK_PURPOSE.REMOVE === "remove");
+  ok("放置用途把水当命中面", hitLiquidForPurpose(PICK_PURPOSE.PLACE) === true);
+  ok("拆除用途不把水当命中面", hitLiquidForPurpose(PICK_PURPOSE.REMOVE) === false);
+  ok("remove 工具 -> 拆除用途", pickPurposeForTool("remove") === PICK_PURPOSE.REMOVE);
+  ok("place 工具 -> 放置用途", pickPurposeForTool("place") === PICK_PURPOSE.PLACE);
+  ok("rotate 工具 -> 放置用途", pickPurposeForTool("rotate") === PICK_PURPOSE.PLACE);
+  ok("拆除用途强制不把水当命中面（显式 true 也无效）",
+    pickRayOptions(PICK_PURPOSE.REMOVE, { hitLiquid: true }).hitLiquid === false);
+  ok("放置用途可显式关闭水体命中",
+    pickRayOptions(PICK_PURPOSE.PLACE, { hitLiquid: false }).hitLiquid === false);
+  ok("拾取默认最大距离 60", pickRayOptions().maxDistance === 60);
+
+  const world = makeWorld();
+  world.set(5, 2, 5, BLOCK.WATER, true);   // 水面在上
+  world.set(5, 1, 5, BLOCK.STONE, true);   // 方块在水下
+  const down = { x: 0, y: -1, z: 0 };
+  const from = { x: 5.5, y: 4, z: 5.5 };
+  const placeHit = pickCell(world, from, down, { purpose: PICK_PURPOSE.PLACE });
+  ok("放置取样命中水面", placeHit !== null && placeHit.blockId === BLOCK.WATER);
+  const removeHit = pickCell(world, from, down, { purpose: PICK_PURPOSE.REMOVE });
+  ok("拆除取样穿过水面命中水面后的方块",
+    removeHit !== null && removeHit.blockId === BLOCK.STONE);
+  ok("水面后的方块本身可拆", canRemove(world, { x: 5, y: 1, z: 5 }).ok === true);
+  ok("水体本身不可拆", canRemove(world, { x: 5, y: 2, z: 5 }).code === "LIQUID");
+}
+
+// ---------- 20.3B-02：会话的工具 / 模式耦合校验 ----------
+{
+  const world = makeWorld();
+  const session = new BuildSession({ world, actorId: "local" });
+  ok("place 是合法工具", isBuildTool("place") === true);
+  ok("remove 是合法工具", isBuildTool("remove") === true);
+  ok("rotate 是合法工具", isBuildTool("rotate") === true);
+  ok("非法工具名不被接受", isBuildTool("dig") === false);
+  ok("非字符串工具名不被接受", isBuildTool(7) === false);
+
+  ok("切到 remove", session.setTool(BUILD_TOOL.REMOVE) === true);
+  ok("切到 place", session.setTool(BUILD_TOOL.PLACE) === true);
+  ok("切到 rotate", session.setTool(BUILD_TOOL.ROTATE) === true);
+  ok("tool 始终与最后一次一致", session.tool === BUILD_TOOL.ROTATE);
+
+  ok("非法工具名被拒绝", session.setTool("dig") === false);
+  ok("非法工具名不改变现状", session.tool === BUILD_TOOL.ROTATE);
+  ok("null 工具名被拒绝", session.setTool(null) === false);
+  ok("undefined 工具名被拒绝", session.setTool(undefined) === false);
+  ok("空串工具名被拒绝", session.setTool("") === false);
+  ok("被拒绝后 tool 不变", session.tool === BUILD_TOOL.ROTATE);
+
+  const state = session.operationState();
+  ok("operationState 带 tool", state.tool === BUILD_TOOL.ROTATE);
+  ok("operationState 带 blockId", typeof state.blockId === "number");
+  ok("operationState 带 rot", typeof state.rot === "number");
+  ok("operationState 带 revision", state.revision === session.revision);
+  state.tool = "hacked";
+  ok("operationState 是只读副本", session.tool === BUILD_TOOL.ROTATE);
 }
 
 console.log(`ALL ENGINE3D BUILD RULES TESTS PASSED (${passed})`);
