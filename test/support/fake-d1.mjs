@@ -171,10 +171,29 @@ export function createFakeD1(seed = {}) {
     if (m) return sameValue(row[m[1]], args[Number(m[2]) - 1]);
     m = /^(\w+)\s*=\s*'([^']*)'$/.exec(cond);
     if (m) return sameValue(row[m[1]], m[2]);
+    // 数字字面量（例如 revoked_at = 0）
+    m = /^(\w+)\s*=\s*(-?\d+(?:\.\d+)?)$/.exec(cond);
+    if (m) return sameValue(row[m[1]], Number(m[2]));
+    // IS NULL / IS NOT NULL
+    m = /^(\w+)\s+IS NOT NULL$/.exec(cond);
+    if (m) return row[m[1]] !== null && row[m[1]] !== undefined;
+    m = /^(\w+)\s+IS NULL$/.exec(cond);
+    if (m) return row[m[1]] === null || row[m[1]] === undefined;
     m = /^(\w+)\s*>=\s*\?(\d+)$/.exec(cond);
     if (m) return Number(row[m[1]] || 0) >= Number(args[Number(m[2]) - 1]);
     m = /^(\w+)\s*>\s*\?(\d+)$/.exec(cond);
     if (m) return Number(row[m[1]] || 0) > Number(args[Number(m[2]) - 1]);
+    // ⚠️ 少了 < / <= 会让「不认识的条件」走到最后一行 return true ——
+    // 那等于「条件恒成立」，DELETE 就会把整张表删光
+    // （20.4B 实测：orbit3_operations 记录完就被 maybePruneOperations 清空）。
+    m = /^(\w+)\s*<=\s*\?(\d+)$/.exec(cond);
+    if (m) return Number(row[m[1]] || 0) <= Number(args[Number(m[2]) - 1]);
+    m = /^(\w+)\s*<\s*\?(\d+)$/.exec(cond);
+    if (m) return Number(row[m[1]] || 0) < Number(args[Number(m[2]) - 1]);
+    m = /^(\w+)\s*!=\s*\?(\d+)$/.exec(cond);
+    if (m) return !sameValue(row[m[1]], args[Number(m[2]) - 1]);
+    m = /^(\w+)\s*<>\s*\?(\d+)$/.exec(cond);
+    if (m) return !sameValue(row[m[1]], args[Number(m[2]) - 1]);
     m = /^(\w+)\s*IN\s*\(([^)]*)\)$/.exec(cond);
     if (m) {
       const wanted = m[2].split(",").map((v) => {

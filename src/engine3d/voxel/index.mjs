@@ -67,7 +67,13 @@ export function setBlock(chunk, x, y, z, blockId) {
  * 内部按区块稀疏存储；越界读取一律空气、写入忽略。
  */
 export class VoxelWorld {
-  constructor({ sizeX = 32, sizeY = 16, sizeZ = 32, seed = 1 } = {}) {
+  /**
+   * @param {object} [opts]
+   * @param {number} [opts.chunkLimit=0] 区块驻留上限（LRU 回收目标）。
+   *   0 = 不限制（本地世界默认不回收：没有服务端可按需重拉）。
+   *   远端世界由 provider 设定上限并负责回收后的恢复。
+   */
+  constructor({ sizeX = 32, sizeY = 16, sizeZ = 32, seed = 1, chunkLimit = 0 } = {}) {
     this.sizeX = sizeX;
     this.sizeY = sizeY;
     this.sizeZ = sizeZ;
@@ -76,6 +82,16 @@ export class VoxelWorld {
     this.chunks = new Map();
     /** 编辑增量："x,y,z" -> blockId（相对种子地形的覆盖，用于存档）。 */
     this.edits = new Map();
+    // ------------------------------------------------------------
+    // 20.4B-3b：客户端区块缓存 LRU（长时运行内存治理）
+    // ------------------------------------------------------------
+    /** 区块驻留上限（0 = 不限制）。 */
+    this.chunkLimit = Number.isFinite(chunkLimit) && chunkLimit > 0 ? chunkLimit | 0 : 0;
+    /** 区块 LRU 顺序表：chunkKey -> 递增序号（越大越「新」）。 */
+    this._chunkUse = new Map();
+    this._chunkSeq = 0;
+    /** 区块回收事件监听（渲染层据此释放对应网格，避免幽灵网格）。 */
+    this._chunkEvictListeners = [];
   }
 
   inBounds(x, y, z) {
@@ -113,6 +129,7 @@ export class VoxelWorld {
   set(x, y, z, blockId, trackEdit = false) {
     if (!this.inBounds(x, y, z)) return [];
     const chunk = this.chunkAt(x, y, z, true);
+    this.markChunkUsed(chunk.coord);
     const lx = x - chunk.coord.x * CHUNK_SIZE;
     const ly = y - chunk.coord.y * CHUNK_SIZE;
     const lz = z - chunk.coord.z * CHUNK_SIZE;
@@ -182,6 +199,284 @@ export class VoxelWorld {
       if (isSolid(this.get(spot.x, spot.topY, spot.z))) out.push(spot);
     }
     return out;
+  }
+
+  /**
+   * 批量应用**权威增量**（服务端广播的 world.delta / 快照补齐共用）。
+   *
+   * 语义（20.4B-3 · 世界增量与一致性）：
+   *   · 写格子 → 标记受影响 chunk 脏（含跨界邻居）→ 渲染层**只重建受影响 chunk**；
+   *   · **不写进 world.edits**：远端权威增量不是「本地未确认编辑」，
+   *     既不会进入本地存档，也不会被本地存档回放覆盖（契约 §2.2「服务端权威」）；
+   *   · 碰撞与渲染同源：数据层改完，物理查询（world.get）与网格重建
+   *     （chunk.dirty）看到的是同一份真值，不会出现「看得见但撞不到」。
+   *
+   * @param {Array<{x:number,y:number,z:number,blockId:number}>} cells
+   * @returns {{changed:number, chunks:string[], applied:Array<{x:number,y:number,z:number,blockId:number}>}}
+   *          changed = 真正发生变化的格子数（值没变的格子不标脏、不重建）
+   */
+  applyCells(cells) {
+    const touched = new Set();
+    const applied = [];
+    if (!Array.isArray(cells) || !cells.length) {
+      return { changed: 0, chunks: [], applied };
+    }
+    for (const cell of cells) {
+      if (!cell) continue;
+      const x = Number(cell.x);
+      const y = Number(cell.y);
+      const z = Number(cell.z);
+      const blockId = Number(cell.blockId) | 0;
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+      // trackEdit=false：远端权威增量不进本地编辑增量（不写本地存档）
+      const keys = this.set(x, y, z, blockId, false);
+      // 远端是权威的：同格的本地未确认编辑作废（避免之后被本地增量回放覆盖远端真值）
+      this.edits.delete(`${x},${y},${z}`);
+      if (!keys.length) continue; // 越界或值未变化 → 不标脏、不重建
+      for (const key of keys) touched.add(key);
+      applied.push({ x, y, z, blockId });
+    }
+    return { changed: applied.length, chunks: [...touched], applied };
+  }
+
+  /**
+   * 应用一个服务端区块快照（字节布局 (y*16+z)*16+x，与渲染层 localIndex 一致）。
+   * 只重建受影响 chunk（chunk.dirty 由 set() 标记）。
+   *
+   * @param {{x:number,y:number,z:number}} coord 区块坐标
+   * @param {Uint8Array|number[]} bytes 区块字节
+   * @returns {number} 真正发生变化的格子数
+   */
+  applyChunkBytes(coord, bytes) {
+    if (!coord || !bytes || !bytes.length) return 0;
+    const cx = coord.x | 0;
+    const cy = coord.y | 0;
+    const cz = coord.z | 0;
+    let changed = 0;
+    for (let y = 0; y < CHUNK_SIZE; y += 1) {
+      for (let z = 0; z < CHUNK_SIZE; z += 1) {
+        for (let x = 0; x < CHUNK_SIZE; x += 1) {
+          const wx = cx * CHUNK_SIZE + x;
+          const wy = cy * CHUNK_SIZE + y;
+          const wz = cz * CHUNK_SIZE + z;
+          if (!this.inBounds(wx, wy, wz)) continue;
+          const id = bytes[(y * CHUNK_SIZE + z) * CHUNK_SIZE + x] | 0;
+          if (this.set(wx, wy, wz, id, false).length) changed += 1;
+        }
+      }
+    }
+    return changed;
+  }
+
+  // ------------------------------------------------------------
+  // 20.4B-3b：客户端区块缓存 LRU（长时运行内存治理）
+  // ------------------------------------------------------------
+
+  /**
+   * 标记区块为「最近使用」（LRU 顺序更新）。
+   * 写入时自动调用；读取路径不自动调用（避免每次 get 都改 Map），
+   * 由调用方（provider / 引擎）在关注点移动时显式调用。
+   * @param {object|string} coord 区块坐标或区块键
+   * @returns {string} 区块键
+   */
+  markChunkUsed(coord) {
+    const key = typeof coord === "string" ? coord : chunkKey(coord);
+    this._chunkUse.delete(key);
+    this._chunkUse.set(key, (this._chunkSeq += 1));
+    return key;
+  }
+
+  /** 当前驻留区块数。 */
+  get chunkCount() { return this.chunks.size; }
+
+  /** 区块驻留统计（调试面板 / 自测用）。 */
+  chunkResidency() {
+    return {
+      resident: this.chunks.size,
+      limit: this.chunkLimit,
+      tracked: this._chunkUse.size
+    };
+  }
+
+  /**
+   * 订阅「区块被回收」事件。
+   * 渲染层据此释放该区块的网格（否则会留下幽灵网格）。
+   * @param {(coord:object, bytes:Uint8Array)=>void} fn
+   * @returns {()=>void} 取消订阅
+   */
+  onChunkEvicted(fn) {
+    if (typeof fn !== "function") return () => {};
+    this._chunkEvictListeners.push(fn);
+    return () => {
+      const i = this._chunkEvictListeners.indexOf(fn);
+      if (i >= 0) this._chunkEvictListeners.splice(i, 1);
+    };
+  }
+
+  /**
+   * **LRU 回收区块数据**：驻留区块数超过上限时，回收最久未使用的区块。
+   *
+   * 语义（20.4B-3b）：
+   *   · 只回收**数据**，回收时把字节一并交还调用方（provider 缓存起来，
+   *     需要时可按需重拉恢复；Lead 口径：整包 `GET /api/orbit3/world`
+   *     或 `/api/orbit3/world/deltas` 的 chunks + worldRevision 判定）；
+   *   · `keep` 保护集合内的区块永不回收（角色所在区块及其邻域）；
+   *   · 回收后该区块在本地读作空气 → **调用方必须保证可恢复**
+   *     （provider 在应用增量前会先 ensureChunkResidency）。
+   *
+   * @param {object} [opts]
+   * @param {number} [opts.limit] 驻留上限（默认取 this.chunkLimit）
+   * @param {Set<string>|((coord:object)=>boolean)} [opts.keep] 保护集合 / 判定函数
+   * @returns {{evicted:Array<{key:string,coord:object,bytes:Uint8Array}>, resident:number}}
+   */
+  pruneChunks({ limit = this.chunkLimit, keep = null } = {}) {
+    const evicted = [];
+    if (!Number.isFinite(limit) || limit <= 0) {
+      return { evicted, resident: this.chunks.size };
+    }
+    const keepFn = typeof keep === "function"
+      ? keep
+      : (keep && typeof keep.has === "function"
+        ? (coord) => keep.has(chunkKey(coord))
+        : null);
+    while (this.chunks.size > limit) {
+      let victimKey = null;
+      // _chunkUse 的插入顺序 = 最旧 → 最新
+      for (const key of this._chunkUse.keys()) {
+        if (!this.chunks.has(key)) { this._chunkUse.delete(key); continue; }
+        const chunk = this.chunks.get(key);
+        if (keepFn && keepFn(chunk.coord)) continue;
+        victimKey = key;
+        break;
+      }
+      if (!victimKey) break; // 剩下的都在保护范围内 → 不再回收
+      const chunk = this.chunks.get(victimKey);
+      const bytes = chunk.data.slice();
+      this.chunks.delete(victimKey);
+      this._chunkUse.delete(victimKey);
+      for (const fn of this._chunkEvictListeners) {
+        try { fn(chunk.coord, bytes); } catch { /* 监听者异常不影响回收 */ }
+      }
+      evicted.push({ key: victimKey, coord: chunk.coord, bytes });
+    }
+    return { evicted, resident: this.chunks.size };
+  }
+
+  /**
+   * 恢复一个被回收的区块（按需重拉后落地）。
+   * @param {{x:number,y:number,z:number}} coord 区块坐标
+   * @param {Uint8Array|number[]} bytes 区块字节
+   * @returns {number} 真正发生变化的格子数
+   */
+  restoreChunkBytes(coord, bytes) {
+    const changed = this.applyChunkBytes(coord, bytes);
+    if (coord) this.markChunkUsed(coord);
+    return changed;
+  }
+
+  // ------------------------------------------------------------
+  // 20.4B-3b：远端增量落地后的碰撞一致性（解穿插）
+  // ------------------------------------------------------------
+
+  /**
+   * 身体 AABB 与实体方块的重叠检测（内部）。
+   * 语义与 physics/index.mjs 的 collides 一致（精确 AABB 相交）。
+   */
+  _solidOverlaps(x, y, z, halfWidth, height) {
+    const cells = [];
+    const minX = Math.floor(x - halfWidth);
+    const maxX = Math.floor(x + halfWidth);
+    const minY = Math.floor(y);
+    const maxY = Math.floor(y + height);
+    const minZ = Math.floor(z - halfWidth);
+    const maxZ = Math.floor(z + halfWidth);
+    for (let cy = minY; cy <= maxY; cy += 1) {
+      for (let cx = minX; cx <= maxX; cx += 1) {
+        for (let cz = minZ; cz <= maxZ; cz += 1) {
+          if (!this.inBounds(cx, cy, cz)) continue;
+          const id = this.get(cx, cy, cz);
+          if (!isSolid(id)) continue;
+          const hitX = (x + halfWidth) > cx && (x - halfWidth) < cx + 1;
+          const hitY = (y + height) > cy && y < cy + 1;
+          const hitZ = (z + halfWidth) > cz && (z - halfWidth) < cz + 1;
+          if (hitX && hitY && hitZ) cells.push({ x: cx, y: cy, z: cz, id });
+        }
+      }
+    }
+    return cells;
+  }
+
+  /**
+   * **把角色从实体方块里推出来**（远端权威增量落在脚下/身上的兜底）。
+   *
+   * 背景（20.4B-3b）：对方把方块放在我脚下/身上时，我的 AABB 会与新方块
+   * 相交 → 水平移动被回退（卡死）、竖直下落找不到支撑面（掉进方块）。
+   * 数据层是唯一真值，所以解穿插必须在这里按**世界真值**算。
+   *
+   * 策略顺序：
+   *   ① 脚下/身位（cell.y <= 脚底格）有重叠 → 抬到重叠块顶面（站上去）；
+   *   ② 头顶有重叠 → 侧向让位（四邻列依次尝试）；
+   *   ③ 都不通 → 落到重叠块下方。
+   *
+   * @param {object} body {position:{x,y,z}, halfWidth, height, velocity?, onGround?}
+   * @param {object} [opts] {halfWidth, height} 覆盖体型
+   * @returns {{resolved:boolean, cell:object|null, strategy:string|null,
+   *            from:object, to:object, reason?:string}}
+   */
+  resolveBodyPenetration(body, { halfWidth = null, height = null } = {}) {
+    const empty = { resolved: false, cell: null, strategy: null };
+    if (!body || !body.position) return { ...empty, reason: "no-body" };
+    const p = body.position;
+    const hw = Number.isFinite(halfWidth)
+      ? halfWidth
+      : (Number.isFinite(body.halfWidth) ? body.halfWidth : 0.32);
+    const h = Number.isFinite(height)
+      ? height
+      : (Number.isFinite(body.height) ? body.height : 1.8);
+    const hits = this._solidOverlaps(p.x, p.y, p.z, hw, h);
+    const from = { x: p.x, y: p.y, z: p.z };
+    if (!hits.length) {
+      return { ...empty, from, to: { ...from } };
+    }
+    const feetCellY = Math.floor(p.y);
+    const below = hits.filter((c) => c.y <= feetCellY);
+    const above = hits.filter((c) => c.y > feetCellY);
+    const cx = Math.floor(p.x);
+    const cz = Math.floor(p.z);
+    const candidates = [];
+    // ① 脚下被塞了方块 → 站到它顶面
+    if (below.length) {
+      const top = below.reduce((m, c) => Math.max(m, c.y + 1), -Infinity);
+      candidates.push({ strategy: "up", x: p.x, y: top, z: p.z });
+    }
+    // ② 身上/头顶被塞了方块 → 侧向让位
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      candidates.push({ strategy: "side", x: cx + dx + 0.5, y: p.y, z: cz + dz + 0.5 });
+    }
+    // ③ 头顶被塞且侧向不通 → 抬到头顶那块之上
+    if (above.length) {
+      const top = above.reduce((m, c) => Math.max(m, c.y + 1), -Infinity);
+      candidates.push({ strategy: "up", x: p.x, y: top, z: p.z });
+    }
+    // ④ 兜底 → 落到重叠块下方
+    const bottom = hits.reduce((m, c) => Math.min(m, c.y), Infinity);
+    candidates.push({ strategy: "down", x: p.x, y: bottom - h, z: p.z });
+    for (const c of candidates) {
+      if (this._solidOverlaps(c.x, c.y, c.z, hw, h).length) continue;
+      body.position.x = c.x;
+      body.position.y = c.y;
+      body.position.z = c.z;
+      if (body.velocity) { body.velocity.x = 0; body.velocity.y = 0; body.velocity.z = 0; }
+      if (c.strategy === "up") body.onGround = true;
+      return {
+        resolved: true,
+        cell: hits[0],
+        strategy: c.strategy,
+        from,
+        to: { x: c.x, y: c.y, z: c.z }
+      };
+    }
+    return { ...empty, cell: hits[0], from, to: { ...from }, reason: "no-free-spot" };
   }
 
   /** 编辑增量序列化（存档用，格式见 docs/VOXEL-FORMAT.md）。 */

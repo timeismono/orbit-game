@@ -487,6 +487,159 @@ export async function listChangedChunks(env, worldId, sinceRevision = 0) {
 // 受控回滚（授权操作）：走 restoreWorldSnapshot（整块覆盖，不删行）。
 
 /**
+ * ⚠️ 已知语义陷阱（20.4B 修）：`orbit3_chunks.revision` 是**每个区块自己的
+ * 局部计数器**（writeChunkWithCas 里 `revision = expected + 1`），**不是**全局
+ * worldRevision。因此不能用 `WHERE revision > :since`（since 为全局游标）
+ * 来筛「某游标之后改过的区块」——那会把「局部计数器大但很久没改」的区块
+ * 也算进来，同时漏掉「局部计数器小但刚改过」的区块。
+ *
+ * 正确做法：先用**操作账本**（orbit3_operations.resulting_revision = 全局
+ * worldRevision）算出变更涉及的格子，再映射到区块坐标，最后按坐标取
+ * 区块的最新整块数据。见下方 listOperationsSince / listChunksByCoords。
+ *
+ * 本函数保留（可能有外部调用），但**不要再用它做增量同步**。
+ */
+/**
+ * 读取「全局游标之后」的操作账本（**20.4B 增量同步的正确来源**）。
+ *
+ * 背景：`orbit3_chunks.revision` 是每块自己的局部计数器，不能当全局游标用。
+ * 真正带全局语义的是 `orbit3_operations.resulting_revision` —— 每条被接受
+ * 的操作都会记下「这次落盘之后的 worldRevision」，因此按它筛选得到的
+ * 就是「自 since 之后世界真正发生过哪些改动」。
+ *
+ * @param {object} env
+ * @param {string} worldId
+ * @param {number} sinceRevision 全局游标（严格大于）
+ * @param {number|null} untilRevision 全局游标上界（含），null 表示不限
+ * @returns {Promise<{ok:true, operations:Array, earliestRevision:number|null}|{ok:false,code,message}>}
+ */
+export async function listOperationsSince(env, worldId, sinceRevision = 0, untilRevision = null) {
+  if (!isStoreAvailable(env)) {
+    return { ok: false, code: WORLD_STORE_UNAVAILABLE, message: "D1 未绑定" };
+  }
+  const since = Number(sinceRevision) || 0;
+  try {
+    // 说明：`resulting_revision > since` 天然排除 NULL 行（SQL 里 NULL 比较结果为 NULL），
+    // 因此不需要额外的 IS NOT NULL 条件。
+    const res = await env.DB
+      .prepare(
+        "SELECT operation_id, actor_user_id, operation_type, payload, " +
+        "expected_target_version, resulting_revision, result, created_at " +
+        "FROM orbit3_operations WHERE world_id = ?1 AND resulting_revision > ?2 " +
+        "ORDER BY resulting_revision ASC, created_at ASC"
+      )
+      .bind(String(worldId), since)
+      .all();
+    const rows = (res && res.results) ? res.results : [];
+    const upper = untilRevision === null || untilRevision === undefined
+      ? null
+      : Number(untilRevision);
+    const operations = [];
+    let earliestRevision = null;
+    for (const row of rows) {
+      let payload = null;
+      let result = null;
+      try { payload = JSON.parse(row.payload || "null"); } catch { payload = null; }
+      try { result = JSON.parse(row.result || "null"); } catch { result = null; }
+      const revision = Number(row.resulting_revision) || 0;
+      if (upper !== null && revision > upper) continue;
+      if (earliestRevision === null || revision < earliestRevision) earliestRevision = revision;
+      operations.push({
+        operationId: String(row.operation_id || ""),
+        actorUserId: String(row.actor_user_id || ""),
+        operationType: String(row.operation_type || ""),
+        resultingRevision: revision,
+        expectedTargetVersion: row.expected_target_version === null || row.expected_target_version === undefined
+          ? null : Number(row.expected_target_version),
+        createdAt: Number(row.created_at) || 0,
+        payload,
+        result
+      });
+    }
+    return { ok: true, operations, earliestRevision };
+  } catch (err) {
+    return storeFail(err);
+  }
+}
+
+/**
+ * 读取账本里**最早还留着**的游标（用于判断增量链是否出现缺口）。
+ *
+ * 缺口意味着「since 到 earliestRevision 之间发生过改动，但账本已经把它
+ * 删掉了」（账本保留 7 天）——此时客户端必须整包重拉，不能只补差量。
+ */
+export async function earliestOperationRevision(env, worldId) {
+  if (!isStoreAvailable(env)) {
+    return { ok: false, code: WORLD_STORE_UNAVAILABLE, message: "D1 未绑定" };
+  }
+  try {
+    const row = await env.DB
+      .prepare(
+        "SELECT resulting_revision FROM orbit3_operations " +
+        "WHERE world_id = ?1 AND resulting_revision > ?2 " +
+        "ORDER BY resulting_revision ASC LIMIT 1"
+      )
+      .bind(String(worldId), 0)
+      .first();
+    const rev = row && row.resulting_revision !== null && row.resulting_revision !== undefined
+      ? Number(row.resulting_revision)
+      : null;
+    return { ok: true, earliestRevision: rev === null || Number.isNaN(rev) ? null : rev };
+  } catch (err) {
+    return storeFail(err);
+  }
+}
+
+/**
+ * 按区块坐标读取区块的**最新整块数据**（增量同步的第二种形状）。
+ *
+ * @param {object} env
+ * @param {string} worldId
+ * @param {Array<{cx:number,cy:number,cz:number}>} coords
+ */
+export async function listChunksByCoords(env, worldId, coords = []) {
+  if (!isStoreAvailable(env)) {
+    return { ok: false, code: WORLD_STORE_UNAVAILABLE, message: "D1 未绑定" };
+  }
+  const list = [];
+  const seen = new Set();
+  for (const c of coords || []) {
+    const cx = Number(c && c.cx), cy = Number(c && c.cy), cz = Number(c && c.cz);
+    if (!Number.isInteger(cx) || !Number.isInteger(cy) || !Number.isInteger(cz)) continue;
+    const key = `${cx},${cy},${cz}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    list.push({ cx, cy, cz });
+  }
+  if (!list.length) return { ok: true, chunks: [] };
+  try {
+    // 逐块一条 SELECT，用 env.DB.batch() 合成**一次**往返
+    // （D1 的 IN (...) 参数个数有上限，逐块 batch 更稳）。
+    const statements = list.map((p) => env.DB.prepare(
+      "SELECT cx, cy, cz, data, revision FROM orbit3_chunks " +
+      "WHERE world_id = ?1 AND cx = ?2 AND cy = ?3 AND cz = ?4"
+    ).bind(String(worldId), p.cx, p.cy, p.cz));
+    const results = await env.DB.batch(statements);
+    const chunks = [];
+    for (const res of results || []) {
+      const rows = (res && res.results) ? res.results : [];
+      for (const row of rows) {
+        chunks.push({
+          cx: Number(row.cx) || 0,
+          cy: Number(row.cy) || 0,
+          cz: Number(row.cz) || 0,
+          data: typeof row.data === "string" ? row.data : encodeChunkBase64(row.data),
+          revision: Number(row.revision) || 0
+        });
+      }
+    }
+    return { ok: true, chunks };
+  } catch (err) {
+    return storeFail(err);
+  }
+}
+
+/**
  * 应用增量编辑（**两级 CAS**，契约 §3）。
  *
  * 1. **逐格 targetRevision CAS**（局部冲突的唯一依据）：

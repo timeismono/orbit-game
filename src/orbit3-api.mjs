@@ -373,7 +373,52 @@ export async function handleOrbit3WorldInit(request, env, ctx = {}) {
 // GET /api/orbit3/world/deltas
 // ------------------------------------------------------------
 
-/** GET /api/orbit3/world/deltas?since=<revision> —— 增量区块（不做全量重传）。 */
+/**
+ * 从操作账本的 payload 里还原「这一条操作改了哪些格子」。
+ *
+ * payload 是客户端发来的那条 WorldCommand（协议层原样记账）：
+ *   - placeBlock  -> cells: [{x,y,z,blockId}]
+ *   - removeBlock -> cells: [{x,y,z,blockId:0}]（拆掉 = 该格变空）
+ *   - rotateBlock -> rotations: [{x,y,z,rotation}]（朝向不进方块数据）
+ */
+function cellsFromOperationPayload(payload, operationType) {
+  const out = { cells: [], rotations: [] };
+  if (!payload || typeof payload !== "object") return out;
+  const t = payload.target || payload.cell || null;
+  if (!t) return out;
+  const x = Number(t.x), y = Number(t.y), z = Number(t.z);
+  if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(z)) return out;
+  const type = String(operationType || payload.operationType || "");
+  if (type === "rotateBlock" || type === "rotate") {
+    const rotation = Number(payload.rotation);
+    out.rotations.push({ x, y, z, rotation: Number.isInteger(rotation) ? rotation : 0 });
+    return out;
+  }
+  if (type === "removeBlock" || type === "remove") {
+    out.cells.push({ x, y, z, blockId: 0 });
+    return out;
+  }
+  const blockId = Number(payload.blockId);
+  out.cells.push({ x, y, z, blockId: Number.isInteger(blockId) ? blockId : 0 });
+  return out;
+}
+
+/**
+ * GET /api/orbit3/world/deltas?since=<worldRevision>[&until=<worldRevision>]
+ *
+ * **20.4B 修好了 20.4A 遗留的游标语义错误**：
+ * `orbit3_chunks.revision` 是**每个区块自己的局部计数器**，不是全局
+ * worldRevision，所以不能拿它和全局游标比较（20.4A 的实现正是错的，
+ * 会漏块也会多传块）。正确来源是操作账本
+ * `orbit3_operations.resulting_revision`（= 该次落盘后的全局 worldRevision）。
+ *
+ * 返回两种增量形状，客户端按需要取用：
+ *   - `operations` / `deltas`（别名）：**逐格**增量，最精确、体积最小；
+ *   - `chunks`：**受影响区块的最新整块数据**（冷启动/大跨度补齐用）。
+ *
+ * 若账本里最早还留着的游标已经大于 `since + 1`，说明中间有改动已被
+ * 7 天保留窗口裁掉 → `resyncRequired: true`，客户端必须整包重拉。
+ */
 export async function handleOrbit3WorldDeltas(request, env, ctx = {}) {
   const method = (ctx.method || request.method || "GET").toUpperCase();
   if (method !== "GET") return failDetail(proto.ORBIT3_CODES.METHOD, null, null, 405);
@@ -384,23 +429,87 @@ export async function handleOrbit3WorldDeltas(request, env, ctx = {}) {
     const own = await requireOwnership(request, env);
     if (!own.ok) return own.response;
     let since = 0;
+    let untilRaw = null;
     let requestedId = null;
     try {
       const url = new URL(request.url);
       since = Number(url.searchParams.get("since") || 0) || 0;
+      const untilParam = url.searchParams.get("until");
+      untilRaw = untilParam === null || untilParam === "" ? null : Number(untilParam);
       requestedId = url.searchParams.get("worldId");
     } catch { /* ignore */ }
     const loaded = await world.loadOwnedWorld(env, own.ownership, requestedId || null);
     if (!loaded.ok) return failFrom(loaded);
-    const changed = await store.listChangedChunks(env, loaded.meta.id, since);
-    if (!changed.ok) return failFrom(changed);
+    const worldId = loaded.meta.id;
+    const currentRevision = Number(loaded.meta.revision) || 0;
+    const until = Number.isFinite(Number(untilRaw)) && untilRaw !== null
+      ? Math.min(Number(untilRaw), currentRevision)
+      : currentRevision;
+
+    const ops = await store.listOperationsSince(env, worldId, since, until);
+    if (!ops.ok) return failFrom(ops);
+    const earliest = await store.earliestOperationRevision(env, worldId);
+    const earliestRevision = earliest && earliest.ok ? earliest.earliestRevision : null;
+    // 游标缺口：since 之后最早的改动已经不在账本里了。
+    const resyncRequired = earliestRevision !== null && earliestRevision > since + 1;
+
+    const operations = [];
+    const coords = new Map();
+    // 每个区块「内容对应的全局版本」= 账本里最后改动该区块的那次操作的结果版本。
+    // 注意：orbit3_chunks.revision 是**区块局部计数器**，不能拿来判断全局新旧。
+    const chunkRevision = new Map();
+    const chunkCoord = (x, y, z, revision) => {
+      const cx = Math.floor(x / store.ORBIT3_CHUNK_SIZE);
+      const cy = Math.floor(y / store.ORBIT3_CHUNK_SIZE);
+      const cz = Math.floor(z / store.ORBIT3_CHUNK_SIZE);
+      const key = `${cx},${cy},${cz}`;
+      if (!coords.has(key)) {
+        coords.set(key, { cx, cy, cz });
+      }
+      const prev = chunkRevision.get(key);
+      if (prev === undefined || Number(revision) > prev) {
+        chunkRevision.set(key, Number(revision) || 0);
+      }
+    };
+    for (const op of ops.operations || []) {
+      const { cells, rotations } = cellsFromOperationPayload(op.payload, op.operationType);
+      for (const c of cells) chunkCoord(c.x, c.y, c.z, op.resultingRevision);
+      for (const r of rotations) chunkCoord(r.x, r.y, r.z, op.resultingRevision);
+      operations.push({
+        operationId: op.operationId,
+        actorUserId: op.actorUserId,
+        operationType: op.operationType,
+        resultingRevision: op.resultingRevision,
+        createdAt: op.createdAt,
+        cells,
+        rotations
+      });
+    }
+    const chunkList = await store.listChunksByCoords(env, worldId, [...coords.values()]);
+    if (!chunkList.ok) return failFrom(chunkList);
+    // 给每个区块带上「这份数据对应的全局版本」，客户端据此判断能否安全套用。
+    const chunks = (chunkList.chunks || []).map((c) => ({
+      ...c,
+      worldRevision: chunkRevision.get(`${c.cx},${c.cy},${c.cz}`) ?? null
+    }));
+
     return json({
       ok: true,
       protocol: proto.ORBIT3_PROTOCOL_VERSION,
-      worldId: loaded.meta.id,
-      worldRevision: Number(loaded.meta.revision) || 0,
+      worldId,
+      worldRevision: currentRevision,
       since,
-      chunks: changed.chunks
+      until,
+      resyncRequired,
+      resyncReason: resyncRequired ? "增量链有缺口，请整包重拉世界" : "",
+      operations,
+      // 别名：兼容不同客户端对「增量列表」的命名习惯
+      deltas: operations,
+      // 受影响区块的**当前整块内容**（服务端当前版本）。
+      // 每项带 worldRevision = 该区块内容对应的全局版本（= 最后改动它的操作的
+      // resulting_revision）。客户端只有在本地游标 >= 该版本时才可直接套用，
+      // 否则会「跳版本」；默认只在整包重拉路径使用。
+      chunks
     });
   } catch (err) {
     return failDetail(proto.ORBIT3_CODES.SERVER, null, null, 500);
@@ -648,7 +757,8 @@ async function executeBatchWithRebase(env, ctx) {
       world: voxelWorld,
       actor
     });
-    if (result.ok || result.code !== proto.ORBIT3_CODES.CONFLICT) return result;
+    if (result.ok || result.code !== proto.ORBIT3_CODES.CONFLICT) break;
+    if (attempt === MAX_REBASE_ATTEMPTS - 1) break;
 
     // 重新读取世界真值（区块 + 版本）后重试
     const reloaded = await loadWorldState(env, ctx.worldId);
@@ -659,7 +769,48 @@ async function executeBatchWithRebase(env, ctx) {
     voxelWorld = reloaded.state.world;
     if (actorRes.actor && actorRes.actor.position) actor = actorRes.actor;
   }
+  // ------------------------------------------------------------------
+  // 实时广播：HTTP 建造成功后，把「已落地的命令 + 权威结果」交给房间 DO，
+  // 由房间统一广播 world.delta → 对方客户端实时看到方块变化。
+  //
+  // 广播失败**绝不影响**已经成功的建造（建造早已落库），
+  // 客户端仍可通过 GET /api/orbit3/world/deltas 补齐。
+  // ------------------------------------------------------------------
+  if (result && result.ok) {
+    await notifyRoomOfWorldChange(env, ctx.worldId, {
+      commands: (ctx.batch && ctx.batch.commands) || [],
+      accepted: result.accepted || [],
+      worldRevision: result.worldRevision,
+      operationId: (result.accepted && result.accepted[0] && result.accepted[0].operationId) || "",
+      actorUserId: ctx.userId
+    });
+  }
   return result;
+}
+
+/**
+ * 通知房间 DO 广播一次世界变更（内部通道，见 src/world-room.js 的 /broadcast-delta）。
+ *
+ * - 没有 WORLD_ROOMS 绑定（本地旧配置）→ 安静跳过；
+ * - 房间不存在 / 没人在线 → 安静跳过；
+ * - 任何异常都不抛出（**不能因为广播失败让建造变成失败**）。
+ */
+async function notifyRoomOfWorldChange(env, worldId, payload) {
+  try {
+    const binding = env && env.WORLD_ROOMS;
+    if (!binding || typeof binding.idFromName !== "function" || !worldId) {
+      return { ok: false, skipped: "no-room-binding" };
+    }
+    const stub = binding.get(binding.idFromName(worldId));
+    const res = await stub.fetch("https://world-room.internal/broadcast-delta", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ worldId, ...payload })
+    });
+    return { ok: !!res && res.ok, status: res ? res.status : null };
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || err) };
+  }
 }
 
 /** 旧协议：批量命令（兼容老客户端）。 */
