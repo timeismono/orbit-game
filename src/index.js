@@ -17,6 +17,8 @@ import { handleCoop } from "./coop.js";
 import { handleLife } from "./life.js";
 // 20.3B：3D 体素世界服务端权威接口
 import { handleOrbit3Request } from "./orbit3-api.mjs";
+// 20.4B：三维世界的实时房间（WebSocket，canonical 路径 /api/world/ws）
+import { handleWorldRoom } from "./world-room.js";
 import petAtlas from "./pet-atlas.png";
 import terrainAlbedo from "./engine3d/assets/terrain-v2/atlas/terrain_albedo.png";
 import terrainNormal from "./engine3d/assets/terrain-v2/atlas/terrain_normal.png";
@@ -231,6 +233,8 @@ async function confirmReset(request, env) {
 }
 
 export { CoupleRoom } from "./room.js";
+// 20.4B：三维世界的实时房间 Durable Object（wrangler.toml 的 WORLD_ROOMS 绑定）
+export { WorldRoom } from "./world-room.js";
 
 export default {
   async fetch(request, env) {
@@ -322,6 +326,8 @@ export default {
       });
     }
     if (path === "/api/world/live") return handleLive(request, env);
+    // 20.4B：实时房间（先鉴权 + 情侣关系，再由服务端推导 worldId，最后升级）
+    if (path === "/api/world/ws") return handleWorldRoom(request, env);
     if (path === "/api/world/build") return handleBuild(request, env);
     if (path === "/api/world/farm") return handleFarm(request, env);
     if (path === "/api/world/pet") return handlePet(request, env);

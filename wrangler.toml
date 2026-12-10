@@ -12,12 +12,19 @@ database_id = "d34c2b4e-f8d8-44d4-82f8-a5b7d2104fe7"
 
 [durable_objects]
 bindings = [
-  { name = "ROOMS", class_name = "CoupleRoom" }
+  { name = "ROOMS", class_name = "CoupleRoom" },
+  { name = "WORLD_ROOMS", class_name = "WorldRoom" }
 ]
 
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["CoupleRoom"]
+
+# 20.4B：三维世界的实时房间（WorldRoom）。migrations 是追加式的，
+# 不能改 v1；新类必须用新 tag。
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["WorldRoom"]
 
 [[routes]]
 pattern = "tiantianhuzhu.top/"
