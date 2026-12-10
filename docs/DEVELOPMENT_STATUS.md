@@ -1234,3 +1234,74 @@ drawCalls 11 / 三角面 76,770 / 区块 4 / 堆 48.2 MB / P95 帧时 1.9 ms；
 **PR #1~#5 已于 2026-12-09 16:25 CST 全部合并**（级联反序 #5→#1），`orbit-3.0` 已并入默认分支 `master`。
 生产备份 `C:\Temp\orbit-backups\backup-pre-deploy-20.4a-20261209.sql`（6,667,400 B）。
 报告 `stage20.4a/REPORT-204A.md` 及同目录 8 份配套文档 + `PRODUCTION-TEST-REPORT-204A.md`。
+
+---
+
+## 第 20.4B 阶段补充：双人实时联网与共同建造（**本地完成，未部署生产**）
+
+- **分支**：`feature/20.4b-realtime-multiplayer`（自 `origin/master` @ `d99148b` 切出，
+  即 20.3A~20.4A 全链路合并后的默认分支）。
+- **生产未动**：生产仍是 20.4A 的 `795131ee-e155-4379-83e8-61183a64b4c4`
+  （回滚目标 `9557630f-322b-4caa-9a68-d1babc887db8`，20.3B-02）。
+  **20.4B 没有新增 D1 迁移**；只新增一个 Durable Object 类
+  （`[[migrations]] tag = "v2"`，**追加式、不可回退**）。
+- **本阶段做了什么**：让**真实情侣双方**（不同浏览器、各自独立登录）进入同一个三维世界后
+  **互相看见对方的角色**、看到对方的移动/奔跑/跳跃/建造，并且**双方同时建造同一世界**；
+  断线可恢复；跨情侣严格隔离。**游客模式完全不联网**，**没有用本地 NPC 冒充在线玩家**。
+- **关键实现**：
+  1. **新建三维 `WorldRoom`（Durable Object）**，不复用 2.5D 的 `CoupleRoom`
+     （旧房间只有 `mapId/x/y/facing/pose` 的 2D 语义，承载不了 worldRevision / 区块增量 /
+     三维速度与动画序列；2.5D farm/coop/life 业务仍在依赖它）。**鉴权在 WebSocket 升级之前**：
+     `currentAuth` → 情侣关系 active → **worldId 由服务端推导** `couple-<coupleSpaceId>`
+     → 才交给 DO 升级。
+  2. **协议唯一来源** `src/engine3d/multiplayer/protocol.mjs`：版本 `orbit3-realtime/v1`、
+     27 种消息类型、统一信封 + 逐消息负载校验、反伪造字段白名单、`NET_CONFIG`（网络参数唯一来源）、
+     `NET_CODES` 全中文文案。服务端与客户端**共同 import**。
+  3. **客户端网络层** `net-client.mjs` / `remote-player.mjs`：连接状态机、
+     **有上限指数退避 + 随机抖动**、心跳测 RTT、超大消息本地拒绝、非法帧明确拒绝；
+     远端玩家**丢弃过期乱序状态**、插值 120 ms、外推上限 200 ms、权威纠正、动画状态同步、
+     **断线后不会无限行走**。
+  4. **权威建造链路唯一**：`world.command` 与 HTTP `POST /api/orbit3/build` **都**调用 20.4A 的
+     `world.executeBatch`（幂等 + 逐格 `targetRevision` CAS + 逐区块 CAS），
+     **没有另写一套绕过校验的 WS 建造接口**。
+  5. **增量口径修正**：`orbit3_chunks.revision` 是**区块局部计数器**，判全局新旧必须用操作账本
+     `orbit3_operations.resulting_revision`；`GET /api/orbit3/world/deltas` 返回
+     `{operations, deltas(别名), chunks, resyncRequired, resyncReason, since, until}`，
+     **账本缺口 → `resyncRequired` → 整包重拉**（不猜、不跳过）。
+  6. **快照锚点**：快照落地前的增量进**缓冲**、不提前落地；快照写完后 `commitSnapshot()`
+     按 worldRevision 升序放行 → 杜绝「读快照期间恰好发生建造」造成的永久不一致。
+- **本阶段修掉的缺陷**：
+  - **「HTTP 建造不广播给房间」的真实架构缺口** → 对方永远看不到实时方块变化（违反规格 §11）。
+    已修：HTTP 成功后由 Worker 侧通知房间 DO 的内部通道 `POST /broadcast-delta`
+    （DO 无对外路由 + 校验 worldId 一致；**广播失败绝不影响已成功的建造**）。
+  - `player.state` 广播**不带发送者身份** → 客户端把**自己**当伙伴、纠正误差 26.56 m。
+    → 服务端补 `playerId`/`userId`，客户端按 playerId 双向匹配（跨前缀互认 `p_<userId>`）。
+  - HUD 伙伴距离**永远停在建档那一刻** → 改为每 500 ms 节流刷新。
+  - `session.connect(); session.join();` 在 socket 未 open 时 **join 被丢弃** → 房间永远停在
+    `syncing`。→ join 改为排队 + `onOpen` 补发，**每次重连都重新 join**。
+  - `test/support/fake-d1.mjs` 的 SQL 条件求值**不认识 `<` / `<=` / `!=` / `IS NULL`** →
+    兜底 `return true` 让条件恒成立 → `maybePruneOperations` **把整张操作账本删光**
+    （D1 账本那一路的幂等其实从未被验证）。→ 已补齐全部运算符。
+  - 4 个业务 flow 的"失败"实为 `POST /api/couple/invites` 的 **IP 级限流**被打满导致 429
+    → 清限流额度后 **7 个 flow 全部 PASS**。
+- **验收**：单元测试 45 个文件、**2384 条断言**（含 `orbit3-204b-protocol` 166、
+  `world-room.test` 177、`engine3d-204b-net` 404、`engine3d-204b-delta` 142、
+  `engine3d-204b-memory` 63、`orbit3-deltas` 29、**`orbit3-204b-broadcast` 15**）；
+  双客户端真实浏览器录像 `stage20.4b/videos/204b-dual-a1.webm` / `-a2.webm` **8/8 全绿**；
+  **双客户端 e2e `test/engine3d-204b-e2e.mjs` 最终轮 pass=70 / fail=0 / blocked=0**（8790 隔离实例，
+  2026-12-11 01:06 CST），规格 §20 三十条**全部通过**（`stage20.4b/logs/e2e-204b-1796922200049.json`）：
+  同目标并发 100 组（单方落地 100）、独立目标 100 组（双方都成功 100）、50 轮断线重连、
+  弱网四档 RTT 104/141/343/580 ms（重放 4/4 duplicate、数据未损坏）、
+  **≥30 分钟持续运行 30 分钟/871 轮零异常**、服务端重启后同一世界同一 revision、
+  回归 **26 个套件全部通过**（7 业务 flow + 12 单测 + 4 套回归 e2e 146 项）。
+  报告 `stage20.4b/E2E-REPORT-204B.md`。
+- **性能**（本地软渲染、双浏览器同机分摊 CPU）：A1 fps 69 / **P95 帧时 1.7 ms** /
+  drawCalls 6 / 三角面 40,606 / 堆 32.5 MB；A2 fps 69 / P95 1.7 ms / drawCalls 13 /
+  三角面 112,862；**WS RTT 15–18 ms**；上行 **11.1 Hz（静止 2 Hz）**；插值缓冲 1–2 帧。
+  对照 20.4A 单客户端 P95 1.9 ms → **帧时未劣化**（fps 190→69 是同机双实例分摊 CPU，非渲染回归）。
+- **残留信任边界（如实声明）**：① 玩家位置仍是**客户端上报**（服务端按速度/连续性/边界做反传送约束，
+  但不是可信证据；**房间层暂不跑服务端物理** → 未做方块重叠判定）；
+  ② 共享猫**行为决策（AI）尚未共享**（仅唯一实体 + 权威状态同步骨架，`behaviorShared:false`）；
+  ③ 生产登录由上游代理，仓库内无法自证生产会话兼容性；生产 `couple_spaces` 0 行 →
+  **生产双账号验收尚未执行**；④ **未做真机验收**（MOBILE-TEST-REPORT 列 M1–M20 待测清单）；
+  ⑤ 单次命令落库仍非原子（target-CAS → chunk-CAS → 游标自增分三步），留待 20.4B 后续。

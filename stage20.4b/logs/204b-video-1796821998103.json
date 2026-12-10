@@ -1,0 +1,101 @@
+{
+  "recordedAt": "2026-12-09T13:13:18.103Z",
+  "base": "http://127.0.0.1:8788",
+  "browser": "system Edge (channel msedge), headless=true",
+  "coupleId": "cpl_cbf04cf28b654f17",
+  "note": "浏览器模拟 / 非真机；两段录像各记录该客户端在前台时的操作段",
+  "observations": [
+    {
+      "name": "双方进入同一个世界",
+      "ok": true,
+      "detail": "couple-cpl_cbf04cf28b654f17 / couple-cpl_cbf04cf28b654f17"
+    },
+    {
+      "name": "双方各自看到 1 个远端角色",
+      "ok": true,
+      "detail": "A1=1 A2=1"
+    },
+    {
+      "name": "A2 实时看到 A1 的位置变化",
+      "ok": true,
+      "detail": "before={\"nickname\":\"压测甲一\",\"playerId\":\"p_u_5ee01a26ffa84718\",\"x\":5.5,\"y\":5,\"z\":25.5} after={\"nickname\":\"压测甲一\",\"playerId\":\"p_u_5ee01a26ffa84718\",\"x\":10.263690638158236,\"y\":6,\"z\":16.381438741878764}"
+    },
+    {
+      "name": "A1 实时看到 A2 的位置变化",
+      "ok": true,
+      "detail": "before={\"nickname\":\"压测甲二\",\"playerId\":\"p_u_65964a0313724abd\",\"x\":5.5,\"y\":5,\"z\":25.5} after={\"nickname\":\"压测甲二\",\"playerId\":\"p_u_65964a0313724abd\",\"x\":10.604350236765649,\"y\":5,\"z\":15.648932759928979}"
+    },
+    {
+      "name": "找到可放置的目标格",
+      "ok": true,
+      "detail": "{\"x\":11,\"y\":5,\"z\":16,\"dist\":1.24}"
+    },
+    {
+      "name": "A1 放置方块成功（服务端确认后落地）",
+      "ok": false,
+      "detail": "{\"value\":0,\"err\":null,\"pending\":0}"
+    },
+    {
+      "name": "A2 实时看到 A1 放的方块",
+      "ok": false,
+      "detail": "cell={\"x\":11,\"y\":5,\"z\":16,\"dist\":1.24} seen=0"
+    },
+    {
+      "name": "两端零页面错误",
+      "ok": true,
+      "detail": "A1= A2="
+    }
+  ],
+  "videos": [
+    "204b-dual-a1.webm",
+    "204b-dual-a2.webm"
+  ],
+  "final": {
+    "a1": {
+      "state": "online",
+      "worldId": "couple-cpl_cbf04cf28b654f17",
+      "actor": {
+        "x": 10.263690638158236,
+        "y": 6,
+        "z": 16.381438741878764
+      },
+      "remoteCount": 1,
+      "remotes": [
+        {
+          "nickname": "压测甲二",
+          "playerId": "p_u_65964a0313724abd",
+          "x": 10.604350236765649,
+          "y": 5,
+          "z": 15.648932759928979
+        }
+      ],
+      "partnerText": "压测甲二 · 在线 · 同世界 · 26.1m",
+      "netText": "世界已同步"
+    },
+    "a2": {
+      "state": "online",
+      "worldId": "couple-cpl_cbf04cf28b654f17",
+      "actor": {
+        "x": 10.604350236765649,
+        "y": 5,
+        "z": 15.648932759928979
+      },
+      "remoteCount": 1,
+      "remotes": [
+        {
+          "nickname": "压测甲一",
+          "playerId": "p_u_5ee01a26ffa84718",
+          "x": 10.263690638158236,
+          "y": 6,
+          "z": 16.381438741878764
+        }
+      ],
+      "partnerText": "压测甲一 · 在线 · 同世界 · 0m",
+      "netText": "情侣共享世界"
+    }
+  },
+  "errors": {
+    "a1": [],
+    "a2": []
+  }
+}

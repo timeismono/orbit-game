@@ -399,20 +399,39 @@ export function listLocalUsers({ persistDir = TEST_PERSIST_DIR } = {}) {
  * 只操作本地测试库（--local + --persist-to），绝不 --remote。
  * dev server 正在运行时 D1 可能被锁，失败会如实返回，由调用方记 BLOCKED。
  */
-export function clearAuthAttempts({ persistDir = TEST_PERSIST_DIR } = {}) {
+export function clearAuthAttempts({ persistDir = TEST_PERSIST_DIR, scopes = null, retries = 5, retryDelayMs = 3000 } = {}) {
+  const where = Array.isArray(scopes) && scopes.length
+    ? ` WHERE scope LIKE '${scopes[0]}'${scopes.slice(1).map((s) => ` OR scope LIKE '${s}'`).join("")}`
+    : "";
   const sqlFile = join(tmpdir(), `orbit3-clear-auth-${Date.now()}.sql`);
-  writeFileSync(sqlFile, "DELETE FROM auth_attempts;\n", "utf8");
-  const run = runWrangler(
-    ["d1", "execute", "waimai-db", "--local", "--persist-to", persistDir, "--file", sqlFile],
-    { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }
-  );
-  const out = `${run.stdout || ""}${run.stderr || ""}`;
-  const ok = run.status === 0 && !/database is locked|Error/i.test(out);
-  return {
-    ok,
-    status: run.status,
-    detail: ok ? "auth_attempts 已清空" : out.replace(/\s+/g, " ").slice(0, 300)
-  };
+  writeFileSync(sqlFile, `DELETE FROM auth_attempts${where};\n`, "utf8");
+  let last = null;
+  for (let attempt = 1; attempt <= Math.max(1, retries); attempt += 1) {
+    const run = runWrangler(
+      ["d1", "execute", "waimai-db", "--local", "--persist-to", persistDir, "--file", sqlFile],
+      { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }
+    );
+    const out = `${run.stdout || ""}${run.stderr || ""}`;
+    const ok = run.status === 0 && !/database is locked|SQLITE_BUSY|Error/i.test(out);
+    last = {
+      ok,
+      status: run.status,
+      attempt,
+      detail: ok
+        ? `auth_attempts 已清空${where ? "（限定 scope）" : "（全表）"}`
+        : out.replace(/\s+/g, " ").slice(0, 300)
+    };
+    if (ok) return last;
+    // dev server 占着库时会 SQLITE_BUSY，退避后重试（最多 retries 次）
+    if (attempt < retries) syncSleep(retryDelayMs);
+  }
+  return last;
+}
+
+/** 同步等待（Node 主线程里没有 Atomics.wait 的替代品，这里用它实现退避）。 */
+export function syncSleep(ms) {
+  const shared = new Int32Array(new SharedArrayBuffer(4));
+  Atomics.wait(shared, 0, 0, Math.max(0, Number(ms) || 0));
 }
 
 /**
@@ -647,6 +666,24 @@ export async function setupCouples({ base = TEST_BASE, stamp = Date.now().toStri
       pairs.push({ coupleId: bound.coupleId, members: [first, second], reused: false });
     }
   }
+  // 还不够：**现场注册全新情侣补足**（不依赖既有账号池——全新测试库或账号池被清空时，
+  // per-suffix 注册只会产生 a1/a2/b1/b2 四个账号 = 最多两对，第三对必须现场注册）。
+  let extra = 0;
+  while (pairs.length < count) {
+    extra += 1;
+    const fresh = await createFreshCouple({ base, stamp: `${stamp}-x${extra}` });
+    if (!fresh || !fresh.coupleId) break;
+    pairs.push({
+      coupleId: fresh.coupleId,
+      members: fresh.members.map((client, idx) => ({
+        suffix: idx === 0 ? "a1" : "a2",
+        account: fresh.accounts[idx],
+        client,
+        space: fresh.coupleId
+      })),
+      reused: false
+    });
+  }
   if (pairs.length < count) {
     throw new Error(`无法凑出 ${count} 对情侣（候选账号都已绑定其它情侣，且没有可绑定的空闲账号）`);
   }
@@ -799,7 +836,9 @@ export function parseBuildResult(res, operationId) {
   else if (!entry && applied.length) ok = true;           // 引擎形状
   else if (!entry && rejected.length) code = code || (rejected[0] && rejected[0].code) || null;
   else if (!res || res.status >= 400) code = code || data.code || null;
-  return { ok, status, code, revision, raw: data, httpStatus: res ? res.status : 0 };
+  // applied：本次请求「真的新建了一次执行」。幂等命中（duplicate）不算 applied。
+  const didApply = ok && status !== "duplicate";
+  return { ok, applied: didApply, status, code, revision, raw: data, httpStatus: res ? res.status : 0 };
 }
 
 /* ------------------------------------------------------------------ *
@@ -1385,3 +1424,54 @@ export async function primeActorPosition(client, { worldId, position, flavor = S
   }
   return results;
 }
+
+/* ------------------------------------------------------------------ *
+ * 20.4B：世界清理（让 e2e 可重复执行）
+ *
+ * 20.4A 的并发压测第二轮掉到 88/100 的根因：测试库的世界是**持久
+ * 存**的，上一轮搭的塔让本轮「连续可达前缀」能用的目标格变少。
+ *
+ * 20.4B 的做法（Lead 允许的方案之一）：**只删本次测试自己造的世界
+ * 行**，绝不碰别人的世界。删除后下一次 GET /api/orbit3/world 会按
+ * 情侣关系重新生成一个干净世界。
+ *
+ * 只操作本地测试库（--local + --persist-to），绝不 --remote。
+ * ------------------------------------------------------------------ */
+
+/**
+ * 清空某个世界的全部权威行（世界元信息 / 区块 / 目标版本 / 操作日志
+ * / 拆除会话 / 实体）。
+ * @param {string} worldId
+ * @param {{persistDir?: string}} [options]
+ * @returns {{ok:boolean, status:number, detail:string}}
+ */
+export function clearWorldRows(worldId, { persistDir = TEST_PERSIST_DIR } = {}) {
+  if (!worldId) return { ok: false, status: -1, detail: "missing world id" };
+  const safe = String(worldId).replace(/'/g, "''");
+  const sqlFile = join(tmpdir(), `orbit3-clear-world-${Date.now().toString(36)}.sql`);
+  writeFileSync(
+    sqlFile,
+    [
+      `DELETE FROM orbit3_operations WHERE world_id = '${safe}';`,
+      `DELETE FROM orbit3_targets WHERE world_id = '${safe}';`,
+      `DELETE FROM orbit3_demolition_sessions WHERE world_id = '${safe}';`,
+      `DELETE FROM orbit3_chunks WHERE world_id = '${safe}';`,
+      `DELETE FROM orbit3_entities WHERE world_id = '${safe}';`,
+      `DELETE FROM orbit3_worlds WHERE id = '${safe}';`,
+      ""
+    ].join("\n"),
+    "utf8"
+  );
+  const run = runWrangler(
+    ["d1", "execute", "waimai-db", "--local", "--persist-to", persistDir, "--file", sqlFile],
+    { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }
+  );
+  const out = `${run.stdout || ""}${run.stderr || ""}`;
+  const ok = run.status === 0 && !/database is locked|Error/i.test(out);
+  return {
+    ok,
+    status: run.status,
+    detail: ok ? `world ${worldId} 已清空` : out.replace(/\s+/g, " ").slice(0, 300)
+  };
+}
+

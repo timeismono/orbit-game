@@ -1,0 +1,98 @@
+{
+  "recordedAt": "2026-12-09T13:40:31.201Z",
+  "base": "http://127.0.0.1:8790",
+  "browser": "system Edge (channel msedge), headless=true",
+  "coupleId": "cpl_978835bee3264988",
+  "note": "浏览器模拟 / 非真机；两段录像各记录该客户端在前台时的操作段",
+  "observations": [
+    {
+      "name": "双方进入同一个世界",
+      "ok": true,
+      "detail": "couple-cpl_978835bee3264988 / couple-cpl_978835bee3264988"
+    },
+    {
+      "name": "双方各自看到 1 个远端角色",
+      "ok": true,
+      "detail": "A1=1 A2=1"
+    },
+    {
+      "name": "A2 实时看到 A1 的位置变化",
+      "ok": false,
+      "detail": "before={\"nickname\":\"压测甲一\",\"playerId\":\"p_u_13b1f0b642c5456b\",\"x\":5.5,\"y\":5,\"z\":25.5} after=null"
+    },
+    {
+      "name": "A1 实时看到 A2 的位置变化",
+      "ok": false,
+      "detail": "before={\"nickname\":\"压测甲二\",\"playerId\":\"p_u_76f19c704ab343aa\",\"x\":5.5,\"y\":5,\"z\":25.5} after={\"nickname\":\"压测甲二\",\"playerId\":\"p_u_76f19c704ab343aa\",\"x\":5.5,\"y\":5,\"z\":25.5}"
+    },
+    {
+      "name": "找到可放置的目标格",
+      "ok": true,
+      "detail": "{\"x\":12,\"y\":5,\"z\":15,\"dist\":1.71}"
+    },
+    {
+      "name": "A1 放置方块成功（服务端确认后落地）",
+      "ok": false,
+      "detail": "{\"value\":0,\"err\":null,\"pending\":0}"
+    },
+    {
+      "name": "A2 实时看到 A1 放的方块",
+      "ok": false,
+      "detail": "cell={\"x\":12,\"y\":5,\"z\":15,\"dist\":1.71} seen=0"
+    },
+    {
+      "name": "两端零页面错误",
+      "ok": false,
+      "detail": "A1= A2=console: Failed to load resource: the server responded with a status of 500 (Internal Server Error) | console: Failed to load resource: the server responded with a status of 500 (Internal Server Error) | console: Failed to load resource: the server responded with a status of 400 (Bad Request)"
+    }
+  ],
+  "videos": [
+    "204b-dual-a1.webm",
+    "204b-dual-a2.webm"
+  ],
+  "final": {
+    "a1": {
+      "state": "unauthorized",
+      "worldId": "couple-cpl_978835bee3264988",
+      "actor": {
+        "x": 10.796710724329374,
+        "y": 5,
+        "z": 15.3119675441888
+      },
+      "remoteCount": 1,
+      "remotes": [
+        {
+          "nickname": "压测甲二",
+          "playerId": "p_u_76f19c704ab343aa",
+          "x": 5.5,
+          "y": 5,
+          "z": 25.5
+        }
+      ],
+      "partnerText": "联机被拒绝（需重新登录） · session-replaced",
+      "netText": "世界已同步"
+    },
+    "a2": {
+      "state": "unauthorized",
+      "worldId": "couple-cpl_978835bee3264988",
+      "actor": {
+        "x": 10.979405239207496,
+        "y": 5,
+        "z": 14.940175293678415
+      },
+      "remoteCount": 0,
+      "remotes": [],
+      "partnerText": "联机被拒绝（需重新登录） · session-replaced",
+      "netText": "世界已同步"
+    }
+  },
+  "errors": {
+    "a1": [],
+    "a2": [
+      "console: Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+      "console: Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+      "console: Failed to load resource: the server responded with a status of 400 (Bad Request)",
+      "console: Failed to load resource: the server responded with a status of 400 (Bad Request)"
+    ]
+  }
+}

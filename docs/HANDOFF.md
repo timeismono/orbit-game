@@ -1,5 +1,98 @@
 # 星轨空间交接说明
 
+## 2026-12-09 第 20.4B：双人实时联网与共同建造（**本地完成，未部署生产**）
+
+- **状态**：**本地 / 独立测试库（8788）完成，尚未部署生产**。生产仍是
+  `795131ee-e155-4379-83e8-61183a64b4c4`（20.4A），**回滚目标 = `9557630f-322b-4caa-9a68-d1babc887db8`（20.3B-02）**。
+  **部署与生产 D1 迁移都需要用户单独授权**；本阶段**没有新增 D1 迁移**
+  （只新增一个 Durable Object 类，migration tag `v2` 是**追加式、不可回退**的）。
+- **分支**：`feature/20.4b-realtime-multiplayer`（自 `origin/master` @ `d99148b` 切出，
+  即 20.3A~20.4A 全链路合并后的默认分支）。
+- **本阶段主题**：让**真实情侣双方**（不同设备、不同浏览器、各自独立登录）
+  进入同一个三维世界后，**互相看见对方的角色**、看到对方的移动/奔跑/跳跃/建造，
+  并且**双方同时建造同一世界**；断线可恢复，跨情侣严格隔离。
+  **不使用本地 NPC 冒充在线玩家**——游客模式仍完全不联网。
+- **交付文档**（全部在 `stage20.4b/`）：
+  `REPORT-204B.md`（总报告）、`ARCHITECTURE-204B.md`、`NETWORK-PROTOCOL.md`、
+  `MULTIPLAYER-SYNC.md`、`WORLD-CONSISTENCY.md`、`NETWORK-PERFORMANCE.md`、
+  `SECURITY-REPORT-204B.md`、`E2E-REPORT-204B.md`、`MOBILE-TEST-REPORT.md`、
+  `SERVER-COST-ESTIMATE.md`，另有 `CONTRACT-BRIEF.md`、`PRECHECK-204A.md`、`BASELINE-204B.md`。
+- **新增源码**：
+  - `src/engine3d/multiplayer/protocol.mjs`（**唯一协议来源**，734 行）：协议版本
+    `orbit3-realtime/v1`、27 种消息类型、统一信封与逐消息负载校验、反伪造字段白名单、
+    `NET_CONFIG`（**网络参数唯一来源**）、`NET_CODES` 全中文文案。服务端与客户端**共同 import**。
+  - `src/world-room.js`（`WorldRoom` Durable Object + `handleWorldRoom`）：
+    **鉴权在 WebSocket 升级之前**（`currentAuth` → 情侣关系 active → **worldId 由服务端推导**
+    `couple-<coupleSpaceId>`）→ 才把请求交给 DO 升级；同账号新连接接管旧连接
+    （旧连接先收 `session.replaced` 再 `close(4001)`）；心跳每次复查会话有效性与情侣关系
+    （失效即 `close(4003)`，**解绑能踢下线**）。
+  - `src/engine3d/multiplayer/net-client.mjs`（连接状态机 / 有上限指数退避 + 随机抖动 /
+    心跳测 RTT / 超大消息本地拒绝 / 非法帧明确拒绝）、`remote-player.mjs`
+    （**丢弃过期乱序状态**、插值 120ms、外推上限 200ms、权威纠正、动画状态同步、
+    **断线后不会无限行走**）、`index.mjs`（`MultiplayerSession`：连接 / join / 远端玩家表 /
+    12Hz 上行、静止降频 2Hz）。
+  - `src/engine3d/character/pet.mjs`（共享宠物唯一实体与权威状态同步骨架）。
+- **关键设计**：
+  1. **不复用 2.5D 的 `CoupleRoom`，新建三维 `WorldRoom`**：旧房间只有
+     `mapId/x/y/facing/pose` 的 2D 网格语义，承载不了 worldRevision / 区块增量 / 三维速度与动画序列；
+     且 2.5D farm/coop/life 业务仍在依赖它 → **新建、互不影响**（理由与对照见 ARCHITECTURE-204B）。
+  2. **权威建造链路唯一**：实时通道上的 `world.command` 直接调用 20.4A 的
+     `world.executeBatch`（幂等 + 逐格 `targetRevision` CAS + 逐区块 CAS），
+     **没有另写一套绕过校验的 WS 建造接口**；成功后广播 `world.delta`，失败回
+     `world.operation.rejected`（20.4A 的中文原因）。
+     **HTTP 建造（`POST /api/orbit3/build`）走同一个 `executeBatch`**，成功后由 Worker 侧
+     通知房间 DO 内部通道 `POST /broadcast-delta` 广播增量 → 对方**无需刷新即看到**。
+  3. **两类消息两种可靠性**：世界修改走**可靠广播 + 增量版本**；人物状态走**高频、不逐帧写 D1**
+     （内存广播 + 5 s 节流落一次 `orbit3_entities`）。
+  4. **增量口径修正**：`orbit3_chunks.revision` 是**区块局部计数器**，判全局新旧必须用操作账本
+     `orbit3_operations.resulting_revision`；`GET /api/orbit3/world/deltas` 返回
+     `{operations, deltas(别名), chunks, resyncRequired, resyncReason, since, until}`，
+     **账本缺口 → `resyncRequired` → 整包重拉**（不猜、不跳过）。
+  5. **快照锚点**：快照落地前的增量进**缓冲**、不提前落地；快照写完后 `commitSnapshot()`
+     按 worldRevision 升序放行 → 杜绝「读快照期间恰好发生建造」造成的永久不一致。
+  6. **会话安全**：令牌**不进 URL**（浏览器同源 cookie 随 WS 握手带上）；一个账号在一个世界内
+     只控制一个逻辑玩家实体；解绑 / 会话失效即踢下线。
+- **本阶段修掉的缺陷**：
+  - `player.state` 广播**不带发送者身份** → 客户端只能靠「房里只有一个远端玩家」猜归属 →
+    实测把**自己**当伙伴、对方距离显示 0 m、纠正误差 26.56 m。→ 服务端补**自己知道的**
+    `playerId`/`userId`，客户端按 playerId 定位远端实体。
+  - `session.connect(); session.join();` 在 socket 尚未 open 时 **join 被丢弃**
+    → 房间永远停在 `syncing`、HUD 一直「正在连接…」。→ join 改为**排队 + onOpen 补发**，
+    **每次重连都重新 join**。
+  - `test/support/fake-d1.mjs` 的 SQL 条件求值**不认识 `<` / `<=` / `!=` / `IS NULL`**
+    → 末行兜底 `return true` 让条件恒成立 → `maybePruneOperations` 的
+    `DELETE ... created_at < ?` **把整张操作账本删光**（D1 账本那一路的幂等其实从未被验证）。
+    → 已补齐全部运算符。
+  - 4 个业务 flow（farm/life/pet/world）的"失败"实为 `POST /api/couple/invites` 的
+    **IP 级限流（30 次/小时）**被打满导致 429 → 清限流额度后 **7 个 flow 全部 PASS**。
+  - **「HTTP 建造不广播给房间」的真实架构缺口**：客户端建造走 HTTP `POST /api/orbit3/build`，
+    而房间广播 `world.delta` 原本**只在 DO 的 `world.command` 分支**发生 → 对方永远看不到
+    实时方块变化（违反规格 §11「实时共同建造」）。→ 已修：HTTP 成功后由 Worker 侧
+    `notifyRoomOfWorldChange()` 通知房间 DO 的**内部通道** `POST /broadcast-delta`
+    （DO 无对外路由 + 校验 worldId 一致；**广播失败绝不影响已成功的建造**）。
+    离线回归 `test/orbit3-204b-broadcast.mjs`（15 断言）；双客户端真实浏览器录像
+    `stage20.4b/videos/204b-dual-a1.webm` / `-a2.webm` **8/8 全绿**。
+  - **HUD 伙伴距离停在旧值**：`_publishPartnerState()` 只在远端实体增删与网络状态变化时调用
+    → 距离永远是建档那一刻的快照。→ 改为每 500 ms 节流刷新（离线/游客不空转）。
+  - **重复远端实体**：远端实体曾按 `userId` 与 `playerId` 各建一份 → 客户端按 playerId
+    双向匹配并跨前缀互认（`p_<userId>`），复用同一实体。
+- **验收（最终轮 2026-12-11 01:06 CST，8790 隔离实例）**：
+  - **双客户端 e2e `test/engine3d-204b-e2e.mjs`：pass=70 / fail=0 / blocked=0（共 70）**；
+    规格 §20 三十条对照**全部通过**（明细 `stage20.4b/logs/e2e-204b-1796922200049.json`）。
+  - 并发：同目标 **100 组**（单方落地 100 / 双方都落地 0）；独立目标 **100 组**（双方都成功 100 / 冲突 0）；
+    **50 轮**断线重连；弱网四档实测 RTT **104 / 141 / 343 / 580 ms**（重放 4/4 duplicate，数据未损坏）。
+  - **≥30 分钟持续运行：30 分钟 / 871 轮读世界，零异常**；服务端进程重启后读回同一世界同一 revision。
+  - 回归：**26 个套件全部通过**（7 业务 flow + 12 引擎/协议单测 + 4 套回归 e2e **146 项**）。
+  - 单元测试 **45 文件 2384 条断言**；双客户端录像 **8/8**（`stage20.4b/videos/`）。
+- **性能**（本地软渲染、双浏览器同机分摊 CPU）：A1 fps 69 / **P95 帧时 1.7 ms** /
+  drawCalls 6 / 三角面 40,606 / 堆 32.5 MB；A2 fps 69 / P95 1.7 ms / drawCalls 13 /
+  三角面 112,862；**WS RTT 15–18 ms**；上行 **11.1 Hz（静止 2 Hz）**、下行 9–12 Hz；
+  插值缓冲 1–2 帧。对照 20.4A 单客户端 P95 1.9 ms → **帧时未劣化**。
+- **残留信任边界（如实声明）**：玩家位置仍是**客户端上报**（服务端按速度/连续性做反传送约束，
+  但不是可信证据）；生产登录走上游代理，**仓库内无法自证生产会话兼容性**；
+  极端争用仍可能 409；共享猫**行为决策（AI）尚未共享**（仅唯一实体 + 权威状态同步骨架）；
+  **真机验收未做**（MOBILE-TEST-REPORT 列 M1–M20 待测清单），全部为浏览器模拟。
+
 ## 2026-12-09 第 20.4A：服务端权威世界与情侣共享世界（**已部署生产**）
 
 - **状态**：**已上线**。当前版本
