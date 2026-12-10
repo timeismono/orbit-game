@@ -37,6 +37,7 @@ export class GameHud {
     this.buildPanelEl = root.querySelector("#buildPanel");
     this.hotbarEl = root.querySelector("#hotbar");
     this.netStateEl = root.querySelector("#netState");
+    this.partnerEl = root.querySelector("#partnerStatus");
     this.toolBtns = Array.from(root.querySelectorAll("#buildPanel [data-tool]"));
     this.slotBtns = [];
     this._toastTimer = 0;
@@ -45,6 +46,17 @@ export class GameHud {
     this._worldSave = "";
     this._worldMode = "";
     this._worldMessage = "";
+    // 20.4B：情侣 / 远端玩家状态（引擎用 DOM CustomEvent 广播）
+    this._partner = {
+      guest: false, connected: false, state: "idle", rttMs: null,
+      players: [], message: ""
+    };
+    this._partnerHandler = (evt) => {
+      this.setPartnerState((evt && evt.detail) || {});
+    };
+    if (typeof document !== "undefined" && document.addEventListener) {
+      document.addEventListener("orbit3d-partner", this._partnerHandler);
+    }
   }
 
   /** 用 GET /api/world 的真实响应渲染情侣信息条。 */
@@ -230,8 +242,83 @@ export class GameHud {
     else this.netStateEl.removeAttribute("data-tone");
   }
 
-  /** 第一人称时显示屏幕中心准星（辅助选取方块）。 */
-  setCrosshair(visible) {
+  /**
+   * 20.4B：情侣 / 远端玩家状态（引擎通过 DOM CustomEvent "orbit3d-partner" 广播）。
+   *
+   * 只画一行紧凑提示（在线 · 同世界 · 距离），
+   * **不出现任何持续遮挡画面的连接弹窗**；失败信息走 #hudToast。
+   * @param {{guest?:boolean, connected?:boolean, state?:string,
+   *          rttMs?:number, players?:Array, message?:string}} info
+   */
+  setPartnerState(info = {}) {
+    this._partner = {
+      guest: !!info.guest,
+      connected: !!info.connected,
+      state: info.state || "idle",
+      rttMs: info.rttMs === undefined ? null : info.rttMs,
+      players: Array.isArray(info.players) ? info.players : [],
+      message: info.message || ""
+    };
+    return this._renderPartnerState();
+  }
+
+  /** 把远端玩家状态渲染成一行紧凑提示。 */
+  _renderPartnerState() {
+    const el = this.partnerEl;
+    if (!el) return null;
+    const p = this._partner;
+    if (p.guest) {
+      // 游客没有远端玩家：不显示任何联机提示
+      el.hidden = true;
+      el.textContent = "";
+      el.removeAttribute("data-tone");
+      return null;
+    }
+    const player = p.players && p.players.length ? p.players[0] : null;
+    let text = "";
+    let tone = "";
+    if (p.connected) {
+      if (player) {
+        const name = player.nickname ? player.nickname : "对方";
+        const dist = (player.distance === null || player.distance === undefined)
+          ? "" : ` · ${player.distance}m`;
+        const same = player.sameWorld ? " · 同世界" : "";
+        text = `${name} · ${player.online ? "在线" : "离线"}${same}${dist}`;
+        tone = player.online ? "ok" : "warn";
+      } else {
+        text = "已连接 · 等待对方进入";
+        tone = "ok";
+      }
+    } else if (p.state === "connecting" || p.state === "syncing") {
+      text = "正在连接…";
+      tone = "busy";
+    } else if (p.state === "reconnecting") {
+      text = "重连中…";
+      tone = "busy";
+    } else if (p.state === "unauthorized" || p.state === "rejected") {
+      text = "联机被拒绝（需重新登录）";
+      tone = "warn";
+    } else {
+      text = "对方离线";
+      tone = "warn";
+    }
+    if (p.message && tone === "warn") {
+      text = `${text} · ${String(p.message).slice(0, 16)}`;
+    }
+    if (!text) {
+      el.hidden = true;
+      el.textContent = "";
+      el.removeAttribute("data-tone");
+      return null;
+    }
+    el.hidden = false;
+    el.textContent = text;
+    if (tone) el.dataset.tone = tone;
+    else el.removeAttribute("data-tone");
+    return text;
+  }
+
+  /** 第一人称时显示屏幕中心准星（辅助选取方块）。 */  setCrosshair(visible) {
     if (this.crosshairEl) this.crosshairEl.classList.toggle("on", !!visible);
   }
 
@@ -246,6 +333,10 @@ export class GameHud {
 
   dispose() {
     clearTimeout(this._toastTimer);
+    if (typeof document !== "undefined" && document.removeEventListener
+      && this._partnerHandler) {
+      document.removeEventListener("orbit3d-partner", this._partnerHandler);
+    }
   }
 }
 
