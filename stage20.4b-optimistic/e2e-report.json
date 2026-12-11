@@ -1,0 +1,130 @@
+{
+  "base": "http://127.0.0.1:8788",
+  "stamp": "mxj5vqvf",
+  "checks": [
+    {
+      "name": "进入服务端权威情侣世界",
+      "ok": true,
+      "extra": "{\"authoritative\":true,\"mode\":\"couple\",\"revision\":0}"
+    },
+    {
+      "name": "找到可放置格",
+      "ok": true,
+      "extra": "{\"cell\":{\"x\":7,\"y\":5,\"z\":24},\"pos\":{\"x\":5.5,\"y\":5,\"z\":25.5}}"
+    },
+    {
+      "name": "乐观放置同步落地（不等 1200ms 响应）",
+      "ok": true,
+      "extra": "{\"ok\":true,\"optimistic\":true,\"landedMs\":5.2,\"cellValueImmediately\":6,\"pendingImmediately\":1}"
+    },
+    {
+      "name": "点按→落地 5.2ms（SwiftShader 软件渲染环境，同步落地不等响应）",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "name": "延迟窗口内方块已上屏且待确认",
+      "ok": true,
+      "extra": "{\"value\":6,\"pending\":1}"
+    },
+    {
+      "name": "确认后状态一致（木板保留、待确认清零）",
+      "ok": true,
+      "extra": "{\"ok\":true,\"value\":6,\"pending\":0,\"revision\":1}"
+    },
+    {
+      "name": "冲突场景乐观先落地（石砖）",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "name": "冲突回滚（石砖消失）+ 人话 toast",
+      "ok": true,
+      "extra": "{\"ok\":false,\"code\":\"TARGET_CONFLICT\",\"value\":0,\"pending\":0,\"toast\":\"对方刚改了这里，这次放置已撤销\",\"toastShown\":false}"
+    },
+    {
+      "name": "拆除长按开始（会话已提前建立）",
+      "ok": true,
+      "extra": "{\"ok\":true,\"seconds\":0.75}"
+    },
+    {
+      "name": "进度满瞬间乐观拆除（complete 未回）",
+      "ok": true,
+      "extra": "{\"value\":0,\"pending\":1,\"removalStats\":{\"started\":1,\"deduped\":1,\"completed\":0,\"notReadyRetries\":0,\"cancelled\":0}}"
+    },
+    {
+      "name": "拆除确认完成且 NOT_READY 重试为 0",
+      "ok": true,
+      "extra": "{\"value\":0,\"removalStats\":{\"started\":1,\"deduped\":1,\"completed\":1,\"notReadyRetries\":0,\"cancelled\":0},\"optimisticStats\":{\"enqueued\":3,\"confirmed\":2,\"rejected\":1,\"cascaded\":0,\"rebased\":0}}"
+    },
+    {
+      "name": "拆除会话提前建立（start→complete 间隔 ≥ 木板耗时 750ms）",
+      "ok": true,
+      "extra": "lead=14275ms"
+    },
+    {
+      "name": "手机横屏建造 UI 截图",
+      "ok": true,
+      "extra": ""
+    }
+  ],
+  "timings": {
+    "place": {
+      "ok": true,
+      "optimistic": true,
+      "landedMs": 5.2,
+      "cellValueImmediately": 6,
+      "pendingImmediately": 1
+    },
+    "placeWarm": {
+      "skipped": true
+    },
+    "conflict": {
+      "ok": false,
+      "code": "TARGET_CONFLICT",
+      "value": 0,
+      "pending": 0,
+      "toast": "对方刚改了这里，这次放置已撤销",
+      "toastShown": false
+    },
+    "demolition": {
+      "value": 0,
+      "removalStats": {
+        "started": 1,
+        "deduped": 1,
+        "completed": 1,
+        "notReadyRetries": 0,
+        "cancelled": 0
+      },
+      "optimisticStats": {
+        "enqueued": 3,
+        "confirmed": 2,
+        "rejected": 1,
+        "cascaded": 0,
+        "rebased": 0
+      }
+    },
+    "demolitionSessionLeadMs": 14275
+  },
+  "netLog": [
+    {
+      "ep": "build",
+      "at": 1797004182594,
+      "delayMs": 1200
+    },
+    {
+      "ep": "build",
+      "at": 1797004214069,
+      "mode": "conflict-409"
+    },
+    {
+      "ep": "demolition/start",
+      "at": 1797004238082
+    },
+    {
+      "ep": "demolition/complete",
+      "at": 1797004252357,
+      "delayMs": 5000
+    }
+  ]
+}

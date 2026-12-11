@@ -2186,7 +2186,7 @@ export class Engine {
       clearTimeout(this.build.rejectFlashTimer);
       this.build.rejectFlashTimer = setTimeout(() => {
         if (this.build.preview) this.build.preview.hide();
-      }, 700);
+      }, 1600);
     }
     const message = this._optimisticRejectText(op, res, dropped);
     this.build.lastError = {
@@ -2200,7 +2200,7 @@ export class Engine {
       };
       this._demolitionFail((res && res.code) || "remove-failed", message, op.cell);
     }
-    this.emit("toast", { text: message, kind: "warn" });
+    this.emit("toast", { text: message, kind: "warn", ms: 4000 });
     return { rebase, rolled };
   }
 

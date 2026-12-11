@@ -145,7 +145,7 @@ async function enterWorld() {
       scene: sceneParam || "test",
       remote: useRemote,
       onEvent: (type, payload) => {
-        if (type === "toast") hud.toast(payload.text, payload.kind);
+        if (type === "toast") hud.toast(payload.text, payload.kind, payload.ms || 2600);
         if (type === "path") hud.toast("正在前往目的地…", "info", 1400);
         if (type === "camera-mode") hud.setModeLabel({ follow: "跟随镜头", overhead: "俯视镜头", free: "自由镜头" }[payload.mode] || "");
         if (type === "context-lost") $("contextOverlay").hidden = false;

@@ -164,7 +164,19 @@ export class DemolitionEffects {
     try {
       const Ctor = globalThis.AudioContext || globalThis.webkitAudioContext;
       if (!Ctor) return false;
-      if (!this.audioCtx) this.audioCtx = new Ctor();
+      if (!this.audioCtx) {
+        // 首次创建 AudioContext 可能阻塞主线程数百毫秒：若发生在
+        // pointerdown 按下反馈里，会把点按时长撑过 tapMaxMs 导致
+        // 第一次点击丢失。异步创建、本次静默，下次起正常发声。
+        if (!this._audioCtxPending) {
+          this._audioCtxPending = true;
+          setTimeout(() => {
+            this._audioCtxPending = false;
+            try { if (!this.audioCtx && !this.disposed) this.audioCtx = new Ctor(); } catch { /* 静默 */ }
+          }, 0);
+        }
+        return false;
+      }
       const ctx = this.audioCtx;
       if (ctx.state === "suspended" && typeof ctx.resume === "function") {
         // 没有用户交互时恢复会失败：静默忽略
