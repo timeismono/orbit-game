@@ -1840,6 +1840,8 @@ export class Engine {
         && (this.build.preview.visible
           ?? (this.build.preview.group ? this.build.preview.group.visible : false))),
       lastError: this.build.lastError || null,
+      // 增量 mesher 移植：最近一次脏区块刷新统计（mode/affectedCells）
+      lastMeshRefresh: this.renderer ? this.renderer.lastRefreshStats : null,
       stats: s ? { ...s.stats } : null
     };
   }

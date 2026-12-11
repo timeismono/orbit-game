@@ -11,7 +11,7 @@
 import * as THREE from "three";
 import { chunkKey } from "../voxel/index.mjs";
 import { isSolid } from "../voxel/blocks.mjs";
-import { buildChunkMeshData } from "../voxel/mesher.mjs";
+import { ChunkMeshCache } from "../voxel/mesher.mjs";
 import { MaterialRegistry } from "./materials.mjs";
 import { buildDecorations, disposeDecorations } from "./decorations.mjs";
 
@@ -40,6 +40,9 @@ export class GameRenderer {
     this.quality = QUALITY_PRESETS[quality] ? quality : "medium";
     this.materials = new MaterialRegistry();
     this.chunkMeshes = new Map(); // chunkKey -> {opaque?: Mesh, water?: Mesh}
+    // 20.3c-perf：逐格几何缓存（增量重建），chunkKey -> ChunkMeshCache
+    this.chunkCaches = new Map();
+    this.lastRefreshStats = null; // 最近一次脏区块刷新统计（Debug/验收）
     this.decorations = null;
     this.disposed = false;
     this._flowT = 0;
@@ -132,7 +135,9 @@ export class GameRenderer {
   /** 全量构建所有区块网格（世界生成后调用一次）。 */
   buildWorld(world) {
     this.world = world;
-    for (const chunk of world.allChunks()) this.rebuildChunk(world, chunk);
+    this.chunkCaches.clear();
+    for (const chunk of world.allChunks()) this.rebuildChunk(world, chunk, null);
+    if (typeof world.consumeMeshDirtyCells === "function") world.consumeMeshDirtyCells();
     this._buildDecorations(this._supportedSpots(world));
   }
 
@@ -181,11 +186,23 @@ export class GameRenderer {
     return true;
   }
 
-  /** 局部重建一个区块（编辑/脏标记时调用），旧几何释放。 */
-  rebuildChunk(world, chunk) {
+  /**
+   * 局部重建一个区块（编辑/脏标记时调用），旧几何释放。
+   * changedCells 为世界变更格列表时走逐格增量重建（只重发射
+   * 半径 1 邻格 + 水柱，组装结果与全量逐字节一致）；null/空
+   * 或选项变化时全量重建（增量 mesher 移植）。
+   */
+  rebuildChunk(world, chunk, changedCells = null) {
     const key = chunkKey(chunk.coord);
     this._removeChunkMeshes(key);
-    const data = buildChunkMeshData(world, chunk, this.meshOptions);
+    let cache = this.chunkCaches.get(key);
+    if (!cache || !cache.matches(world, this.meshOptions)) {
+      cache = new ChunkMeshCache(world, chunk, this.meshOptions);
+      this.chunkCaches.set(key, cache);
+    } else {
+      cache.update(world, changedCells);
+    }
+    const data = cache.data();
     const entry = {};
     for (const channel of ["opaque", "water"]) {
       const d = data[channel];
@@ -208,12 +225,24 @@ export class GameRenderer {
     chunk.dirty = false;
   }
 
-  /** 扫描脏区块并重建（编辑后的局部网格更新入口）。 */
+  /** 扫描脏区块并重建（编辑后的局部网格更新入口）。
+   *  一次取走全部变更格，脏区合并去重：一次多格操作每个受
+   *  影响 chunk 只增量更新一次。变更格溢出/未知时回退全量。 */
   refreshDirtyChunks(world) {
+    const changed = typeof world.consumeMeshDirtyCells === "function"
+      ? world.consumeMeshDirtyCells() : null;
     let n = 0;
+    const stats = { chunks: 0, modes: {}, affectedCells: 0, changedCells: changed ? changed.length : null };
     for (const chunk of world.allChunks()) {
-      if (chunk.dirty) { this.rebuildChunk(world, chunk); n += 1; }
+      if (!chunk.dirty) continue;
+      this.rebuildChunk(world, chunk, changed);
+      const st = this.chunkCaches.get(chunkKey(chunk.coord)).lastUpdate;
+      stats.modes[st.mode] = (stats.modes[st.mode] || 0) + 1;
+      stats.affectedCells += st.affectedCells;
+      n += 1;
     }
+    stats.chunks = n;
+    this.lastRefreshStats = stats;
     // 编辑后装饰集合可能变化（支撑方块被挖掉 -> 装饰消失），按需重建
     if (n > 0) this._refreshDecorations(world);
     return n;
@@ -241,6 +270,9 @@ export class GameRenderer {
   releaseChunk(coord) {
     if (!coord) return false;
     const key = chunkKey(coord);
+    // 增量 mesher 移植：逐格缓存与网格同生命周期，回收时一并释放，
+    // 否则区块重建时会复活过期切片。
+    this.chunkCaches.delete(key);
     if (!this.chunkMeshes.has(key)) return false;
     this._removeChunkMeshes(key);
     return true;
@@ -315,6 +347,7 @@ export class GameRenderer {
       this.decorations = null;
     }
     for (const key of [...this.chunkMeshes.keys()]) this._removeChunkMeshes(key);
+    this.chunkCaches.clear();
     this.scene.traverse((obj) => {
       if (obj.geometry && obj.name && !obj.name.startsWith("chunk:")) obj.geometry.dispose();
       if (obj.material && obj.material._ownedByEntity) obj.material.dispose();

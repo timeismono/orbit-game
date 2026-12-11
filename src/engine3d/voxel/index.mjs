@@ -92,6 +92,35 @@ export class VoxelWorld {
     this._chunkSeq = 0;
     /** 区块回收事件监听（渲染层据此释放对应网格，避免幽灵网格）。 */
     this._chunkEvictListeners = [];
+    /** 网格变更格记录（增量 mesher 用，移植自本地线 20.3c-perf）：
+     *  set 实际改变的格坐标 [x,y,z] 列表，渲染层
+     *  refreshDirtyChunks 时 consumeMeshDirtyCells() 取走，
+     *  只重建受影响格（切比雪夫半径 1 + 水柱）的几何。
+     *  超过上限置 overflow，消费方回退整 chunk 重建。 */
+    this.meshDirtyCells = [];
+    this.meshDirtyOverflow = false;
+  }
+
+  _recordMeshDirty(x, y, z) {
+    if (this.meshDirtyOverflow) return;
+    if (this.meshDirtyCells.length >= 8192) {
+      this.meshDirtyOverflow = true;
+      this.meshDirtyCells.length = 0;
+      return;
+    }
+    this.meshDirtyCells.push([x, y, z]);
+  }
+
+  /** 取走并清空网格变更格；overflow 时返回 null（须全量重建）。 */
+  consumeMeshDirtyCells() {
+    if (this.meshDirtyOverflow) {
+      this.meshDirtyOverflow = false;
+      this.meshDirtyCells.length = 0;
+      return null;
+    }
+    const cells = this.meshDirtyCells;
+    this.meshDirtyCells = [];
+    return cells;
   }
 
   inBounds(x, y, z) {
@@ -135,16 +164,30 @@ export class VoxelWorld {
     const lz = z - chunk.coord.z * CHUNK_SIZE;
     if (!setBlock(chunk, lx, ly, lz, blockId)) return [];
     if (trackEdit) this.edits.set(`${x},${y},${z}`, blockId);
+    this._recordMeshDirty(x, y, z);
     const touched = new Set([chunkKey(chunk.coord)]);
-    const probes = [
-      [lx === 0, x - 1, y, z], [lx === CHUNK_SIZE - 1, x + 1, y, z],
-      [ly === 0, x, y - 1, z], [ly === CHUNK_SIZE - 1, x, y + 1, z],
-      [lz === 0, x, y, z - 1], [lz === CHUNK_SIZE - 1, x, y, z + 1]
-    ];
-    for (const [onBorder, nx, ny, nz] of probes) {
-      if (!onBorder || !this.inBounds(nx, ny, nz)) continue;
-      const neighbor = this.chunkAt(nx, ny, nz, false);
+    // 20.3c-perf：mesher 邻接读取半径为切比雪夫 1（AO/rim/唇边
+    // 读斜对角），贴界时对角邻居 chunk 的角格同样受影响——旧实现
+    // 只标轴向邻居，对角 chunk 角格 AO 会残留旧值。现按贴界方向
+    // 枚举全部相邻 chunk（含对角）标脏。
+    const dxs = lx === 0 ? [-1, 0] : lx === CHUNK_SIZE - 1 ? [0, 1] : [0];
+    const dys = ly === 0 ? [-1, 0] : ly === CHUNK_SIZE - 1 ? [0, 1] : [0];
+    const dzs = lz === 0 ? [-1, 0] : lz === CHUNK_SIZE - 1 ? [0, 1] : [0];
+    for (const dcx of dxs) for (const dcy of dys) for (const dcz of dzs) {
+      if (!dcx && !dcy && !dcz) continue;
+      const neighbor = this.chunks.get(chunkKey({
+        x: chunk.coord.x + dcx, y: chunk.coord.y + dcy, z: chunk.coord.z + dcz
+      }));
       if (neighbor) { neighbor.dirty = true; touched.add(chunkKey(neighbor.coord)); }
+    }
+    // 水深着色读整列下方：本格上方连续水柱所在 chunk 同样标脏
+    // （水柱跨 chunk 时旧实现会漏标，深度色残留）。
+    for (let wy = y + 1; wy < this.sizeY && this.get(x, wy, z) === BLOCK.WATER; wy += 1) {
+      const wc = this.chunkAt(x, wy, z, false);
+      if (wc && !touched.has(chunkKey(wc.coord))) {
+        wc.dirty = true;
+        touched.add(chunkKey(wc.coord));
+      }
     }
     return [...touched];
   }

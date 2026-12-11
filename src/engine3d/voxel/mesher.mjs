@@ -62,6 +62,7 @@ const FACES = [
 const FACE_SHADE = [0.82, 0.82, 1.0, 0.55, 0.7, 0.7];
 const DIR_INDEX = { px: 0, nx: 1, py: 2, ny: 3, pz: 4, nz: 5 };
 // 水平四方向（ rim / lip 用）：name -> [dx, dz]
+const RIM_INDEX = { px: 0, nx: 1, pz: 2, nz: 3 };
 const HDIRS = [
   { key: "px", d: [1, 0] },
   { key: "nx", d: [-1, 0] },
@@ -164,18 +165,19 @@ function windingOk(A, B, C, ref) {
   return nx * ref[0] + ny * ref[1] + nz * ref[2] >= 0;
 }
 
-/** occ：世界某格是否不透明（越界=空气=false）。 */
-function occ(world, x, y, z) { return isOpaque(world.get(x, y, z)); }
+/** occ：世界某格是否不透明（越界=空气=false）。走 ctx.get 快照
+ *  体积（见 makeCtx），避免逐次 world.get 的坐标对象+字符串键。 */
+function occ(ctx, x, y, z) { return isOpaque(ctx.get(x, y, z)); }
 
 /**
  * 顶点 AO：面法线 n、两条切线轴 t1/t2 及顶点在切线上的符号
  * s1/s2（±1）。标准体素 AO：side1/side2/corner 三格遮蔽计数。
  */
-function aoAt(world, bx, by, bz, n, t1, s1, t2, s2) {
+function aoAt(ctx, bx, by, bz, n, t1, s1, t2, s2) {
   const cx = bx + n[0], cy = by + n[1], cz = bz + n[2];
-  const o1 = occ(world, cx + t1[0] * s1, cy + t1[1] * s1, cz + t1[2] * s1) ? 1 : 0;
-  const o2 = occ(world, cx + t2[0] * s2, cy + t2[1] * s2, cz + t2[2] * s2) ? 1 : 0;
-  const oc = occ(world,
+  const o1 = occ(ctx, cx + t1[0] * s1, cy + t1[1] * s1, cz + t1[2] * s1) ? 1 : 0;
+  const o2 = occ(ctx, cx + t2[0] * s2, cy + t2[1] * s2, cz + t2[2] * s2) ? 1 : 0;
+  const oc = occ(ctx,
     cx + t1[0] * s1 + t2[0] * s2,
     cy + t1[1] * s1 + t2[1] * s2,
     cz + t1[2] * s1 + t2[2] * s2) ? 1 : 0;
@@ -215,14 +217,39 @@ function framePoint(F, wx, wy, wz, u, v) {
 }
 
 /** 某水平方向的 rim 条件：顶面可见、同层邻居与上方斜对角均不遮挡。 */
-function rimExposed(world, wx, wy, wz, dx, dz) {
-  return !occ(world, wx + dx, wy, wz + dz) && !occ(world, wx + dx, wy + 1, wz + dz);
+function rimExposed(ctx, wx, wy, wz, dx, dz) {
+  return !occ(ctx, wx + dx, wy, wz + dz) && !occ(ctx, wx + dx, wy + 1, wz + dz);
+}
+
+/**
+ * 方块定义派生量缓存（20.3c-perf）：UV 矩形与降级色只取决于
+ * def 本身，旧实现每格重算并分配数组。按 def 对象缓存，数值
+ * 与逐格计算逐位一致（uvRectOf/hexToRgb 为纯函数）。
+ */
+const defAssetCache = new Map();
+function defAssets(def) {
+  let a = defAssetCache.get(def);
+  if (!a) {
+    const tiles = def.tiles;
+    a = {
+      topRect: tiles ? uvRectOf(tileForFace(def, "top")) : null,
+      sideRect: tiles ? uvRectOf(tileForFace(def, "side")) : null,
+      bottomRect: tiles ? uvRectOf(tileForFace(def, "bottom")) : null,
+      dirtRect: uvRectOf("dirt_layers"),
+      flatTop: hexToRgb(def.colors.top),
+      flatSide: hexToRgb(def.colors.side),
+      flatBottom: hexToRgb(def.colors.bottom),
+      flatSideTop: null
+    };
+    a.flatSideTop = def.colors.sideTop ? hexToRgb(def.colors.sideTop) : a.flatSide;
+    defAssetCache.set(def, a);
+  }
+  return a;
 }
 
 // ---------- 立方体（含圆角/球面角/草唇） ----------
 
 function emitCube(ctx, wx, wy, wz, def) {
-  const { world } = ctx;
   const B = ctx.opaqueB;
   const r = ctx.r;
   const S = ctx.S;
@@ -230,48 +257,42 @@ function emitCube(ctx, wx, wy, wz, def) {
   const seed = ctx.seed;
 
   // 可见性（隐藏面剔除，规则与 20.1 一致）
-  const vis = FACES.map((F) => !occ(world, wx + F.dir[0], wy + F.dir[1], wz + F.dir[2]));
+  const vis = FACES.map((F) => !occ(ctx, wx + F.dir[0], wy + F.dir[1], wz + F.dir[2]));
   const topVis = vis[DIR_INDEX.py];
 
   // rim[px,nx,pz,nz]
   // 20.2B A3：上方被形态方块（薄板/石阶/草坡）覆盖时不做 rim
   // 圆角——圆角会把顶边内缩，与形态方块的直边底沿错开成缝
   // （流形审计实测：薄板压草/土块时四边各 1 条单侧边）。
-  const aboveDef = blockDef(world.get(wx, wy + 1, wz));
+  const aboveDef = blockDef(ctx.get(wx, wy + 1, wz));
   const rimCovered = aboveDef.shape !== "cube" && !aboveDef.liquid;
-  const rim = HDIRS.map(({ d }) => bevel && topVis && !rimCovered && rimExposed(world, wx, wy, wz, d[0], d[1]));
-  const rimOf = (key) => rim[HDIRS.findIndex((h) => h.key === key)];
+  const rim = HDIRS.map(({ d }) => bevel && topVis && !rimCovered && rimExposed(ctx, wx, wy, wz, d[0], d[1]));
+  const rimOf = (key) => rim[RIM_INDEX[key]];
   // 垂直边圆角 vBev[sx][sz]
   const vBev = [[false, false], [false, false]];
   if (bevel) {
     for (const sx of [0, 1]) {
       for (const sz of [0, 1]) {
         const dx = sx ? 1 : -1, dz = sz ? 1 : -1;
-        vBev[sx][sz] = !occ(world, wx + dx, wy, wz) && !occ(world, wx, wy, wz + dz)
-          && !occ(world, wx + dx, wy, wz + dz);
+        vBev[sx][sz] = !occ(ctx, wx + dx, wy, wz) && !occ(ctx, wx, wy, wz + dz)
+          && !occ(ctx, wx + dx, wy, wz + dz);
       }
     }
   }
 
-  const tiles = def.tiles;
-  const topRect = tiles ? uvRectOf(tileForFace(def, "top")) : null;
-  const sideRect = tiles ? uvRectOf(tileForFace(def, "side")) : null;
-  const bottomRect = tiles ? uvRectOf(tileForFace(def, "bottom")) : null;
+  const assets = defAssets(def);
+  const { topRect, sideRect, bottomRect, flatTop, flatSide, flatBottom, flatSideTop } = assets;
   // 20.2B A2：顶面被不透明块压住的草/雪层属于崖壁中段，其侧面改用
   // dirt_layers（可竖向无缝平铺的土层纹理），草唇/雪盖只出现在最
   // 顶层，消除多层崖壁逐层重复草唇图案的问题（20.2A 遗留）。
   const buriedSide = !topVis && (def.id === "grass" || def.id === "snow");
-  const sideRectEff = buriedSide && tiles ? uvRectOf("dirt_layers") : sideRect;
-  const flatTop = hexToRgb(def.colors.top);
-  const flatSide = hexToRgb(def.colors.side);
-  const flatBottom = hexToRgb(def.colors.bottom);
-  const flatSideTop = def.colors.sideTop ? hexToRgb(def.colors.sideTop) : flatSide;
+  const sideRectEff = buriedSide && def.tiles ? assets.dirtRect : sideRect;
 
   // 顶面四角 AO（多处复用）
   const topAO = [[0, 0], [0, 0], [0, 0], [0, 0]]; // [sx][sz]
   for (const sx of [0, 1]) {
     for (const sz of [0, 1]) {
-      topAO[sx][sz] = aoAt(world, wx, wy, wz, [0, 1, 0], [1, 0, 0], sx ? 1 : -1, [0, 0, 1], sz ? 1 : -1);
+      topAO[sx][sz] = aoAt(ctx, wx, wy, wz, [0, 1, 0], [1, 0, 0], sx ? 1 : -1, [0, 0, 1], sz ? 1 : -1);
     }
   }
   const toneP = (p) => toneAt(seed, p[0], p[2]);
@@ -373,7 +394,7 @@ function emitCube(ctx, wx, wy, wz, def) {
     }
     const ring = boundary.map(([lx, lz, sx, sz]) => {
       const p = [wx + lx, wy, wz + lz];
-      const ao = aoAt(world, wx, wy, wz, [0, -1, 0], [1, 0, 0], sx ? 1 : -1, [0, 0, 1], sz ? 1 : -1);
+      const ao = aoAt(ctx, wx, wy, wz, [0, -1, 0], [1, 0, 0], sx ? 1 : -1, [0, 0, 1], sz ? 1 : -1);
       return mkV(ctx, p, [0, -1, 0], ao, toneP(p),
         bottomRect ? mapUV(bottomRect, lx, lz) : [0, 0], flatBottom, FACE_SHADE[3]);
     });
@@ -399,7 +420,7 @@ function emitCube(ctx, wx, wy, wz, def) {
     const cornerV = (u, v) => {
       const p = framePoint(F, wx, wy, wz, u, v);
       const local = [p[0] - wx, p[1] - wy, p[2] - wz];
-      const ao = aoAt(world, wx, wy, wz, F.dir, axisOf(F.U), signOnAxis(F.U, local), axisOf(F.V), signOnAxis(F.V, local));
+      const ao = aoAt(ctx, wx, wy, wz, F.dir, axisOf(F.U), signOnAxis(F.U, local), axisOf(F.V), signOnAxis(F.V, local));
       const flat = (!ctx.textured && def.id === "grass" && v > 0.5 && !buriedSide) ? flatSideTop : flatSide;
       return mkV(ctx, p, F.dir, ao, toneP(p),
         sideRectEff ? mapUV(sideRectEff, u, v) : [0, 0], flat, FACE_SHADE[sf.fi]);
@@ -447,7 +468,7 @@ function emitCube(ctx, wx, wy, wz, def) {
       const rimX = sx ? rimOf("px") : rimOf("nx");
       const rimZ = sz ? rimOf("pz") : rimOf("nz");
       const yTop = (rimX || rimZ) ? 1 - r : 1;
-      const aoFor = (top) => aoAt(world, wx, wy, wz, [dx, 0, 0], [0, 1, 0], top ? 1 : -1, [0, 0, 1], dz);
+      const aoFor = (top) => aoAt(ctx, wx, wy, wz, [dx, 0, 0], [0, 1, 0], top ? 1 : -1, [0, 0, 1], dz);
       const stripV = (psi, y) => {
         const p = [
           wx + cx0 - dx * r * (1 - Math.cos(psi)),
@@ -534,7 +555,15 @@ function emitTri(B, A, Bv, C, ref) {
 // ---------- 草唇 / 雪唇 ----------
 
 /** 唇剖面点（含法线）：返回 [{o, v, no, nu}]（no=向外分量, nu=向上分量）。 */
+const lipProfileCache = new Map();
 function lipProfile(baseV) {
+  const cached = lipProfileCache.get(baseV);
+  if (cached) return cached;
+  const profile = lipProfileCompute(baseV);
+  lipProfileCache.set(baseV, profile);
+  return profile;
+}
+function lipProfileCompute(baseV) {
   const pts = LIP_PROFILE.map(([o, v]) => ({ o, v: baseV + v }));
   const segs = [];
   for (let i = 0; i < pts.length - 1; i += 1) {
@@ -552,11 +581,10 @@ function lipProfile(baseV) {
 }
 
 function emitLip(ctx, wx, wy, wz, def, { rimOf, topAO, sideRect }) {
-  const { world } = ctx;
   const B = ctx.opaqueB;
   const baseV = ctx.r > 0 ? ctx.r : 0.015;
   const profile = lipProfile(baseV);
-  const flatLip = hexToRgb(def.colors.sideTop || def.colors.side);
+  const flatLip = defAssets(def).flatSideTop;
   const toneP = (p) => toneAt(ctx.seed, p[0], p[2]);
 
   // 每条边的几何参数：outAxis/outSign/alongAxis 与两端角 [sx,sz]
@@ -573,7 +601,7 @@ function emitLip(ctx, wx, wy, wz, def, { rimOf, topAO, sideRect }) {
     for (const sz of [0, 1]) {
       const dx = sx ? 1 : -1, dz = sz ? 1 : -1;
       const eX = sx ? "px" : "nx", eZ = sz ? "pz" : "nz";
-      if (rimOf(eX) && rimOf(eZ) && !occ(world, wx + dx, wy, wz + dz)) {
+      if (rimOf(eX) && rimOf(eZ) && !occ(ctx, wx + dx, wy, wz + dz)) {
         sweeps.add(cornerKey(sx, sz));
       }
     }
@@ -612,11 +640,11 @@ function emitLip(ctx, wx, wy, wz, def, { rimOf, topAO, sideRect }) {
       if (sweeps.has(cornerKey(corner[0], corner[1]))) continue;
       const nPos = [wx, wy, wz];
       nPos[edge.alongAxis] += end === 0 ? -1 : 1;
-      const nId = world.get(nPos[0], nPos[1], nPos[2]);
+      const nId = ctx.get(nPos[0], nPos[1], nPos[2]);
       const nDef = nId !== BLOCK.AIR ? blockDef(nId) : null;
       if (nDef && nDef.lip
-        && !occ(world, nPos[0], nPos[1] + 1, nPos[2])
-        && rimExposed(world, nPos[0], nPos[1], nPos[2], outDir[0], outDir[1])) continue;
+        && !occ(ctx, nPos[0], nPos[1] + 1, nPos[2])
+        && rimExposed(ctx, nPos[0], nPos[1], nPos[2], outDir[0], outDir[1])) continue;
       const col = cols[end];
       const avg = [0, 0, 0];
       for (const v of col) { avg[0] += v.p[0] / col.length; avg[1] += v.p[1] / col.length; avg[2] += v.p[2] / col.length; }
@@ -675,17 +703,11 @@ function emitLip(ctx, wx, wy, wz, def, { rimOf, topAO, sideRect }) {
 
 /** 通用盒面发射（slab/steps 的组成盒用）：box 为局部 [x0,y0,z0,x1,y1,z1]。 */
 function emitBox(ctx, wx, wy, wz, def, box, { skip = new Set(), cull = true } = {}) {
-  const { world } = ctx;
   const B = ctx.opaqueB;
   const [x0, y0, z0, x1, y1, z1] = box;
-  const rects = {
-    top: uvRectOf(tileForFace(def, "top")),
-    side: uvRectOf(tileForFace(def, "side")),
-    bottom: uvRectOf(tileForFace(def, "bottom"))
-  };
-  const flats = {
-    top: hexToRgb(def.colors.top), side: hexToRgb(def.colors.side), bottom: hexToRgb(def.colors.bottom)
-  };
+  const assets = defAssets(def);
+  const rects = { top: assets.topRect, side: assets.sideRect, bottom: assets.bottomRect };
+  const flats = { top: assets.flatTop, side: assets.flatSide, bottom: assets.flatBottom };
   const toneP = (p) => toneAt(ctx.seed, p[0], p[2]);
   const V = (lx, ly, lz, n, pick, tu, tv, shade) => {
     const p = [wx + lx, wy + ly, wz + lz];
@@ -714,7 +736,7 @@ function emitBox(ctx, wx, wy, wz, def, box, { skip = new Set(), cull = true } = 
   ];
   for (const f of faces) {
     if (skip.has(f.key)) continue;
-    if (cull && occ(world, wx + f.nb[0], wy + f.nb[1], wz + f.nb[2])) continue;
+    if (cull && occ(ctx, wx + f.nb[0], wy + f.nb[1], wz + f.nb[2])) continue;
     const vs = f.pts.map((p) => V(p[0], p[1], p[2], f.ref, f.pick, ...f.uv(p), f.shade));
     B.quad(vs[0], vs[1], vs[2], vs[3], f.ref);
   }
@@ -733,10 +755,11 @@ function emitSteps(ctx, wx, wy, wz, def) {
   emitBox(ctx, wx, wy, wz, def, [0, 0, 0, 1, 1, 0.5], { skip: new Set(["pz", "ny"]) });
   // 补：下级盒顶面（z 0.5..1, y=0.5）与上级盒立面（z=0.5, y 0.5..1）
   const B = ctx.opaqueB;
-  const rect = uvRectOf(tileForFace(def, "top"));
-  const sideRect2 = uvRectOf(tileForFace(def, "side"));
-  const flatTop = hexToRgb(def.colors.top);
-  const flatSide = hexToRgb(def.colors.side);
+  const assets = defAssets(def);
+  const rect = assets.topRect;
+  const sideRect2 = assets.sideRect;
+  const flatTop = assets.flatTop;
+  const flatSide = assets.flatSide;
   const toneP = (p) => toneAt(ctx.seed, p[0], p[2]);
   const mk = (lx, ly, lz, n, tu, tv, flat, shade) => {
     const p = [wx + lx, wy + ly, wz + lz];
@@ -758,11 +781,12 @@ function emitSteps(ctx, wx, wy, wz, def) {
 
 function emitWedge(ctx, wx, wy, wz, def) {
   const B = ctx.opaqueB;
-  const topRect = uvRectOf(tileForFace(def, "top"));
-  const sideRect = uvRectOf(tileForFace(def, "side"));
-  const botRect = uvRectOf(tileForFace(def, "bottom"));
-  const flatTop = hexToRgb(def.colors.top);
-  const flatSide = hexToRgb(def.colors.side);
+  const assets = defAssets(def);
+  const topRect = assets.topRect;
+  const sideRect = assets.sideRect;
+  const botRect = assets.bottomRect;
+  const flatTop = assets.flatTop;
+  const flatSide = assets.flatSide;
   const toneP = (p) => toneAt(ctx.seed, p[0], p[2]);
   const mk = (lx, ly, lz, n, rect, tu, tv, flat, shade) => {
     const p = [wx + lx, wy + ly, wz + lz];
@@ -795,7 +819,7 @@ function emitWedge(ctx, wx, wy, wz, def) {
     mk(1, 1, 0, [1, 0, 0], botRect, 0, 1, flatSide, 0.82),
     [1, 0, 0]);
   // 底面（下方不遮挡时）
-  if (!occ(ctx.world, wx, wy - 1, wz)) {
+  if (!occ(ctx, wx, wy - 1, wz)) {
     B.quad(
       mk(0, 0, 0, [0, -1, 0], botRect, 0, 0, flatSide, 0.55),
       mk(1, 0, 0, [0, -1, 0], botRect, 1, 0, flatSide, 0.55),
@@ -814,11 +838,10 @@ const WATER_DEEP = [0.05, 0.33, 0.46];
 const WATER_FOAM = [0.88, 0.96, 0.93];
 
 function emitWater(ctx, wx, wy, wz, def) {
-  const { world } = ctx;
   const B = ctx.waterB;
   // 水深：自本格向下数连续水层，床顶 = 第一个非水格顶面
   let bedY = wy;
-  while (world.get(wx, bedY, wz) === BLOCK.WATER) bedY -= 1;
+  while (ctx.get(wx, bedY, wz) === BLOCK.WATER) bedY -= 1;
   const depthTotal = (wy + 1) - (bedY + 1);
   const faceCorners = (F) => [
     F.O,
@@ -828,7 +851,7 @@ function emitWater(ctx, wx, wy, wz, def) {
   ];
   for (const F of FACES) {
     const nx = wx + F.dir[0], ny = wy + F.dir[1], nz = wz + F.dir[2];
-    const neighbor = world.get(nx, ny, nz);
+    const neighbor = ctx.get(nx, ny, nz);
     if (isOpaque(neighbor)) continue;
     if (neighbor === BLOCK.WATER) continue;
     const base = B.positions.length / 3;
@@ -847,8 +870,8 @@ function emitWater(ctx, wx, wy, wz, def) {
       if (isTop && F.pick === "top") {
         // 近岸发泡：角点相邻列在水面层有不透明方块 -> 向泡沫色混合
         const sx = c[0] ? 1 : -1, sz = c[2] ? 1 : -1;
-        const shore = occ(world, wx + sx, wy, wz) || occ(world, wx, wy, wz + sz)
-          || occ(world, wx + sx, wy, wz + sz) || occ(world, wx + sx, wy + 1, wz) || occ(world, wx, wy + 1, wz + sz);
+        const shore = occ(ctx, wx + sx, wy, wz) || occ(ctx, wx, wy, wz + sz)
+          || occ(ctx, wx + sx, wy, wz + sz) || occ(ctx, wx + sx, wy + 1, wz) || occ(ctx, wx, wy + 1, wz + sz);
         if (shore) {
           col = col.map((v, i) => v + (WATER_FOAM[i] - v) * 0.45);
         }
@@ -868,7 +891,88 @@ function emitWater(ctx, wx, wy, wz, def) {
 // ---------- 主入口 ----------
 
 /**
- * 生成区块网格数据。
+ * 邻居快照体积（20.3c-perf）：mesher 的邻接读取半径为切比雪夫
+ * 1（AO/rim/唇边读斜对角），唯一例外是水深着色向下读整列。
+ * 故快照覆盖 chunk 的 x/z ±1 边框 + 全高 y 列，一次行拷贝后
+ * 全部读取走 typed array 索引；旧实现每格约 30 次 world.get，
+ * 每次分配坐标对象 + 拼字符串键查 Map（单 chunk 约 4 万次）。
+ * 快照在同步构建期间与世界状态逐格一致，输出逐位不变；
+ * 快照范围外读取回退 world.get（防御性，正常路径不触发）。
+ */
+function makeCtx(world, chunk, options) {
+  const S = options.cornerSegments == null ? 2 : options.cornerSegments;
+  const ox = chunk.coord.x * CHUNK_SIZE;
+  const oy = chunk.coord.y * CHUNK_SIZE;
+  const oz = chunk.coord.z * CHUNK_SIZE;
+  const x0 = ox - 1, z0 = oz - 1;
+  const W = CHUNK_SIZE + 2; // x/z 快照边长 18
+  const H = Math.max(1, world.sizeY | 0);
+  const vol = new Uint8Array(W * H * W);
+  // 从 3x3 邻居 chunk 列行拷贝交集（chunk 数据布局 (y*16+z)*16+x）
+  for (let dcx = -1; dcx <= 1; dcx += 1) {
+    for (let dcz = -1; dcz <= 1; dcz += 1) {
+      // 垂直方向：快照全高，需同列全部 chunk 层（稀疏缺层跳过）
+      for (let cy = 0; cy * CHUNK_SIZE < H; cy += 1) {
+        const c = world.chunks && world.chunks.get(
+          `${chunk.coord.x + dcx},${cy},${chunk.coord.z + dcz}`);
+        if (!c) continue;
+        const cy0 = c.coord.y * CHUNK_SIZE;
+        const cx0 = c.coord.x * CHUNK_SIZE;
+        const cz0 = c.coord.z * CHUNK_SIZE;
+        const ix0 = Math.max(cx0, x0), ix1 = Math.min(cx0 + CHUNK_SIZE, x0 + W);
+        const iz0 = Math.max(cz0, z0), iz1 = Math.min(cz0 + CHUNK_SIZE, z0 + W);
+        if (ix0 >= ix1 || iz0 >= iz1) continue;
+        for (let y = 0; y < CHUNK_SIZE; y += 1) {
+          const wy = cy0 + y;
+          if (wy < 0 || wy >= H) continue;
+          for (let wz = iz0; wz < iz1; wz += 1) {
+            const src = (y * CHUNK_SIZE + (wz - cz0)) * CHUNK_SIZE + (ix0 - cx0);
+            const dst = (wy * W + (wz - z0)) * W + (ix0 - x0);
+            vol.set(c.data.subarray(src, src + (ix1 - ix0)), dst);
+          }
+        }
+      }
+    }
+  }
+  const get = (x, y, z) => {
+    const lx = x - x0, lz = z - z0;
+    if (lx < 0 || lx >= W || lz < 0 || lz >= W || y < 0 || y >= H) {
+      return world.get(x, y, z);
+    }
+    return vol[(y * W + lz) * W + lx];
+  };
+  return {
+    world,
+    seed: world.seed | 0,
+    textured: options.textured !== false,
+    S,
+    r: S > 0 ? (options.cornerRadius == null ? CORNER_RADIUS : options.cornerRadius) : 0,
+    lips: options.lips !== false,
+    get,
+    opaqueB: new Builder(),
+    waterB: new Builder()
+  };
+}
+
+/** 单格发射（全量构建与增量缓存共用，保证逐位一致）。 */
+function emitCell(ctx, wx, wy, wz, id) {
+  const def = blockDef(id);
+  if (def.liquid) { emitWater(ctx, wx, wy, wz, def); return; }
+  const shape = def.shape || "cube";
+  if (shape === "cube") { emitCube(ctx, wx, wy, wz, def); return; }
+  // 20.3A 原型件朝向：先按 rot=0 发射，再把本格新顶点绕
+  // 格中心旋转 rot*90°（与 three rotation.y 同向）。
+  const vertStart = ctx.opaqueB.positions.length / 3;
+  if (shape === "slab") emitSlab(ctx, wx, wy, wz, def);
+  else if (shape === "wedge") emitWedge(ctx, wx, wy, wz, def);
+  else if (shape === "steps") emitSteps(ctx, wx, wy, wz, def);
+  const rot = typeof ctx.world.orientationAt === "function"
+    ? ctx.world.orientationAt(wx, wy, wz) : 0;
+  if (rot) rotateCellVerts(ctx.opaqueB, vertStart, wx + 0.5, wz + 0.5, rot);
+}
+
+/**
+ * 生成区块网格数据（全量）。
  * @param {object} world VoxelWorld（跨区块查邻居）
  * @param {object} chunk 目标区块
  * @param {object} [options]
@@ -882,50 +986,189 @@ function emitWater(ctx, wx, wy, wz, def) {
  *   { positions, normals, colors, uvs, indices }（Float32/Uint32）
  */
 export function buildChunkMeshData(world, chunk, options = {}) {
-  const ctx = {
-    world,
-    seed: world.seed | 0,
-    textured: options.textured !== false,
-    S: options.cornerSegments == null ? 2 : options.cornerSegments,
-    r: 0,
-    lips: options.lips !== false,
-    opaqueB: new Builder(),
-    waterB: null // 水通道沿用旧式数组累加（见 emitWater），单独处理
-  };
-  ctx.r = ctx.S > 0 ? (options.cornerRadius == null ? CORNER_RADIUS : options.cornerRadius) : 0;
-  // 水通道：用普通数组对象冒充 Builder 的数组字段（emitWater 直写）
-  const waterArr = { positions: [], normals: [], colors: [], uvs: [], indices: [] };
-  ctx.waterB = waterArr;
-
+  const ctx = makeCtx(world, chunk, options);
   const ox = chunk.coord.x * CHUNK_SIZE;
   const oy = chunk.coord.y * CHUNK_SIZE;
   const oz = chunk.coord.z * CHUNK_SIZE;
-
   for (let y = 0; y < CHUNK_SIZE; y += 1) {
     for (let z = 0; z < CHUNK_SIZE; z += 1) {
       for (let x = 0; x < CHUNK_SIZE; x += 1) {
         const id = getBlock(chunk, x, y, z);
         if (id === BLOCK.AIR) continue;
-        const def = blockDef(id);
-        const wx = ox + x, wy = oy + y, wz = oz + z;
-        if (def.liquid) { emitWater(ctx, wx, wy, wz, def); continue; }
-        const shape = def.shape || "cube";
-        if (shape === "slab") emitSlab(ctx, wx, wy, wz, def);
-        else if (shape === "wedge") emitWedge(ctx, wx, wy, wz, def);
-        else if (shape === "steps") emitSteps(ctx, wx, wy, wz, def);
-        else emitCube(ctx, wx, wy, wz, def);
+        emitCell(ctx, ox + x, oy + y, oz + z, id);
       }
     }
   }
+  return { opaque: ctx.opaqueB.finish(), water: ctx.waterB.finish() };
+}
 
-  return {
-    opaque: ctx.opaqueB.finish(),
-    water: {
-      positions: new Float32Array(waterArr.positions),
-      normals: new Float32Array(waterArr.normals),
-      colors: new Float32Array(waterArr.colors),
-      uvs: new Float32Array(waterArr.uvs),
-      indices: new Uint32Array(waterArr.indices)
+/**
+ * 逐格几何缓存 + 增量重建（20.3c-perf，建造卡顿优化核心）。
+ *
+ * 原理：单格变更只影响切比雪夫半径 1 内的格（AO/rim/唇边/
+ * 隐藏面均只读半径 1 邻居）与同列上方连续水柱（水深着色）。
+ * 缓存每格的发射结果（局部索引），变更时只重发射受影响格，
+ * 再按全量构建相同的格序（局部索引升序 = y,z,x）拼接组装——
+ * 组装结果与 buildChunkMeshData 逐字节一致（专项测试断言），
+ * 圆角/唇边/AO/色调/接缝视觉零变化，Draw Call 不变。
+ *
+ * 代价：每 chunk 常驻一份逐格切片（与组装数据同量级，约
+ * 0.4MB/chunk）+ 组装时整表拷贝（约 9k 顶点，亚毫秒级）。
+ * 选项（画质/textured/lips）或世界变化时由 matches() 判定
+ * 失效，渲染层新建缓存全量构建；变更格未知（null）时
+ * update() 内部回退全量重发射，语义始终正确。
+ */
+export class ChunkMeshCache {
+  constructor(world, chunk, options = {}) {
+    this.world = world;
+    this.chunk = chunk;
+    this.options = { ...options };
+    this.cells = new Array(CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE).fill(null);
+    this.totals = { opaque: { v: 0, i: 0 }, water: { v: 0, i: 0 } };
+    this._data = null;
+    this.lastUpdate = { mode: "full", affectedCells: this.cells.length, emittedCells: 0 };
+    this._fullBuild(world);
+  }
+
+  /** 缓存是否仍适用于该世界与选项（否则渲染层须新建）。 */
+  matches(world, options = {}) {
+    if (world !== this.world) return false;
+    const a = this.options, b = options;
+    return (a.textured !== false) === (b.textured !== false)
+      && (a.cornerSegments == null ? 2 : a.cornerSegments) === (b.cornerSegments == null ? 2 : b.cornerSegments)
+      && (a.cornerRadius == null ? CORNER_RADIUS : a.cornerRadius) === (b.cornerRadius == null ? CORNER_RADIUS : b.cornerRadius)
+      && (a.lips !== false) === (b.lips !== false);
+  }
+
+  _emitSlice(ctx, lx, ly, lz) {
+    const id = getBlock(this.chunk, lx, ly, lz);
+    if (id === BLOCK.AIR) return null;
+    const prevO = ctx.opaqueB, prevW = ctx.waterB;
+    ctx.opaqueB = new Builder();
+    ctx.waterB = new Builder();
+    emitCell(ctx,
+      this.chunk.coord.x * CHUNK_SIZE + lx,
+      this.chunk.coord.y * CHUNK_SIZE + ly,
+      this.chunk.coord.z * CHUNK_SIZE + lz, id);
+    const opaque = ctx.opaqueB.indices.length ? ctx.opaqueB.finish() : null;
+    const water = ctx.waterB.indices.length ? ctx.waterB.finish() : null;
+    ctx.opaqueB = prevO; ctx.waterB = prevW;
+    if (!opaque && !water) return null;
+    return { opaque, water };
+  }
+
+  _setSlice(idx, slice) {
+    const old = this.cells[idx];
+    for (const ch of ["opaque", "water"]) {
+      if (old && old[ch]) {
+        this.totals[ch].v -= old[ch].positions.length / 3;
+        this.totals[ch].i -= old[ch].indices.length;
+      }
+      if (slice && slice[ch]) {
+        this.totals[ch].v += slice[ch].positions.length / 3;
+        this.totals[ch].i += slice[ch].indices.length;
+      }
     }
-  };
+    this.cells[idx] = slice;
+  }
+
+  _fullBuild(world) {
+    const ctx = makeCtx(world, this.chunk, this.options);
+    let emitted = 0;
+    for (let y = 0; y < CHUNK_SIZE; y += 1) {
+      for (let z = 0; z < CHUNK_SIZE; z += 1) {
+        for (let x = 0; x < CHUNK_SIZE; x += 1) {
+          const idx = (y * CHUNK_SIZE + z) * CHUNK_SIZE + x;
+          const slice = this._emitSlice(ctx, x, y, z);
+          if (slice) emitted += 1;
+          this._setSlice(idx, slice);
+        }
+      }
+    }
+    this._data = null;
+    this.lastUpdate = { mode: "full", affectedCells: this.cells.length, emittedCells: emitted };
+  }
+
+  /**
+   * 增量更新。changedCells 为世界坐标 [x,y,z] 列表（可含本
+   * chunk 外的格，自动过滤）；null 表示变更未知 -> 全量。
+   * 返回 lastUpdate 统计 {mode, affectedCells, emittedCells}。
+   */
+  update(world, changedCells) {
+    if (world !== this.world || !changedCells || changedCells.length === 0) {
+      this.world = world;
+      this._fullBuild(world);
+      return this.lastUpdate;
+    }
+    const ox = this.chunk.coord.x * CHUNK_SIZE;
+    const oy = this.chunk.coord.y * CHUNK_SIZE;
+    const oz = this.chunk.coord.z * CHUNK_SIZE;
+    const affected = new Set();
+    const addCell = (x, y, z) => {
+      const lx = x - ox, ly = y - oy, lz = z - oz;
+      if (lx < 0 || lx >= CHUNK_SIZE || ly < 0 || ly >= CHUNK_SIZE || lz < 0 || lz >= CHUNK_SIZE) return;
+      affected.add((ly * CHUNK_SIZE + lz) * CHUNK_SIZE + lx);
+    };
+    for (const [x, y, z] of changedCells) {
+      // 半径 1 邻域与本 chunk 相交时才需重发射邻格
+      if (x >= ox - 1 && x <= ox + CHUNK_SIZE && z >= oz - 1 && z <= oz + CHUNK_SIZE) {
+        for (let dy = -1; dy <= 1; dy += 1)
+          for (let dz = -1; dz <= 1; dz += 1)
+            for (let dx = -1; dx <= 1; dx += 1) addCell(x + dx, y + dy, z + dz);
+      }
+      // 水深着色：同列上方连续水柱逐格重发射（可跨 chunk 层）
+      if (x >= ox && x < ox + CHUNK_SIZE && z >= oz && z < oz + CHUNK_SIZE) {
+        for (let wy = y + 1; wy < world.sizeY && world.get(x, wy, z) === BLOCK.WATER; wy += 1) {
+          addCell(x, wy, z);
+        }
+      }
+    }
+    if (affected.size === 0) {
+      this.lastUpdate = { mode: "noop", affectedCells: 0, emittedCells: 0 };
+      return this.lastUpdate;
+    }
+    const ctx = makeCtx(world, this.chunk, this.options);
+    let emitted = 0;
+    for (const idx of affected) {
+      const lx = idx % CHUNK_SIZE;
+      const lz = ((idx / CHUNK_SIZE) | 0) % CHUNK_SIZE;
+      const ly = (idx / (CHUNK_SIZE * CHUNK_SIZE)) | 0;
+      const slice = this._emitSlice(ctx, lx, ly, lz);
+      if (slice) emitted += 1;
+      this._setSlice(idx, slice);
+    }
+    this._data = null;
+    this.lastUpdate = { mode: "incremental", affectedCells: affected.size, emittedCells: emitted };
+    return this.lastUpdate;
+  }
+
+  /** 组装为整 chunk MeshData（与全量构建逐字节一致，结果缓存）。 */
+  data() {
+    if (this._data) return this._data;
+    const out = {};
+    for (const ch of ["opaque", "water"]) {
+      const { v, i } = this.totals[ch];
+      const positions = new Float32Array(v * 3);
+      const normals = new Float32Array(v * 3);
+      const colors = new Float32Array(v * 3);
+      const uvs = new Float32Array(v * 2);
+      const indices = new Uint32Array(i);
+      let vo = 0, io = 0;
+      for (const cell of this.cells) {
+        if (!cell || !cell[ch]) continue;
+        const d = cell[ch];
+        positions.set(d.positions, vo * 3);
+        normals.set(d.normals, vo * 3);
+        colors.set(d.colors, vo * 3);
+        uvs.set(d.uvs, vo * 2);
+        const src = d.indices;
+        for (let k = 0; k < src.length; k += 1) indices[io + k] = src[k] + vo;
+        vo += d.positions.length / 3;
+        io += src.length;
+      }
+      out[ch] = { positions, normals, colors, uvs, indices };
+    }
+    this._data = out;
+    return out;
+  }
 }
