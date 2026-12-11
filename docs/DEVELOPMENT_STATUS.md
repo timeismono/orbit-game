@@ -1347,3 +1347,41 @@ drawCalls 11 / 三角面 76,770 / 区块 4 / 堆 48.2 MB / P95 帧时 1.9 ms；
   `stage20.4b-perf/TEST-REPORT.md`，截图同目录。
 - **未做**：部署与推送 GitHub（等用户决定）；真机帧率/触控
   验收；GPU 上传整表拷贝优化（约 0.4MB/次）未处理。
+
+## 增量 mesher 优化部署上线（2026-12-11 21:42 CST）
+
+- **授权与推送**：用户 2026-12-11 21:40 批准「推送分支并部署
+  上线」。分支 `perf/mesher-incremental-on-20.4b` 已推送 GitHub
+  （远程 HEAD 与本地一致核实）；master 与其他远程分支未动。
+- **部署前核查**：本地 HEAD `07a6ef7`；diff 基线 `7d7eb05`
+  无 SQL/迁移、无生产数据库结构变更（纯引擎网格层+dist+
+  证据+文档+测试）；生产版本复核仍为 `29781bfd`（20.4B）、
+  远程基线未推进；专项与相关逻辑套件复跑全绿，dist 重建
+  无差异（game.js MD5 `4115ee18…`）。
+- **备份**：部署前新鲜 D1 导出
+  `orbit-backups/prod-pre-deploy-20261211-204b-perf.sql`
+  （6,852,844 B，101 表，头尾完整；含真实数据，不入仓）。
+- **部署方式**：Cloudflare REST API 先上传新版本再 100%
+  部署。56 个模块未打包直传（.html 与 engine3d/dist/*.js 为
+  Text、.png/.glb 为 Data、其余 ES module，part 名为 src/
+  相对全路径）；绑定 DB→waimai-db、ROOMS→CoupleRoom、
+  WORLD_ROOMS→WorldRoom 与 compatibility_date 2026-10-01
+  保持；DO 类已存在故未带 migrations。注：20.4B 线此前经
+  wrangler 打包部署，本次为 API 模块直传，运行时等价。
+- **新版本**：`cb97f6c6-f159-4524-8ec4-982004119def`
+  （deployment `4a3ba4fe`，2026-12-11 21:42 CST，100% 流量）；
+  **回滚目标** `29781bfd-b561-47c3-9edb-9abfebd09ecd`。
+- **线上验证**（逐项实测）：/world 200、入口文案为线上
+  20.3B-02 口径、CSP 含 `connect-src 'self' blob:`；
+  /world/engine3d.js 与 engine3d-inspect.js 与本地 dist
+  MD5 逐字节一致；三地形图集与 boy/girl/cat LOD0 GLB 200
+  且 MD5 一致；/world/inspect 200；/api/world 游客态正常；
+  /api/orbit3/world 游客 401 AUTH（预期）；首页 200 且与
+  本地 home.html MD5 一致；/login 200；www /world 200；
+  绑定与 compatibility 保持；zone 路由 34 条全在（含
+  apex+www 的 /assets3d*、/api/orbit3*，无 /* 兜底、
+  无 /api/admin*）。无头浏览器直连生产在本 VM 因出口隧道
+  失败未做，建造 UI 以本地 E2E + 引擎 JS 逐字节一致为据。
+- **已知/未做**：临时 Cloudflare 令牌仍有效，建议撤销；
+  真机帧率/触控待用户验收；204b 双浏览器 E2E 段未跑完
+  （软件渲染过慢，见 stage20.4b-perf/TEST-REPORT.md）。
