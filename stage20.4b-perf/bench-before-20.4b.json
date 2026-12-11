@@ -1,0 +1,112 @@
+{
+  "path": "baseline-full-rebuild",
+  "rounds": 3,
+  "node": "v24.22.1",
+  "results": {
+    "place-single": {
+      "n": 60,
+      "median": 16.041,
+      "min": 14.777,
+      "max": 78.002,
+      "avg": 18.725
+    },
+    "remove-single": {
+      "n": 60,
+      "median": 16.082,
+      "min": 14.751,
+      "max": 58.421,
+      "avg": 18.424
+    },
+    "place-grass-lip": {
+      "n": 30,
+      "median": 16.053,
+      "min": 14.762,
+      "max": 51.223,
+      "avg": 18.056
+    },
+    "remove-grass-lip": {
+      "n": 30,
+      "median": 15.289,
+      "min": 14.787,
+      "max": 25.481,
+      "avg": 15.866
+    },
+    "place-prototype": {
+      "n": 30,
+      "median": 15.854,
+      "min": 14.865,
+      "max": 20.295,
+      "avg": 15.88
+    },
+    "rotate-prototype": {
+      "n": 30,
+      "median": 15.958,
+      "min": 14.677,
+      "max": 36.584,
+      "avg": 16.815
+    },
+    "place-cross-chunk": {
+      "n": 30,
+      "median": 32.093,
+      "min": 31.238,
+      "max": 89.377,
+      "avg": 36.482
+    },
+    "remove-cross-chunk": {
+      "n": 30,
+      "median": 32.497,
+      "min": 29.99,
+      "max": 89.563,
+      "avg": 40.462
+    },
+    "place-chunk-corner": {
+      "n": 30,
+      "median": 48.636,
+      "min": 45.423,
+      "max": 189.639,
+      "avg": 60.217
+    },
+    "clear-zone-243": {
+      "n": 15,
+      "median": 12.356,
+      "min": 12.011,
+      "max": 13.682,
+      "avg": 12.618
+    },
+    "restore-zone-243": {
+      "n": 15,
+      "median": 15.507,
+      "min": 14.366,
+      "max": 17.058,
+      "avg": 15.479
+    },
+    "full-chunk-1,0,1": {
+      "n": 30,
+      "median": 12.807,
+      "min": 11.896,
+      "max": 24.881,
+      "avg": 13.298
+    },
+    "full-world-4chunks": {
+      "n": 15,
+      "median": 62.209,
+      "min": 58.244,
+      "max": 121.391,
+      "avg": 73.224
+    },
+    "home-place-single": {
+      "n": 60,
+      "median": 11.086,
+      "min": 10.772,
+      "max": 16.447,
+      "avg": 11.532
+    },
+    "home-remove-single": {
+      "n": 60,
+      "median": 10.915,
+      "min": 10.656,
+      "max": 19.822,
+      "avg": 11.537
+    }
+  }
+}
