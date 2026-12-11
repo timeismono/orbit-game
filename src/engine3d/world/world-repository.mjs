@@ -51,6 +51,29 @@ export const SAVE_STATE = Object.freeze({
   ERROR: "error"
 });
 
+/**
+ * 增量应用结果状态（20.4B-3）。
+ * 客户端据此区分「已应用 / 重复 / 过期 / 缓冲中 / 跳号待补齐 / 已重同步」。
+ */
+export const DELTA_STATUS = Object.freeze({
+  /** 已写入世界（权威真值）。 */
+  APPLIED: "applied",
+  /** 同一 operationId 重复到达 → 幂等忽略。 */
+  DUPLICATE: "duplicate",
+  /** worldRevision 比本地游标旧 → 乱序/过期，忽略。 */
+  STALE: "stale",
+  /** 快照尚未落地 → 增量进缓冲区，等待 commitSnapshot()。 */
+  BUFFERED: "buffered",
+  /** worldRevision 跳号 → 已发起补齐（deltas 接口 / 快照重拉）。 */
+  GAP: "gap",
+  /** 补齐失败 → 已重拉快照（resync）。 */
+  RESYNC: "resync",
+  /** 增量本身不合法（缺字段 / 结构错误）。 */
+  INVALID: "invalid",
+  /** 服务端明确拒绝了这次操作 → 本地不改变。 */
+  REJECTED: "rejected"
+});
+
 /** 统一的成功结果。 */
 export function repoOk(data = {}) {
   return { ok: true, ...data };
@@ -96,6 +119,10 @@ export class WorldRepository {
     this._netState = kind === WORLD_REPO_KIND.LOCAL ? NET_STATE.GUEST : NET_STATE.IDLE;
     this._saveState = SAVE_STATE.IDLE;
     this._listeners = new Set();
+    /** 增量订阅者（20.4B-3：net-client 把服务端广播的 world.delta 喂进来）。 */
+    this._deltaListeners = new Set();
+    /** 操作结果订阅者（world.operation.accepted / rejected）。 */
+    this._operationListeners = new Set();
   }
 
   /** 当前网络状态。 */
@@ -132,6 +159,84 @@ export class WorldRepository {
     this._listeners.add(fn);
     return () => { this._listeners.delete(fn); };
   }
+
+  // ------------------------------------------------------------
+  // 增量与操作结果（20.4B-3）
+  // ------------------------------------------------------------
+
+  /**
+   * 订阅「已应用的权威增量」。
+   * net-client 收到服务端广播 world.delta 时调用 `applyWorldDelta()`，
+   * 落库成功后这里会广播 {status:"applied", cells, chunks, worldRevision}。
+   * @param {(evt:object)=>void} fn
+   * @returns {()=>void} 取消订阅
+   */
+  onDelta(fn) {
+    if (typeof fn !== "function") return () => {};
+    this._deltaListeners.add(fn);
+    return () => { this._deltaListeners.delete(fn); };
+  }
+
+  /**
+   * 订阅「服务端操作结果」（world.operation.accepted / world.operation.rejected）。
+   * @param {(evt:object)=>void} fn
+   * @returns {()=>void} 取消订阅
+   */
+  onOperationResult(fn) {
+    if (typeof fn !== "function") return () => {};
+    this._operationListeners.add(fn);
+    return () => { this._operationListeners.delete(fn); };
+  }
+
+  /** 派发一次增量事件。 */
+  _emitDelta(evt) {
+    const payload = { at: Date.now(), ...evt };
+    for (const fn of this._deltaListeners) {
+      try { fn(payload); } catch { /* 订阅者异常不影响仓储 */ }
+    }
+    return payload;
+  }
+
+  /** 派发一次操作结果事件。 */
+  _emitOperationResult(evt) {
+    const payload = { at: Date.now(), ...evt };
+    for (const fn of this._operationListeners) {
+      try { fn(payload); } catch { /* 同上 */ }
+    }
+    return payload;
+  }
+
+  /**
+   * 应用一条服务端权威增量。
+   * 本地仓储（游客模式）没有服务端增量，默认不支持。
+   * @param {object} delta
+   */
+  async applyWorldDelta(delta) { // eslint-disable-line no-unused-vars
+    return repoFail("INVALID_COMMAND", "当前仓储模式不支持服务端增量");
+  }
+
+  /**
+   * 绑定体素世界（远端仓储据此把增量直接写进世界真值）。
+   * @param {object|null} world
+   */
+  attachWorld(world) { // eslint-disable-line no-unused-vars
+    return false;
+  }
+
+  /**
+   * 快照落地确认（增量缓冲的放行闸门）。
+   * 调用方必须在**把快照区块写进世界之后**调用，否则缓冲中的增量
+   * 会先于快照落地，导致新修改被旧快照覆盖（规格 §13）。
+   */
+  commitSnapshot() {
+    return repoOk({ flushed: 0 });
+  }
+
+  /** 当前待确认操作数（调试面板用）。 */
+  get pendingOperationCount() { return 0; }
+
+  /** 快照锚点版本（拉取快照时的 worldRevision）。 */
+  get anchorRevision() { return null; }
 
   /** 派发状态变化。 */
   _emitState(kind, state, detail = {}) {

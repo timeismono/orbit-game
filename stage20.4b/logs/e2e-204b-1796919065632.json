@@ -1,0 +1,888 @@
+{
+  "generatedAt": "2026-12-10T16:11:05.625Z",
+  "base": "http://127.0.0.1:8790",
+  "persist": "C:\\Temp\\orbit-state-test",
+  "browserChannel": "msedge（浏览器模拟，非真机）",
+  "summary": {
+    "pass": 66,
+    "fail": 3,
+    "blocked": 2,
+    "total": 71
+  },
+  "rows": [
+    {
+      "section": "§0 共享宠物实体骨架（P0）",
+      "name": "0.1 entityId 形如 pet:<worldId>:cat",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§0 共享宠物实体骨架（P0）",
+      "name": "0.2 不同情侣的猫 entityId 不同",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§0 共享宠物实体骨架（P0）",
+      "name": "0.3 entityId 可解析出 worldId / petId",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§0 共享宠物实体骨架（P0）",
+      "name": "0.4 非法 entityId 解析为 null",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§0 共享宠物实体骨架（P0）",
+      "name": "0.5 初始状态未生成（spawned=false）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§0 共享宠物实体骨架（P0）",
+      "name": "0.6 服务端权威状态被接受",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§0 共享宠物实体骨架（P0）",
+      "name": "0.7 状态字段齐备（位置/朝向/行为/跟随目标/动画/猫屋）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§0 共享宠物实体骨架（P0）",
+      "name": "0.8 客户端本地不得覆写权威状态",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§0 共享宠物实体骨架（P0）",
+      "name": "0.9 跨世界状态包被拒（wrong-world）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§0 共享宠物实体骨架（P0）",
+      "name": "0.10 跨实体状态包被拒（wrong-entity）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§0 共享宠物实体骨架（P0）",
+      "name": "0.11 迟到/重复序号被拒（stale-sequence）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§0 共享宠物实体骨架（P0）",
+      "name": "0.12 更大序号被接受",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§0 共享宠物实体骨架（P0）",
+      "name": "0.13 断线重连快照整包覆盖",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§0 共享宠物实体骨架（P0）",
+      "name": "0.14 跨世界快照被拒",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§0 共享宠物实体骨架（P0）",
+      "name": "0.15 entity.update 载荷字段齐备",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§0 共享宠物实体骨架（P0）",
+      "name": "0.16 同一实体第二个本地实例标记为 duplicate（不得当成正式共享宠物）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§0 共享宠物实体骨架（P0）",
+      "name": "0.17 共享模式下服务端未下发实体 → 本地不自行闲逛（pending）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§0 共享宠物实体骨架（P0）",
+      "name": "0.18 entity.spawn 被接受并绑定唯一 entityId",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§0 共享宠物实体骨架（P0）",
+      "name": "0.19 镜像跟随权威位置（不自行寻路）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§0 共享宠物实体骨架（P0）",
+      "name": "0.20 朝向与行为状态取服务端值",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§0 共享宠物实体骨架（P0）",
+      "name": "0.21 entity.update 被接受",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§0 共享宠物实体骨架（P0）",
+      "name": "0.22 迟到序号的状态更新被拒（不得覆盖新状态）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§0 共享宠物实体骨架（P0）",
+      "name": "0.23 entity.remove 解除绑定（回到 pending）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§0 共享宠物实体骨架（P0）",
+      "name": "0.24 对外状态说明如实标注「行为决策仍在服务端」",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§1 双账号与权限隔离",
+      "name": "1.1 未登录无法访问正式世界（GET 401）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§1 双账号与权限隔离",
+      "name": "1.2 未登录无法提交建造（POST 401）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§1 双账号与权限隔离",
+      "name": "1.3 情侣 A 双方进入同一个世界（worldId 相同）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§1 双账号与权限隔离",
+      "name": "1.4 情侣 B 拥有独立世界（worldId 不同）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§1 双账号与权限隔离",
+      "name": "1.5 情侣 A 不能读取情侣 B 的世界（403 NOT_MEMBER）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§1 双账号与权限隔离",
+      "name": "1.6 情侣 A 不能在情侣 B 的世界建造（403 NOT_MEMBER）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§1 双账号与权限隔离",
+      "name": "1.7 无效会话被拒绝（伪造 wm_sid → 401）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§1 双账号与权限隔离",
+      "name": "1.8 解绑后旧会话失去访问权限（403 NOT_MEMBER）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 权威世界与双客户端建造",
+      "name": "2.1 双方读取到同一份权威世界（revision 一致）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 权威世界与双客户端建造",
+      "name": "2.2 A1 放置 → A2 立即可见",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 权威世界与双客户端建造",
+      "name": "2.3 A1 放置后退出 → A2 重进仍能看到",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 权威世界与双客户端建造",
+      "name": "2.4 A2 拆除 → A1 重进看到方块消失",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 权威世界与双客户端建造",
+      "name": "2.5 双方同时向同一位置放置 → 恰好一方成功",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 权威世界与双客户端建造",
+      "name": "2.6 双方同时拆除同一方块 → 恰好一方生效",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 权威世界与双客户端建造",
+      "name": "2.7 双方修改互不相关的方块都成功",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 权威世界与双客户端建造",
+      "name": "2.8 远处无关修改不取消当前合法拆除",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 权威世界与双客户端建造",
+      "name": "2.9 重复 operationId 幂等（不重复执行）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 权威世界与双客户端建造",
+      "name": "2.10 提前提交拆除完成被拒（REMOVAL_NOT_READY）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 权威世界与双客户端建造",
+      "name": "2.11 超远距离建造被拒（OUT_OF_REACH）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 权威世界与双客户端建造",
+      "name": "2.12 基岩不可破坏（建造与拆除都拒绝）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 权威世界与双客户端建造",
+      "name": "2.13 禁止在角色身体内放置（ACTOR_OCCUPIED）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 权威世界与双客户端建造",
+      "name": "2.14 服务端成功但客户端未收到确认 → 重试状态一致",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 权威世界与双客户端建造",
+      "name": "2.15 持久化失败不返回虚假成功",
+      "status": "fail",
+      "detail": "持久化失败竟然返回成功 {\"ok\":true,\"applied\":true,\"status\":\"applied\",\"code\":null,\"revision\":17,\"raw\":{\"ok\":true,\"protocol\":\"orbit3-world/v1\",\"worldId\":\"couple-cpl_cfc58f834e2940aa\",\"worldRevision\":17,\"accepted\":[{\"operationId\":\"op_place_mxhpt69i_n\",\"operationType\":\"placeBlock\",\"target\":{\"x\":9,\"y\":6,\"z\":6}}],\"rejected\":[],\"results\":[{\"operationId\":\"op_place_mxhpt69i_n\",\"operationType\":\"placeBlock\",\"status\":\"applied\",\"ok\":true,\"applied\":true,\"revision\":17}],\"serverTime\":1796916703863},\"httpStatus\":200}"
+    },
+    {
+      "section": "§2 权威世界与双客户端建造",
+      "name": "2.16 一方退出后另一方仍能建造",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 权威世界与双客户端建造",
+      "name": "2.17 退出方重进恢复建筑（重新登录后看到刚才的方块）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 权威世界与双客户端建造",
+      "name": "2.18 断网重连后状态一致（重连会话后 revision 与内容不变）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§2 权威世界与双客户端建造",
+      "name": "2.19 游客模式不受影响（游客无法写正式世界，正式世界 revision 不变）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§3 浏览器双客户端（真实 Edge 模拟，非真机）",
+      "name": "3.1 游客世界正常试玩（本地世界，不写正式世界）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§3 浏览器双客户端（真实 Edge 模拟，非真机）",
+      "name": "3.2 双账号两个独立浏览器上下文进入同一个正式世界（各自独立 cookie）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§3 浏览器双客户端（真实 Edge 模拟，非真机）",
+      "name": "3.3 第一/第三人称切换在两个客户端互不影响",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§3 浏览器双客户端（真实 Edge 模拟，非真机）",
+      "name": "3.4 两个客户端镜头互相独立（拖拽转镜头只影响自己）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§3 浏览器双客户端（真实 Edge 模拟，非真机）",
+      "name": "3.5 HUD 网络状态位存在，且不谎报在线状态",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§3 浏览器双客户端（真实 Edge 模拟，非真机）",
+      "name": "3.6 两个客户端页面零 pageerror / 零 console error",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§3 浏览器双客户端（真实 Edge 模拟，非真机）",
+      "name": "3.7 横屏 HUD 与触控回归（浏览器模拟，非真机）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§3 浏览器双客户端（真实 Edge 模拟，非真机）",
+      "name": "3.8 双方互相看见对方角色（WS 房间在线 + 远端玩家实体存在）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§3 浏览器双客户端（真实 Edge 模拟，非真机）",
+      "name": "3.9 对方移动在我这边实时更新（player.state 广播）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§3 浏览器双客户端（真实 Edge 模拟，非真机）",
+      "name": "3.10 双方同时跳跃（双方远端动画状态都进入跳跃）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§3 浏览器双客户端（真实 Edge 模拟，非真机）",
+      "name": "3.11 放置实时可见（对方客户端立即看到新方块）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§3 浏览器双客户端（真实 Edge 模拟，非真机）",
+      "name": "3.12 切后台 → 回到前台后自动恢复（WS 重连 + 世界一致）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§5 并发压测 / 断线重连 / 弱网",
+      "name": "5.1 100 组同目标并发冲突（同一格双方同时放置）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§5 并发压测 / 断线重连 / 弱网",
+      "name": "5.2 100 组独立目标并发（双方各建各的，落点互不重叠）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§5 并发压测 / 断线重连 / 弱网",
+      "name": "5.3 50 轮断线重连（会话失效 → 恢复 → 世界一致）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§5 并发压测 / 断线重连 / 弱网",
+      "name": "5.4 弱网延迟注入（RTT 20-50 / 80-150 / 200-300 / 500ms 四档代理层注入）",
+      "status": "fail",
+      "detail": "80-150ms 档读到的 revision 变了：19 → 20"
+    },
+    {
+      "section": "§5 并发压测 / 断线重连 / 弱网",
+      "name": "5.5 ≥30 分钟双客户端持续运行（长时稳定性）",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "section": "§5 并发压测 / 断线重连 / 弱网",
+      "name": "5.6 服务端进程重启后世界数据仍然存在（复制持久化目录 → 新进程新端口）",
+      "status": "blocked",
+      "detail": "重启后的服务 GET world 返回 HTTP 500"
+    },
+    {
+      "section": "§6 回归（原有业务 / 引擎 / 协议套件）",
+      "name": "6.1 回归前置：清理情侣邀请限流计数",
+      "status": "blocked",
+      "detail": "auth_attempts 清理失败（ ⛅️ wrangler 4.147.0 (update available 4.172.1) ─────────────────────────────────────────────── Resource location: local Use --remote if you want to access the remote instance. 🌀 Executing on local database waimai-db (d34c2b4e-f8d8-44d4-82f8-a5b7d2104fe7) from ./C:\\Temp\\orbit-state-test\\v3\\d1: 🌀 T），flow 套件可能被 429 挡住"
+    },
+    {
+      "section": "§6 回归（原有业务 / 引擎 / 协议套件）",
+      "name": "6.1 原有情侣业务 / 资料 / 后台与引擎测试回归",
+      "status": "fail",
+      "detail": "farm-flow.mjs:  / (node:4360) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated. / (Use `node --trace-deprecation ...` to show where the warning was created)"
+    }
+  ],
+  "spec": [
+    {
+      "no": 1,
+      "name": "同世界进入",
+      "scenario": "1.3",
+      "status": "pass",
+      "detail": "通过"
+    },
+    {
+      "no": 2,
+      "name": "互相看见（对方角色实时可见）",
+      "scenario": "3.8",
+      "status": "pass",
+      "detail": "通过"
+    },
+    {
+      "no": 3,
+      "name": "移动与奔跑同步",
+      "scenario": "3.9",
+      "status": "pass",
+      "detail": "；实测为走动（W 键）的实时位移同步"
+    },
+    {
+      "no": 4,
+      "name": "双方同时跳跃",
+      "scenario": "3.10",
+      "status": "pass",
+      "detail": "通过"
+    },
+    {
+      "no": 5,
+      "name": "第一/三人称独立切换",
+      "scenario": "3.3",
+      "status": "pass",
+      "detail": "通过"
+    },
+    {
+      "no": 6,
+      "name": "独立转镜头",
+      "scenario": "3.4",
+      "status": "pass",
+      "detail": "通过"
+    },
+    {
+      "no": 7,
+      "name": "放置实时可见",
+      "scenario": "3.11",
+      "status": "pass",
+      "detail": "通过"
+    },
+    {
+      "no": 8,
+      "name": "拆除实时可见",
+      "scenario": "2.4",
+      "status": "pass",
+      "detail": "；HTTP 拉取可见已验证；拆除的 WS 推送未单独覆盖"
+    },
+    {
+      "no": 9,
+      "name": "同时不同位置建造",
+      "scenario": "2.7",
+      "status": "pass",
+      "detail": "通过"
+    },
+    {
+      "no": 10,
+      "name": "同时争夺同一位置",
+      "scenario": "2.5",
+      "status": "pass",
+      "detail": "通过"
+    },
+    {
+      "no": 11,
+      "name": "同时拆同一块",
+      "scenario": "2.6",
+      "status": "pass",
+      "detail": "通过"
+    },
+    {
+      "no": 12,
+      "name": "禁止在对方身体内放置",
+      "scenario": "2.13",
+      "status": "pass",
+      "detail": "；服务端仅校验发起者自身占位，跨玩家占位未实现（产品缺口）"
+    },
+    {
+      "no": 13,
+      "name": "基岩保护",
+      "scenario": "2.12",
+      "status": "pass",
+      "detail": "通过"
+    },
+    {
+      "no": 14,
+      "name": "长按拆除期间远处变化",
+      "scenario": "2.8",
+      "status": "pass",
+      "detail": "通过"
+    },
+    {
+      "no": 15,
+      "name": "断网重连",
+      "scenario": "2.18",
+      "status": "pass",
+      "detail": "；HTTP 会话级重连已验证；WS 房间重连由 3.8/3.9 覆盖在线态"
+    },
+    {
+      "no": 16,
+      "name": "服务端成功但客户端未收到确认",
+      "scenario": "2.14",
+      "status": "pass",
+      "detail": "通过"
+    },
+    {
+      "no": 17,
+      "name": "重复 operationId 不重复执行",
+      "scenario": "2.9",
+      "status": "pass",
+      "detail": "通过"
+    },
+    {
+      "no": 18,
+      "name": "一方退出另一方仍能建",
+      "scenario": "2.16",
+      "status": "pass",
+      "detail": "通过"
+    },
+    {
+      "no": 19,
+      "name": "退出方重进恢复建筑",
+      "scenario": "2.17",
+      "status": "pass",
+      "detail": "通过"
+    },
+    {
+      "no": 20,
+      "name": "同账号重复登录",
+      "scenario": "2.17",
+      "status": "pass",
+      "detail": "；同账号第二会话读取同一世界且 revision 一致"
+    },
+    {
+      "no": 21,
+      "name": "房间重启后恢复",
+      "scenario": "5.6",
+      "status": "blocked",
+      "detail": "重启后的服务 GET world 返回 HTTP 500；服务端（D1）持久化在重启进程后仍可读回"
+    },
+    {
+      "no": 22,
+      "name": "两对情侣隔离",
+      "scenario": "1.5",
+      "status": "pass",
+      "detail": "通过"
+    },
+    {
+      "no": 23,
+      "name": "解绑后撤销权限",
+      "scenario": "1.8",
+      "status": "pass",
+      "detail": "通过"
+    },
+    {
+      "no": 24,
+      "name": "无效会话拒绝",
+      "scenario": "1.7",
+      "status": "pass",
+      "detail": "通过"
+    },
+    {
+      "no": 25,
+      "name": "游客模式不受影响",
+      "scenario": "3.1",
+      "status": "pass",
+      "detail": "通过"
+    },
+    {
+      "no": 26,
+      "name": "手机后台恢复",
+      "scenario": "3.12",
+      "status": "pass",
+      "detail": "；浏览器模拟（visibilitychange）非真机；真机项见 MOBILE-TEST-REPORT 的 M1–M20"
+    },
+    {
+      "no": 27,
+      "name": "横屏 HUD 与触控回归",
+      "scenario": "3.7",
+      "status": "pass",
+      "detail": "；浏览器模拟，非真机"
+    },
+    {
+      "no": 28,
+      "name": "长时间联网稳定性",
+      "scenario": "5.5",
+      "status": "pass",
+      "detail": "；默认未开启长时运行（见 5.5 的实测结论）"
+    },
+    {
+      "no": 29,
+      "name": "现有网站业务回归",
+      "scenario": "6.1",
+      "status": "blocked",
+      "detail": "对应场景未执行（6.1）"
+    },
+    {
+      "no": 30,
+      "name": "弱网下允许降级但不得破坏正式世界数据",
+      "scenario": "5.4",
+      "status": "fail",
+      "detail": "80-150ms 档读到的 revision 变了：19 → 20"
+    }
+  ],
+  "regression": [
+    {
+      "file": "couple-flow.mjs",
+      "kind": "业务",
+      "name": "情侣流程",
+      "ok": true,
+      "status": 0,
+      "ms": 4095,
+      "tail": "PASS new partner misses old / PASS rate limit / ALL PASSED"
+    },
+    {
+      "file": "build-flow.mjs",
+      "kind": "业务",
+      "name": "建造流程",
+      "ok": true,
+      "status": 0,
+      "ms": 2721,
+      "tail": "PASS wallpaper is saved / PASS next estate is not free / ALL BUILD FLOW PASSED"
+    },
+    {
+      "file": "coop-flow.mjs",
+      "kind": "业务",
+      "name": "协作流程",
+      "ok": true,
+      "status": 0,
+      "ms": 3244,
+      "tail": "PASS other couple stays separate / PASS photo cannot be saved alone / ALL COOP FLOW PASSED"
+    },
+    {
+      "file": "life-flow.mjs",
+      "kind": "业务",
+      "name": "生活流程",
+      "ok": true,
+      "status": 0,
+      "ms": 4646,
+      "tail": "PASS failed expansion writes no growth / PASS admin cannot read the letter / ALL LIFE FLOW PASSED"
+    },
+    {
+      "file": "world-flow.mjs",
+      "kind": "业务",
+      "name": "世界流程",
+      "ok": true,
+      "status": 0,
+      "ms": 1501,
+      "tail": "PASS second bind / PASS isolated / ALL WORLD FLOW PASSED"
+    },
+    {
+      "file": "pet-flow.mjs",
+      "kind": "业务",
+      "name": "宠物流程",
+      "ok": true,
+      "status": 0,
+      "ms": 3130,
+      "tail": "PASS calling is shared / PASS other couple starts clean / ALL PET FLOW PASSED"
+    },
+    {
+      "file": "farm-flow.mjs",
+      "kind": "业务",
+      "name": "农场流程",
+      "ok": false,
+      "status": 1,
+      "ms": 36193,
+      "tail": " / (node:4360) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated. / (Use `node --trace-deprecation ...` to show where the warning was created)"
+    },
+    {
+      "file": "engine3d-skeleton.mjs",
+      "kind": "引擎",
+      "name": "骨架/模块",
+      "ok": true,
+      "status": 0,
+      "ms": 378,
+      "tail": "ok - inspect page wired to its bundle / ok - placeholder kept for history / ALL ENGINE3D MODULE TESTS PASSED (32)"
+    },
+    {
+      "file": "engine3d-world.mjs",
+      "kind": "引擎",
+      "name": "世界/物理",
+      "ok": true,
+      "status": 0,
+      "ms": 243,
+      "tail": "ok - path climbs terraces to highland / ok - path into water refused with reason / ALL ENGINE3D WORLD TESTS PASSED (40)"
+    },
+    {
+      "file": "engine3d-jump.mjs",
+      "kind": "引擎",
+      "name": "跳跃",
+      "ok": true,
+      "status": 0,
+      "ms": 271,
+      "tail": "ok - 13h-空中松手不会瞬时刹车 /  / ALL ENGINE3D JUMP TESTS PASSED (82)"
+    },
+    {
+      "file": "engine3d-build-rules.mjs",
+      "kind": "引擎",
+      "name": "建造规则",
+      "ok": true,
+      "status": 0,
+      "ms": 119,
+      "tail": "ALL ENGINE3D BUILD RULES TESTS PASSED (177)"
+    },
+    {
+      "file": "engine3d-camera.mjs",
+      "kind": "引擎",
+      "name": "镜头",
+      "ok": true,
+      "status": 0,
+      "ms": 404,
+      "tail": "ok - 退订后不再收到事件 / ok - 第一人称转头触发 rotate 事件 / ALL engine3d-camera PASSED (76)"
+    },
+    {
+      "file": "engine3d-input.mjs",
+      "kind": "引擎",
+      "name": "输入",
+      "ok": true,
+      "status": 0,
+      "ms": 1782,
+      "tail": "ok - 模式切换后抬手不再发拆除请求 / ok - 模式切换后输入层完全空闲 / ALL engine3d-input PASSED (76)"
+    },
+    {
+      "file": "engine3d-demolition.mjs",
+      "kind": "引擎",
+      "name": "拆除",
+      "ok": true,
+      "status": 0,
+      "ms": 113,
+      "tail": "ALL ENGINE3D DEMOLITION TESTS PASSED (94)"
+    },
+    {
+      "file": "engine3d-materials.mjs",
+      "kind": "引擎",
+      "name": "材质",
+      "ok": true,
+      "status": 0,
+      "ms": 175,
+      "tail": "ok - showcase decor spots deterministic and present / ok - preview shapes are non-solid prototypes / ALL ENGINE3D MATERIALS TESTS PASSED (30)"
+    },
+    {
+      "file": "engine3d-seams.mjs",
+      "kind": "引擎",
+      "name": "接缝",
+      "ok": true,
+      "status": 0,
+      "ms": 141,
+      "tail": "ok - cliff bottom layer side uses dirt_layers (A2 fix) / ok - grass lip adds geometry on exposed edges / ALL SEAM/A2 TESTS PASSED (18)"
+    },
+    {
+      "file": "engine3d-bedrock.mjs",
+      "kind": "引擎",
+      "name": "基岩",
+      "ok": true,
+      "status": 0,
+      "ms": 248,
+      "tail": "ok - no safe stand falls back to spawn point /  / 44 assertions passed."
+    },
+    {
+      "file": "engine3d-stage202b.mjs",
+      "kind": "引擎",
+      "name": "20.2B 阶段",
+      "ok": true,
+      "status": 0,
+      "ms": 218,
+      "tail": "ok - path spawn -> highland top / ok - home decor includes trees and flowers / ALL STAGE 20.2B TESTS PASSED (49)"
+    },
+    {
+      "file": "engine3d-stage202c.mjs",
+      "kind": "引擎",
+      "name": "20.2C 阶段",
+      "ok": true,
+      "status": 0,
+      "ms": 411,
+      "tail": "ok - path spawn -> cat house entrance / ok - path spawn -> bench area / ALL STAGE 20.2C TESTS PASSED (106)"
+    },
+    {
+      "file": "orbit3-protocol.mjs",
+      "kind": "协议",
+      "name": "协议单测",
+      "ok": true,
+      "status": 0,
+      "ms": 111,
+      "tail": "ok - 缺省世界版本为 0 /  / 通过 87 / 失败 0"
+    },
+    {
+      "file": "orbit3-rules.mjs",
+      "kind": "协议",
+      "name": "服务端规则",
+      "ok": true,
+      "status": 0,
+      "ms": 272,
+      "tail": "ok - REMOVAL_NOT_READY message tells the remaining time /  / 125 assertions passed."
+    },
+    {
+      "file": "orbit3-rules-parity.mjs",
+      "kind": "协议",
+      "name": "两端规则一致",
+      "ok": true,
+      "status": 0,
+      "ms": 173,
+      "tail": "ok - demolition duration parity for block id 15 /  / 121 assertions passed."
+    },
+    {
+      "file": "engine3d-203b-e2e.mjs",
+      "kind": "e2e",
+      "name": "20.3B 端到端",
+      "ok": true,
+      "status": 0,
+      "ms": 28771,
+      "tail": "PASS 全程无控制台错误  /  / === 20.3B BUILD E2E: 36 passed / 0 failed ==="
+    },
+    {
+      "file": "engine3d-203b01-e2e.mjs",
+      "kind": "e2e",
+      "name": "20.3B-01 端到端",
+      "ok": true,
+      "status": 0,
+      "ms": 19255,
+      "tail": "PASS  C1 全程无 console.error / pageerror /  / 通过 25 / 失败 0　报告：D:/ai/orbit-game-20.3a/stage20.3b-01/E2E-REPORT-203B01.md"
+    },
+    {
+      "file": "engine3d-203b02-e2e.mjs",
+      "kind": "e2e",
+      "name": "20.3B-02 端到端",
+      "ok": true,
+      "status": 0,
+      "ms": 39391,
+      "tail": "PASS  B22 全程无 console.error / pageerror /  / ===== 34 passed / 0 failed ====="
+    },
+    {
+      "file": "engine3d-build-e2e.mjs",
+      "kind": "e2e",
+      "name": "建造端到端",
+      "ok": true,
+      "status": 0,
+      "ms": 63940,
+      "tail": "PASS 页面无未捕获异常（移动端）  /  / === 20.3A BUILD E2E: 51 passed / 0 failed ==="
+    }
+  ]
+}

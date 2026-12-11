@@ -1,0 +1,141 @@
+{
+  "generatedAt": "2026-12-09T11:32:12.330Z",
+  "base": "http://127.0.0.1:8788",
+  "persist": "C:\\Temp\\orbit-state-test",
+  "flavor": "protocol",
+  "flavorProbes": [
+    {
+      "flavor": "protocol",
+      "status": 200,
+      "code": null,
+      "ok": true
+    }
+  ],
+  "worlds": [
+    {
+      "couple": "A",
+      "worldId": "couple-cpl_da06b800d3dc4f8f",
+      "actorA": {
+        "x": 8,
+        "y": 8,
+        "z": 8
+      },
+      "actorB": {
+        "x": 9,
+        "y": 8,
+        "z": 8
+      },
+      "gap": null,
+      "commonTargets": 244,
+      "targetsA": 254,
+      "targetsB": 260,
+      "primed": {
+        "a": [
+          "BEDROCK_LOCKED",
+          "BEDROCK_LOCKED"
+        ],
+        "b": [
+          "BEDROCK_LOCKED",
+          "BEDROCK_LOCKED"
+        ]
+      }
+    },
+    {
+      "couple": "B",
+      "worldId": "couple-cpl_f7d806c07df8485a",
+      "actorA": {
+        "x": 2,
+        "y": 6,
+        "z": 1
+      },
+      "actorB": {
+        "x": 8,
+        "y": 5,
+        "z": 1
+      },
+      "gap": 6,
+      "commonTargets": 0,
+      "targetsA": 145,
+      "targetsB": 129,
+      "primed": {
+        "a": [
+          "TELEPORT",
+          "BEDROCK_LOCKED"
+        ],
+        "b": [
+          "TELEPORT",
+          "BEDROCK_LOCKED"
+        ]
+      }
+    },
+    {
+      "couple": "C",
+      "worldId": "couple-cpl_2e038960f11d4f40",
+      "actorA": {
+        "x": 8,
+        "y": 8,
+        "z": 8
+      },
+      "actorB": {
+        "x": 9,
+        "y": 8,
+        "z": 8
+      },
+      "gap": null,
+      "commonTargets": 245,
+      "targetsA": 255,
+      "targetsB": 261,
+      "primed": {
+        "a": [
+          "BEDROCK_LOCKED",
+          "BEDROCK_LOCKED"
+        ],
+        "b": [
+          "BEDROCK_LOCKED",
+          "BEDROCK_LOCKED"
+        ]
+      }
+    }
+  ],
+  "iterations": {
+    "sameTarget": 100,
+    "independent": 100,
+    "idempotent": 50
+  },
+  "freshWorlds": [],
+  "counts": {
+    "sameTarget": {
+      "iterations": 100,
+      "oneWinner": 100,
+      "bothOk": 0,
+      "bothRejected": 0,
+      "other": 0,
+      "noTarget": 0,
+      "skipped": 0
+    },
+    "independent": {
+      "iterations": 100,
+      "bothOk": 100,
+      "oneConflict": 0,
+      "bothRejected": 0,
+      "other": 0,
+      "noTarget": 0,
+      "skipped": 0
+    },
+    "idempotent": {
+      "iterations": 50,
+      "submitted": 50,
+      "duplicateHit": 50,
+      "rejected": 0,
+      "revisionAdvanced": 0,
+      "noTarget": 0,
+      "skipped": 0
+    }
+  },
+  "summary": {
+    "pass": 4,
+    "fail": 0,
+    "blocked": 0,
+    "total": 4
+  }
+}

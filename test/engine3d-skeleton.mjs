@@ -34,7 +34,8 @@ const IMPLEMENTED_201 = new Set([
   "camera", "character", "interaction", "persistence", "assets", "ui"
 ]);
 // 20.3A：自由建造为真实实现（building 不再是骨架）
-const STILL_SKELETON = new Set(["inventory", "multiplayer", "simulation"]);
+// 20.4B：多人联机为真实实现（multiplayer 不再是骨架）
+const STILL_SKELETON = new Set(["inventory", "simulation"]);
 
 let passed = 0;
 function ok(name, cond) {
@@ -76,6 +77,8 @@ ok("20.3A modules declare their build stage",
   [...ADVANCED_203A].every(([n, stage]) => metas.get(n).stage === stage));
 ok("untouched modules honestly remain 20.0-skeleton",
   [...STILL_SKELETON].every((n) => metas.get(n).stage === "20.0-skeleton"));
+ok("multiplayer declares its 20.4B stage",
+  metas.get("multiplayer").stage === "20.4B");
 
 // 依赖声明合法且无环（DFS 三色标记）
 {
@@ -108,8 +111,12 @@ ok("building is a real implementation at 20.3A",
   building.BUILD_TOOL.PLACE === "place" &&
   typeof building.createBuildCommand === "function" &&
   !/NOT_IMPLEMENTED/.test(metas.get("building").text));
-assert.throws(() => multiplayer.joinSession({ coupleId: "x" }), (err) => err.code === "NOT_IMPLEMENTED");
-ok("multiplayer still throws NOT_IMPLEMENTED (未开放)", true);
+// 20.4B：multiplayer 已从骨架升级为真实实现（真实协议 + 会话 + 远端
+// 玩家），不再抛 NOT_IMPLEMENTED。
+ok("multiplayer is a real implementation at 20.4B",
+  typeof multiplayer.MultiplayerSession === "function" &&
+  typeof multiplayer.joinSession === "function" &&
+  !/NOT_IMPLEMENTED/.test(metas.get("multiplayer").text));
 
 // 纯逻辑基础行为
 ok("voxel chunkKey is stable", voxel.chunkKey({ x: 1, y: 2, z: 3 }) === "1,2,3" && voxel.CHUNK_SIZE === 16);

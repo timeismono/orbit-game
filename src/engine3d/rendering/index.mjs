@@ -229,6 +229,23 @@ export class GameRenderer {
     this.chunkMeshes.delete(key);
   }
 
+  /**
+   * 20.4B-3：区块数据被服务端权威仓储回收时释放对应网格。
+   *
+   * 数据层回收（provider.pruneChunks → world.onChunkEvicted）与渲染层是
+   * 两套生命周期：不释放就会留下「幽灵网格」（数据没了、网格还在）。
+   *
+   * @param {{x:number,y:number,z:number}} coord 区块坐标
+   * @returns {boolean} 是否真的释放了网格
+   */
+  releaseChunk(coord) {
+    if (!coord) return false;
+    const key = chunkKey(coord);
+    if (!this.chunkMeshes.has(key)) return false;
+    this._removeChunkMeshes(key);
+    return true;
+  }
+
   setSize(width, height) {
     this.renderer.setSize(width, height, false);
   }

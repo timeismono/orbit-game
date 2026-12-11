@@ -1,0 +1,107 @@
+{
+  "recordedAt": "2026-12-09T13:32:08.191Z",
+  "base": "http://127.0.0.1:8788",
+  "browser": "system Edge (channel msedge), headless=true",
+  "coupleId": "cpl_6383b222f7834b12",
+  "note": "浏览器模拟 / 非真机；两段录像各记录该客户端在前台时的操作段",
+  "observations": [
+    {
+      "name": "双方进入同一个世界",
+      "ok": true,
+      "detail": "couple-cpl_6383b222f7834b12 / couple-cpl_6383b222f7834b12"
+    },
+    {
+      "name": "双方各自看到 1 个远端角色",
+      "ok": true,
+      "detail": "A1=1 A2=1"
+    },
+    {
+      "name": "A2 实时看到 A1 的位置变化",
+      "ok": false,
+      "detail": "before={\"nickname\":\"压测甲一\",\"playerId\":\"p_u_f108c76091974297\",\"x\":5.5,\"y\":5,\"z\":25.5} after={\"nickname\":\"压测甲一\",\"playerId\":\"p_u_f108c76091974297\",\"x\":5.626896673724823,\"y\":5,\"z\":25.3474866}"
+    },
+    {
+      "name": "A1 实时看到 A2 的位置变化",
+      "ok": false,
+      "detail": "before={\"nickname\":\"压测甲二\",\"playerId\":\"p_u_69f2897444144fdb\",\"x\":5.5,\"y\":5,\"z\":25.5} after={\"nickname\":\"压测甲二\",\"playerId\":\"p_u_69f2897444144fdb\",\"x\":5.5,\"y\":5,\"z\":25.5}"
+    },
+    {
+      "name": "找到可放置的目标格",
+      "ok": true,
+      "detail": "{\"x\":12,\"y\":5,\"z\":15,\"dist\":1.74}"
+    },
+    {
+      "name": "A1 放置方块成功（服务端确认后落地）",
+      "ok": false,
+      "detail": "{\"value\":0,\"err\":null,\"pending\":1}"
+    },
+    {
+      "name": "A2 实时看到 A1 放的方块",
+      "ok": false,
+      "detail": "cell={\"x\":12,\"y\":5,\"z\":15,\"dist\":1.74} seen=0"
+    },
+    {
+      "name": "两端零页面错误",
+      "ok": false,
+      "detail": "A1=console: Failed to load resource: the server responded with a status of 500 (Internal Server Error) | console: Failed to load resource: the server responded with a status of 500 (Internal Server Error) | console: Failed to load resource: the server responded with a status of 500 (Internal Server Error) A2=console: Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+    }
+  ],
+  "videos": [
+    "204b-dual-a1.webm",
+    "204b-dual-a2.webm"
+  ],
+  "final": {
+    "a1": {
+      "state": "online",
+      "worldId": "couple-cpl_6383b222f7834b12",
+      "actor": {
+        "x": 10.771769411819909,
+        "y": 5,
+        "z": 15.33753450162769
+      },
+      "remoteCount": 1,
+      "remotes": [
+        {
+          "nickname": "压测甲二",
+          "playerId": "p_u_69f2897444144fdb",
+          "x": 5.5,
+          "y": 5,
+          "z": 25.5
+        }
+      ],
+      "partnerText": "压测甲二 · 在线 · 同世界 · 11.4m",
+      "netText": "正在保存…"
+    },
+    "a2": {
+      "state": "online",
+      "worldId": "couple-cpl_6383b222f7834b12",
+      "actor": {
+        "x": 10.806439846586061,
+        "y": 5,
+        "z": 15.301631944128758
+      },
+      "remoteCount": 1,
+      "remotes": [
+        {
+          "nickname": "压测甲一",
+          "playerId": "p_u_f108c76091974297",
+          "x": 10.771769411819909,
+          "y": 5,
+          "z": 15.33753450162769
+        }
+      ],
+      "partnerText": "压测甲一 · 在线 · 同世界 · 0m",
+      "netText": "情侣共享世界"
+    }
+  },
+  "errors": {
+    "a1": [
+      "console: Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+      "console: Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+      "console: Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+    ],
+    "a2": [
+      "console: Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+    ]
+  }
+}

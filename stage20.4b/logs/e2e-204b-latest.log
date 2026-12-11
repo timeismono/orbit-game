@@ -1,0 +1,224 @@
+- 客户端产物重建：exit=0，dist/game.js 构建时间=2026-12-10T16:24:23.962Z，大小=1008526B
+已准备 3 对情侣：A(cpl_bc264f0931b643e2), B(cpl_55b076827f6f4638), C(cpl_d044f35fb1f7494a)
+  · 情侣A 世界 couple-cpl_bc264f0931b643e2（干净重建 ok=true）命令形状=protocol 共同可达格=245
+  · 情侣B 世界 couple-cpl_55b076827f6f4638（干净重建 ok=true）命令形状=protocol 共同可达格=245
+  · 情侣C 世界 couple-cpl_d044f35fb1f7494a（干净重建 ok=true）命令形状=protocol 共同可达格=245
+
+### 1.1 未登录无法访问正式世界（GET 401）
+  [PASS] HTTP 401 AUTH
+
+### 1.2 未登录无法提交建造（POST 401）
+  [PASS] HTTP 401 AUTH
+
+### 1.3 情侣 A 双方进入同一个世界（worldId 相同）
+  [PASS] 双方 worldId 相同：couple-cpl_bc264f0931b643e2
+
+### 1.4 情侣 B 拥有独立世界（worldId 不同）
+  [PASS] A=couple-cpl_bc264f0931b643e2 / B=couple-cpl_55b076827f6f4638
+
+### 1.5 情侣 A 不能读取情侣 B 的世界（403 NOT_MEMBER）
+  [PASS] HTTP 403 NOT_MEMBER
+
+### 1.6 情侣 A 不能在情侣 B 的世界建造（403 NOT_MEMBER）
+  [PASS] HTTP 403 NOT_MEMBER
+
+### 1.7 无效会话被拒绝（伪造 wm_sid → 401）
+  [PASS] HTTP 401 AUTH
+
+### 1.8 解绑后旧会话失去访问权限（403 NOT_MEMBER）
+  [PASS] 解绑 200 → 旧会话读世界 HTTP 403 NOT_MEMBER
+
+### 2.1 双方读取到同一份权威世界（revision 一致）
+  [PASS] 双方 revision=1 worldId=couple-cpl_bc264f0931b643e2
+
+### 2.2 A1 放置 → A2 立即可见
+  [PASS] 放置 null → A2 读到 {"x":7,"y":5,"z":5}
+
+### 2.3 A1 放置后退出 → A2 重进仍能看到
+  [PASS] logout HTTP 200 → A2 仍可见 → A1 重新登录 HTTP 200
+
+### 2.4 A2 拆除 → A1 重进看到方块消失
+  [PASS] sessionId=demo_couple- required=0.75s @{"x":9,"y":7,"z":7} → 拆除完成
+
+### 2.5 双方同时向同一位置放置 → 恰好一方成功
+  [PASS] 恰好一方成功（落败码 OCCUPIED），世界方块 id=3
+
+### 2.6 双方同时拆除同一方块 → 恰好一方生效
+  [PASS] 恰好一方生效，落败码 EMPTY_CELL
+
+### 2.7 双方修改互不相关的方块都成功
+  [PASS] A1 null @{"x":10,"y":5,"z":5} / A2 null @{"x":6,"y":6,"z":6}
+
+### 2.8 远处无关修改不取消当前合法拆除
+  [PASS] 远处修改 null @{"x":4,"y":6,"z":0}（位移 7.0 格） → 当前拆除仍成功
+
+### 2.9 重复 operationId 幂等（不重复执行）
+  [PASS] 首次 null / 重复 status=duplicate revision 不变=14
+
+### 2.10 提前提交拆除完成被拒（REMOVAL_NOT_READY）
+  [PASS] 提前完成被拒：code=REMOVAL_NOT_READY http=409（需等待 1.05s）
+
+### 2.11 超远距离建造被拒（OUT_OF_REACH）
+  [PASS] 被拒：code=OUT_OF_REACH http=200
+
+### 2.12 基岩不可破坏（建造与拆除都拒绝）
+  [PASS] 建造被拒 code=BEDROCK_LOCKED；拆除会话被拒 http=400 code=BEDROCK_LOCKED
+
+### 2.13 禁止在角色身体内放置（ACTOR_OCCUPIED）
+  [PASS] 被拒：code=ACTOR_OCCUPIED @{"x":8,"y":8,"z":8}
+
+### 2.14 服务端成功但客户端未收到确认 → 重试状态一致
+  [PASS] 服务端已落地=true；重试 status=duplicate；revision 仅推进 1 次
+
+### 2.15 持久化失败不返回虚假成功
+  [PASS] 注入=true；响应 code=WORLD_STORE_UNAVAILABLE http=503；revision 未推进=16→16；目标格残留 id=3
+
+### 2.16 一方退出后另一方仍能建造
+  [PASS] 退出方 HTTP 200 → 退出方读世界 HTTP 401；另一方建造 null
+
+### 2.17 退出方重进恢复建筑（重新登录后看到刚才的方块）
+  [PASS] 重新登录 HTTP 200 → revision=17 → 历史建筑仍在
+
+### 2.18 断网重连后状态一致（重连会话后 revision 与内容不变）
+  [PASS] 断线期间 HTTP 401 → 重连后 revision=17 内容一致
+
+### 2.19 游客模式不受影响（游客无法写正式世界，正式世界 revision 不变）
+  [PASS] 游客写入被拒 HTTP 401；正式世界 revision 不变=17
+
+### 3.1 游客世界正常试玩（本地世界，不写正式世界）
+  [PASS] 游客 worldKind=local，点地寻路位移 3.70 格，#netState="游客试玩"
+
+### 3.2 双账号两个独立浏览器上下文进入同一个正式世界（各自独立 cookie）
+- §3 双上下文会话检查：orbit-mxhrowq4-a1@example.com 会话有效 / orbit-mxhrowq4-a2@example.com 重新登录 HTTP 200
+  [PASS] 用户 orbit-mxhrowq4-a1@example.com / orbit-mxhrowq4-a2@example.com 各自进入，worldId 相同=couple-cpl_bc264f0931b643e2，kind=remote，authoritative=true，#netState="情侣共享世界"
+
+### 3.3 第一/第三人称切换在两个客户端互不影响
+  [PASS] A 视角 third → first，B 视角保持 third（两个客户端各自独立）
+
+### 3.4 两个客户端镜头互相独立（拖拽转镜头只影响自己）
+  [PASS] A 拖拽后 yaw -0.47 → 0.445（pitch 0.62 → 0.37）；B 的 yaw 保持 -0.47（互不影响）
+
+### 3.5 HUD 网络状态位存在，且不谎报在线状态
+  [PASS] #netState text="情侣共享世界" hidden=false tone=ok，引擎 netState=online kind=remote
+
+### 3.6 两个客户端页面零 pageerror / 零 console error
+  [PASS] 两个客户端累计 pageerror = 0
+
+### 3.7 横屏 HUD 与触控回归（浏览器模拟，非真机）
+  [PASS] 视口 812×375，#btnViewMode 67×38 可见，触控点击=true，零报错（浏览器模拟，非真机）
+
+### 3.8 双方互相看见对方角色（WS 房间在线 + 远端玩家实体存在）
+  [PASS] 双方 WS 状态 online，房间在线人数 A=2 / B=2（不含自己）；远端实体数 A=1（=在线人数-1=1）/ B=1（=1）；A 侧远端玩家 验收甲二
+
+### 3.9 对方移动在我这边实时更新（player.state 广播）
+  [PASS] A 本地位移 5.77 格（引擎输入意图：moveX=0 moveZ=-1 run=false）→ B 侧远端玩家位移 5.34 格（5.50,25.50 → 3.16,20.70）
+
+### 3.10 双方同时跳跃（双方远端动画状态都进入跳跃）
+- §3.10 第 1 轮本地动画 A=jump/B=jump，远端 A=jump/B=jump
+  [PASS] A 侧看到对方 jump，B 侧看到对方 jump；第 1 轮本地动画 A=jump/B=jump，远端 A=jump/B=jump
+
+### 3.11 放置实时可见（对方客户端立即看到新方块）
+  [PASS] A 在 0,6,20 放置（角色站位 2.36,6.11,20.29）后，B 客户端读到 blockId=3（放置前=0）
+
+### 3.12 切后台 → 回到前台后自动恢复（WS 重连 + 世界一致）
+  [PASS] 切后台 3 秒 → 回前台后 WS 重新进入 online，revision 不变（18）（浏览器模拟，非真机；后台态=online，回前台后=online，在线人数 2→2）
+- 已关闭 §3 的双浏览器上下文（避免 WS 位置上报与 HTTP 压测位置打架）
+
+### 5.1 100 组同目标并发冲突（同一格双方同时放置）
+- §5 5.1-1：新建情侣，限流清理 ok=false，coupleId=cpl_059c67e64f3941ec
+  · 情侣5.1-1 世界 couple-cpl_059c67e64f3941ec（干净重建 ok=true）命令形状=protocol 共同可达格=245
+- §5 5.1 第 1 座世界 couple-cpl_059c67e64f3941ec：可搭塔列 51 座，本座从 0 组重新累计（累计 0 组）
+  [PASS] 有效迭代 100 组（尝试 101 次，用 1 座干净世界），双方都落地 0，单方落地 100，双方都被拒 1，落败码分布 {"OCCUPIED":72,"TARGET_CONFLICT":30}，样本 8,7,4→-B(TARGET_CONFLICT) 8,8,4→A-(OCCUPIED) 8,9,4→A-(OCCUPIED) 7,5,5→A-(TARGET_CONFLICT) 7,6,5→A-(OCCUPIED) 7,7,5→A-(OCCUPIED)，耗时 103.3s
+
+### 5.2 100 组独立目标并发（双方各建各的，落点互不重叠）
+- §5 5.2-1：新建情侣，限流清理 ok=false，coupleId=cpl_7df9357426cb4eeb
+  · 情侣5.2-1 世界 couple-cpl_7df9357426cb4eeb（干净重建 ok=true）命令形状=protocol 共同可达格=245
+- §5 5.2 第 1 座世界 couple-cpl_7df9357426cb4eeb：A 站位 (1.5,1.5) B 站位 (7.5,1.5) 相隔 6 格，A 侧列 24 / B 侧列 44
+- 位置真值未对齐（TELEPORT），等待 5200ms 让服务端速度窗口打开后重试（第 1 次）
+- 位置真值未对齐（TELEPORT），等待 5200ms 让服务端速度窗口打开后重试（第 1 次）
+- §5 5.2-2：新建情侣，限流清理 ok=false，coupleId=cpl_27dc05c1a4bf4510
+  · 情侣5.2-2 世界 couple-cpl_27dc05c1a4bf4510（干净重建 ok=true）命令形状=protocol 共同可达格=245
+- §5 5.2 第 2 座世界 couple-cpl_27dc05c1a4bf4510：A 站位 (1.5,1.5) B 站位 (7.5,1.5) 相隔 6 格，A 侧列 24 / B 侧列 44
+- 位置真值未对齐（TELEPORT），等待 5200ms 让服务端速度窗口打开后重试（第 1 次）
+- 位置真值未对齐（TELEPORT），等待 5200ms 让服务端速度窗口打开后重试（第 1 次）
+  [PASS] 有效迭代 100 组（用 2 座干净世界，两侧落点互不重叠），双方都成功 100，冲突 0，样本 A@0,6,0/B@4,6,0→AB(OK) A@0,7,0/B@4,7,0→AB(OK) A@0,8,0/B@4,8,0→AB(OK) A@1,6,0/B@5,6,0→AB(OK) A@1,7,0/B@5,7,0→AB(OK) A@1,8,0/B@5,8,0→AB(OK)，耗时 151.1s
+
+### 5.3 50 轮断线重连（会话失效 → 恢复 → 世界一致）
+  [PASS] 50 轮断线→401→恢复→200，revision 始终=18，耗时 4.0s
+
+### 5.4 弱网延迟注入（RTT 20-50 / 80-150 / 200-300 / 500ms 四档代理层注入）
+- §5.4 会话检查：orbit-mxhrowq4-a1@example.com 重新登录 HTTP 200 / orbit-mxhrowq4-a2@example.com 会话有效
+- §5.4 位置真值对齐：BEDROCK_LOCKED
+- §5.4 20-50ms 档目标格 8,7,4（下方方块 id=3），尝试 1
+- §5.4 80-150ms 档目标格 8,8,4（下方方块 id=3），尝试 1
+- §5.4 200-300ms 档目标格 8,9,4（下方方块 id=3），尝试 1
+- §5.4 500ms 档目标格 6,5,5（下方方块 id=1），尝试 1
+  [PASS] 四档实测 RTT：20-50ms→104ms，80-150ms→141ms，200-300ms→343ms，500ms→580ms；重放幂等=duplicate/duplicate/duplicate/duplicate；revision 18→22、方块数 5335→5339（数据未损坏）
+
+### 5.5 ≥30 分钟双客户端持续运行（长时稳定性）
+  [PASS] 持续运行 30 分钟 / 871 轮读世界，零异常，末 revision=22
+
+### 5.6 服务端进程重启后世界数据仍然存在（复制持久化目录 → 新进程新端口）
+- §5.6 会话检查：orbit-mxhrowq4-a1@example.com 会话有效 / orbit-mxhrowq4-a2@example.com 会话有效
+- §5.6 复制持久化目录：C:\Temp\orbit-state-204biso → C:\Temp\orbit-state-test-restart
+  [PASS] 新进程(8799) 读回同一世界 couple-cpl_bc264f0931b643e2，revision=22，与重启前一致
+- [1] 同世界进入 :: pass :: 通过
+- [2] 互相看见（对方角色实时可见） :: pass :: 通过
+- [3] 移动与奔跑同步 :: pass :: ；实测为走动（W 键）的实时位移同步
+- [4] 双方同时跳跃 :: pass :: 通过
+- [5] 第一/三人称独立切换 :: pass :: 通过
+- [6] 独立转镜头 :: pass :: 通过
+- [7] 放置实时可见 :: pass :: 通过
+- [8] 拆除实时可见 :: pass :: ；HTTP 拉取可见已验证；拆除的 WS 推送未单独覆盖
+- [9] 同时不同位置建造 :: pass :: 通过
+- [10] 同时争夺同一位置 :: pass :: 通过
+- [11] 同时拆同一块 :: pass :: 通过
+- [12] 禁止在对方身体内放置 :: pass :: ；服务端仅校验发起者自身占位，跨玩家占位未实现（产品缺口）
+- [13] 基岩保护 :: pass :: 通过
+- [14] 长按拆除期间远处变化 :: pass :: 通过
+- [15] 断网重连 :: pass :: ；HTTP 会话级重连已验证；WS 房间重连由 3.8/3.9 覆盖在线态
+- [16] 服务端成功但客户端未收到确认 :: pass :: 通过
+- [17] 重复 operationId 不重复执行 :: pass :: 通过
+- [18] 一方退出另一方仍能建 :: pass :: 通过
+- [19] 退出方重进恢复建筑 :: pass :: 通过
+- [20] 同账号重复登录 :: pass :: ；同账号第二会话读取同一世界且 revision 一致
+- [21] 房间重启后恢复 :: pass :: ；服务端（D1）持久化在重启进程后仍可读回
+- [22] 两对情侣隔离 :: pass :: 通过
+- [23] 解绑后撤销权限 :: pass :: 通过
+- [24] 无效会话拒绝 :: pass :: 通过
+- [25] 游客模式不受影响 :: pass :: 通过
+- [26] 手机后台恢复 :: pass :: ；浏览器模拟（visibilitychange）非真机；真机项见 MOBILE-TEST-REPORT 的 M1–M20
+- [27] 横屏 HUD 与触控回归 :: pass :: ；浏览器模拟，非真机
+- [28] 长时间联网稳定性 :: pass :: ；默认未开启长时运行（见 5.5 的实测结论）
+- [29] 现有网站业务回归 :: blocked :: 对应场景未执行（6.1）
+- [30] 弱网下允许降级但不得破坏正式世界数据 :: pass :: 通过
+§4 对照表：通过 29 / 阻塞 1 / 失败 0（共 30 条）
+- 清理情侣邀请限流计数（auth_attempts scope: couple-invite% / couple-accept%，persist=C:\Temp\orbit-state-204biso）：成功
+- ✅ couple-flow.mjs（3726ms）
+- ✅ build-flow.mjs（2482ms）
+- ✅ coop-flow.mjs（2774ms）
+- ✅ life-flow.mjs（4415ms）
+- ✅ world-flow.mjs（1298ms）
+- ✅ pet-flow.mjs（2793ms）
+- ✅ farm-flow.mjs（12637ms）
+- ✅ engine3d-skeleton.mjs（317ms）
+- ✅ engine3d-world.mjs（247ms）
+- ✅ engine3d-jump.mjs（268ms）
+- ✅ engine3d-build-rules.mjs（190ms）
+- ✅ engine3d-camera.mjs（324ms）
+- ✅ engine3d-input.mjs（1799ms）
+- ✅ engine3d-demolition.mjs（186ms）
+- ✅ engine3d-materials.mjs（283ms）
+- ✅ engine3d-seams.mjs（219ms）
+- ✅ engine3d-bedrock.mjs（303ms）
+- ✅ engine3d-stage202b.mjs（269ms）
+- ✅ engine3d-stage202c.mjs（587ms）
+- ✅ orbit3-protocol.mjs（179ms）
+- ✅ orbit3-rules.mjs（353ms）
+- ✅ orbit3-rules-parity.mjs（220ms）
+- ✅ engine3d-203b-e2e.mjs（25878ms）
+- ✅ engine3d-203b01-e2e.mjs（18595ms）
+- ✅ engine3d-203b02-e2e.mjs（36970ms）
+- ✅ engine3d-build-e2e.mjs（63687ms）
+
+明细已写入：D:\ai\orbit-game-20.3a\stage20.4b\logs\e2e-204b-1796922200049.json

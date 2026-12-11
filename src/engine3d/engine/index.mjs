@@ -32,7 +32,7 @@ import { migrateBedrockLayer } from "../voxel/bedrock.mjs";
 import { resolveVoidFall } from "../voxel/void-guard.mjs";
 import { LocalWorldProvider } from "../world/local-provider.mjs";
 import { RemoteWorldProvider } from "../world/remote-provider.mjs";
-import { NET_STATE, SAVE_STATE } from "../world/world-repository.mjs";
+import { NET_STATE, SAVE_STATE, DELTA_STATUS } from "../world/world-repository.mjs";
 import { BuildSession, BUILD_TOOL } from "../building/session.mjs";
 import { BuildPreview } from "../building/preview.mjs";
 import {
@@ -43,6 +43,9 @@ import { pickBuildTarget } from "../building/picker.mjs";
 import { DemolitionTracker, DEMOLISH_REASONS, removalSecondsForBlock } from "../building/demolition.mjs";
 import { DemolitionEffects } from "../building/effects.mjs";
 import { OperationModes, OPERATION_MODE } from "./modes.mjs";
+// 20.4B：远端多人会话（传输 + 表现层）。游客模式（LocalWorldProvider）
+// **完全不联网**：引擎不会创建 MultiplayerSession，也就没有 WebSocket。
+import { MultiplayerSession, REMOTE_MOVEMENT, MESSAGE_TYPES, PARTNER_STATUS_INTERVAL_MS } from "../multiplayer/index.mjs";
 import { TUNING } from "../config/tuning.mjs";
 
 export const MODULE = Object.freeze({
@@ -61,8 +64,31 @@ export const ENGINE_EVENTS = Object.freeze([
   // 20.4A：net-state（游客试玩 / 正在连接 / 已连接 / 正在恢复世界状态 /
   // 网络已断开 / 操作冲突）与 save-state（正在保存 / 已保存 / 存档失败）。
   // HUD 的状态位只由这两个事件驱动，不允许 UI 自行猜测。
-  "net-state", "save-state"
+  "net-state", "save-state",
+  // 20.4B：多人状态（连接 / 重连 / 远端玩家上下线）。
+  "multiplayer"
 ]);
+
+/**
+ * 20.4B：协议动作 → 现有动画片段名。
+ * 只映射引擎真正有的片段；其余动作忽略（不报错、不打断画面）。
+ */
+const REMOTE_ACTION_CLIPS = Object.freeze({
+  wave: "wave",
+  hug: "happy",
+  pet: "happy",
+  photo: "happy",
+  give: "happy",
+  hand: "happy",
+  sit: "sit"
+});
+
+/**
+ * 整包重拉世界（增量跳号 / 服务端要求 resync）的冷却时间（毫秒）。
+ *
+ * 连续多条增量都可能要求重同步；没有冷却会在世界较大时反复整包下载。
+ */
+const RESYNC_COOLDOWN_MS = 2000;
 
 export class Engine {
   /**
@@ -96,6 +122,20 @@ export class Engine {
     this._providerUnsub = null;
     /** 20.4A：服务端权威模式下的待确认操作（UI 可展示「正在提交」）。 */
     this.pendingOps = new Set();
+    /**
+     * 20.4B：远端多人会话。
+     *   - 游客（LocalWorldProvider）→ **恒为 null**（完全不联网）
+     *   - 情侣共享（RemoteWorldProvider）→ MultiplayerSession（WebSocket）
+     */
+    this.multiplayer = null;
+    /** 20.4B：远端玩家实体表（playerId → {controller, wrap, assetId, player}）。 */
+    this._remoteEntities = new Map();
+    /** 20.4B：HUD 情侣状态位的节流累加器（毫秒）。 */
+    this._partnerPublishAccum = 0;
+    /** 20.4B-3d：整包重拉世界的节流（时间戳 ms）。 */
+    this._lastResyncAt = 0;
+    /** 20.4B：本地昵称（发给服务端的 playerName，≤24 字符）。 */
+    this.playerName = String(config.playerName || "").slice(0, 24);
     this.assets = new AssetManager();
     this.running = false;
     this.disposed = false;
@@ -108,7 +148,17 @@ export class Engine {
       geometries: 0, textures: 0, chunks: 0, heapMB: null,
       // 20.4A §17：区块重建耗时 / 重建次数 / 待确认命令数 / 网络往返 / 最近失败
       chunkRebuildMs: 0, chunkRebuilds: 0, pendingOps: 0,
-      netRttMs: null, lastFailure: null
+      netRttMs: null, lastFailure: null,
+      // 20.4B §18：多人调试字段（连接状态 / 在线人数 / RTT / 收发计数 /
+      // 插值缓冲 / 纠正误差 / 权威版本）—— 调试面板直接读 engine.stats。
+      // 注意：rttMs = **WebSocket 心跳** RTT（heartbeat.pong 往返）；
+      //       netRttMs = HTTP 请求 RTT；两者含义不同，不要混用。
+      worldId: this.worldId, connectionState: "offline", sessionState: "idle",
+      onlinePlayers: 0, rttMs: null, stateUploadHz: 0, idleStateUploadHz: 0,
+      sentMessages: 0, receivedMessages: 0, sentBytes: 0, receivedBytes: 0,
+      interpolationBufferLength: 0, lastCorrectionError: 0, worldRevision: 0,
+      // 20.4B-3：区块内存统计（provider.chunkMemoryStats）与最近一次重同步原因
+      chunkMemory: null, lastResyncReason: null
     };
     /** 20.4A §17：帧时间采样窗口（用于 P95），真实采样不估算。 */
     this._frameSamples = [];
@@ -246,8 +296,18 @@ export class Engine {
     const seed = Number.isFinite(loaded.seed) ? loaded.seed : this._defaultSeed();
     this.worldSeed = seed;
     this.world = this._generateWorld(seed);
+    // 20.4A：把体素世界交给仓储（服务端权威模式下仓储据此落地增量）
+    if (this.provider && typeof this.provider.attachWorld === "function") {
+      this.provider.attachWorld(this.world);
+    }
     if (loaded.doc) this.world.applyEdits(loaded.doc);
-    else if (loaded.chunks && loaded.chunks.length) this._applyRemoteChunks(loaded.chunks);
+    else if (loaded.chunks && loaded.chunks.length) {
+      this._applyRemoteChunks(loaded.chunks);
+      // 20.4A：快照写入世界之后**必须**放行缓冲中的增量（顺序不可反）
+      if (this.provider && typeof this.provider.commitSnapshot === "function") {
+        await this.provider.commitSnapshot();
+      }
+    }
     // 20.4A：服务端权威模式下世界 id 由服务端下发（客户端不自选）
     if (loaded.worldId) this.worldId = loaded.worldId;
     // 20.3B：基岩层补齐（旧存档 y=0 被挖穿的洞恢复基岩；玩家自建的实体方块保留；
@@ -269,8 +329,12 @@ export class Engine {
     this.characterAssetId = CHARACTER_ASSETS.boy;
     await this._spawnCharacter(this.characterAssetId);
     await this._spawnCompanions();
+    // 20.4B-3：把角色碰撞体 / 区块回收接到仓储（数据层解穿插 + 幽灵网格清理）
+    this._registerProviderHooks();
     this._initBuilding();
     this._initDemolition();
+    // 20.4B：远端多人会话（游客不联网 → 内部直接返回 null）
+    await this._initMultiplayer();
     // 20.3B-01：玩家主动旋转镜头 → 取消拆除进度
     //（规格：只有「主动转镜头 / 双指缩放 / 松手 / 换目标 / 超距 /
     //  目标被改 / 视线失效 / 退出拆除模式 / 打开面板」才取消）
@@ -350,6 +414,84 @@ export class Engine {
     return applied;
   }
 
+  /**
+   * 20.4B-3：把客户端**数据层**接到服务端权威仓储上。
+   *
+   * 只用 provider 的公开接口，provider 内部实现不外泄：
+   *   · setCollisionBody(body)  角色碰撞体 → 远端在脚下放方块时数据层立即解穿插
+   *   · onChunkEvicted(coord)    区块被回收 → 渲染层必须释放网格（否则留幽灵网格）
+   *   · pruneChunks({limit,keepRadius}) 定期回收远处区块（字节进 provider 的 LRU）
+   *   · chunkMemoryStats()       区块内存统计 → engine.stats.chunks（调试面板）
+   */
+  _registerProviderHooks() {
+    const provider = this.provider;
+    if (!provider) return;
+    // ① 角色碰撞体注册（body.position = 脚底中心）
+    if (typeof provider.setCollisionBody === "function" && this.character && this.character.body) {
+      try {
+        provider.setCollisionBody(this.character.body);
+      } catch { /* 注册失败不影响启动 */ }
+    }
+    // ② 区块回收 → 释放渲染网格
+    if (this.world && typeof this.world.onChunkEvicted === "function") {
+      try {
+        this.world.onChunkEvicted((coord) => {
+          if (this.renderer && typeof this.renderer.releaseChunk === "function") {
+            this.renderer.releaseChunk(coord);
+          }
+        });
+      } catch { /* 监听失败不影响启动 */ }
+    }
+    // ③ 定期回收远处区块（10s 一次；provider 侧按 keepRadius 保护角色周围）
+    if (typeof provider.pruneChunks === "function" && typeof setInterval === "function") {
+      this._pruneTimer = setInterval(() => {
+        try {
+          provider.pruneChunks({ limit: 64, keepRadius: 2 });
+        } catch { /* 回收失败不影响游戏 */ }
+      }, 10000);
+      if (this._pruneTimer && typeof this._pruneTimer.unref === "function") this._pruneTimer.unref();
+    }
+  }
+
+  /**
+   * 20.4B-3：整包重拉世界（增量被截断 / 服务端要求 resync 时）。
+   *
+   * 协议规定：被截断的增量**不能当完整增量用** → 必须整包重拉
+   * （GET /api/orbit3/world），走 provider 的公开 loadWorld() + commitSnapshot()。
+   */
+  async _resyncWorld(reason = "resync") {
+    const provider = this.provider;
+    if (!provider || typeof provider.loadWorld !== "function") return null;
+    // 重同步冷却：避免连续多条增量反复触发整包重拉（世界大时很贵）
+    const now = Date.now();
+    if (this._lastResyncAt && (now - this._lastResyncAt) < RESYNC_COOLDOWN_MS) {
+      this.stats.lastResyncReason = `${reason}(冷却中)`;
+      return null;
+    }
+    this._lastResyncAt = now;
+    let res = null;
+    try {
+      res = await provider.loadWorld();
+    } catch (err) {
+      this.emit("toast", { text: "世界重新同步失败，已保留本地画面", kind: "warn" });
+      return null;
+    }
+    if (!res || res.ok === false) {
+      const msg = (res && res.message) || "世界重新同步失败";
+      this.emit("toast", { text: msg, kind: "warn" });
+      return null;
+    }
+    if (res.chunks && res.chunks.length) this._applyRemoteChunks(res.chunks);
+    // 快照写入世界之后**必须**放行缓冲中的增量（顺序不可反）
+    if (typeof provider.commitSnapshot === "function") {
+      try { await provider.commitSnapshot(); } catch { /* 放行失败不影响画面 */ }
+    }
+    if (res.worldId) this.worldId = res.worldId;
+    this.stats.lastResyncReason = reason;
+    this.stats.worldRevision = provider.worldRevision ?? this.stats.worldRevision;
+    return res;
+  }
+
   async _spawnCharacter(assetId) {
     const def = getAssetDef(assetId);
     const loaded = await this.assets.loadModel(assetId);
@@ -392,6 +534,434 @@ export class Engine {
     this.renderer.entityGroup.add(wrap);
     this._trackLod(controller, assetId);
     return { controller, wrap, assetId };
+  }
+
+  // ============================================================
+  // 20.4B：远端多人（会话 / 远端玩家实体 / 状态上传 / 弱网降级）
+  // ============================================================
+
+  /**
+   * 建立远端房间会话。
+   *
+   * **游客（LocalWorldProvider）完全不联网**：不创建 WebSocket、不创建
+   * 远端玩家实体（回归会检查「游客模式没有任何网络连接」）。
+   * 只有服务端权威模式（情侣共享世界）才建立 MultiplayerSession。
+   */
+  async _initMultiplayer() {
+    if (!this.provider || !this.provider.isAuthoritative()) {
+      this._publishPartnerState({ guest: true, connected: false, players: [] });
+      return null;
+    }
+    if (typeof window === "undefined" || typeof window.WebSocket === "undefined") {
+      this._publishPartnerState({
+        guest: false, connected: false, players: [], message: "当前环境不支持实时联机"
+      });
+      return null;
+    }
+    const session = new MultiplayerSession({
+      location: window.location,
+      // 房间键由服务端按登录会话推导，客户端只是**告知**当前世界上下文
+      worldId: this.worldId,
+      worldRevision: this.provider.worldRevision ?? 0,
+      actor: { name: this.playerName },
+      onRemoteJoin: (player) => { this._spawnRemotePlayer(player); },
+      onRemoteLeave: (playerId) => { this._removeRemotePlayer(playerId); },
+      onState: (state, info) => { this._onMultiplayerState(state, info); },
+      onMessage: (envelope) => { this._onMultiplayerMessage(envelope); },
+      onReject: (code, message) => { this._onMultiplayerReject(code, message); }
+    });
+    this.multiplayer = session;
+    session.connect();
+    session.join();
+    this._publishPartnerState({ guest: false, connected: false, players: [] });
+    return session;
+  }
+
+  /** 会话状态变化 → HUD 状态位 + 调试统计。 */
+  _onMultiplayerState(state, info = {}) {
+    const message = (info && (info.reason || info.message)) || "";
+    this._publishPartnerState({ state, message });
+    this._updateMultiplayerStats();
+  }
+
+  /** 协议层拒绝（未知类型 / 超大消息 / 版本不兼容…）→ 如实提示，不静默丢弃。 */
+  _onMultiplayerReject(code, message) {
+    this.stats.lastFailure = `${code}: ${message || ""}`.trim();
+    this.emit("toast", { text: message || "联机消息被服务端拒绝", kind: "warn" });
+  }
+
+  /**
+   * 把「情侣 / 远端玩家」状态广播给 HUD。
+   *
+   * client/game.mjs 不在本模块的写入作用域内，因此用 DOM CustomEvent 通知
+   * （hud.mjs 监听 document 上的 "orbit3d-partner" 事件）。
+   */
+  _publishPartnerState(extra = {}) {
+    const session = this.multiplayer;
+    const players = [];
+    if (session) {
+      for (const player of session.remotePlayers.values()) {
+        const pos = player.renderPosition || player.position || { x: 0, y: 0, z: 0 };
+        const local = this.character ? this.character.position : null;
+        const distance = local
+          ? Math.round(Math.hypot(local.x - pos.x, local.z - pos.z) * 10) / 10
+          : null;
+        players.push({
+          userId: player.userId,
+          playerId: player.playerId,
+          nickname: player.nickname || "",
+          online: player.connected !== false,
+          sameWorld: true,
+          distance,
+          movementState: player.movementState
+        });
+      }
+    }
+    const detail = {
+      guest: !this.provider || !this.provider.isAuthoritative(),
+      connected: !!(session && session.isOnline),
+      state: session ? session.state : "idle",
+      rttMs: session ? session.netClient.rttMs : null,
+      players,
+      message: extra.message || ""
+    };
+    this._partnerState = detail;
+    if (typeof document !== "undefined" && typeof CustomEvent === "function") {
+      try {
+        document.dispatchEvent(new CustomEvent("orbit3d-partner", { detail }));
+      } catch { /* 事件派发失败不影响游戏 */ }
+    }
+    return detail;
+  }
+
+  /** 服务端下发的角色模型 id → 本地注册表里的资产 id（未知则退回女孩槽位）。 */
+  _resolveRemoteAssetId(assetId) {
+    const raw = String(assetId || "").trim();
+    if (raw && getAssetDef(raw)) return raw;
+    const slot = raw.toLowerCase();
+    if (slot === "boy" || slot === "girl" || slot === "cat") {
+      const mapped = CHARACTER_ASSETS[slot];
+      if (getAssetDef(mapped)) return mapped;
+    }
+    return CHARACTER_ASSETS.girl;
+  }
+
+  /** 远端玩家加入 → 建实体（复用现有模型 / 碰撞体 / LOD，不新建渲染栈）。 */
+  async _spawnRemotePlayer(player) {
+    if (!player || this.disposed) return null;
+    const key = player.playerId || player.userId;
+    if (!key) return null;
+    // 身份可能只到 userId、也可能只到 playerId → 用双向匹配避免重复建实体
+    const existingKey = this._remoteEntityKey(key);
+    if (existingKey) return this._remoteEntities.get(existingKey);    const assetId = this._resolveRemoteAssetId(player.characterAssetId);
+    const def = getAssetDef(assetId);
+    let loaded = null;
+    try {
+      loaded = await this.assets.loadModel(assetId);
+    } catch (err) {
+      console.warn("[orbit3d] 远端角色模型加载失败", err);
+    }
+    if (this.disposed || !loaded || !this.renderer) return null;
+    const p0 = player.renderPosition || player.position || { x: 0, y: 0, z: 0 };
+    const stand = this.world.standHeight(Math.floor(p0.x), Math.floor(p0.z));
+    const spawnY = Number.isFinite(p0.y) && p0.y > 0 ? p0.y : (stand === null ? 5 : stand);
+    const controller = new CharacterController({
+      world: this.world,
+      spawn: { x: p0.x, y: spawnY, z: p0.z },
+      bodySize: def && def.collider
+        ? { halfWidth: def.collider.half.x, height: def.collider.height }
+        : {}
+    });
+    const wrap = controller.attachModel(loaded, def ? def.animationConfig : undefined);
+    this.renderer.entityGroup.add(wrap);
+    this._trackLod(controller, assetId);
+    const entry = { controller, wrap, assetId, player, lastActionId: null };
+    this._remoteEntities.set(key, entry);
+    this._publishPartnerState();
+    return entry;
+  }
+
+  /**
+   * 远端实体的键解析。
+   *
+   * 远端玩家的身份会**分两步**到齐：player.join 先只给 userId，
+   * 之后 players 列表才补上 playerId（服务端形如 `p_<userId>`）。
+   * 如果建实体时用 userId 当键、离场时用 playerId 找，就会找不到实体
+   * → 模型 / 动画控制器泄漏。所以这里做双向 + 跨前缀匹配。
+   */
+  _remoteEntityKey(id) {
+    if (!id) return null;
+    if (this._remoteEntities.has(id)) return id;
+    const raw = String(id);
+    const stripped = raw.startsWith("p_") ? raw.slice(2) : raw;
+    for (const [key, entry] of this._remoteEntities) {
+      const p = entry && entry.player;
+      if (!p) continue;
+      if (p.playerId === raw || p.userId === raw) return key;
+      if (p.userId && (p.userId === stripped || raw === `p_${p.userId}`)) return key;
+      if (p.playerId && (p.playerId === `p_${stripped}` || p.playerId.slice(2) === stripped)) return key;
+    }
+    return null;
+  }
+
+  /** 远端玩家离开 → 销毁实体（LOD 登记 / 模型包装 / 动画控制器都释放）。 */
+  _removeRemotePlayer(playerId) {
+    const key = this._remoteEntityKey(playerId);
+    if (!key) return false;
+    const entry = this._remoteEntities.get(key);
+    if (!entry) return false;
+    this._remoteEntities.delete(key);
+    this.lodState.delete(entry.controller);
+    if (entry.wrap && this.renderer && this.renderer.entityGroup) {
+      this.renderer.entityGroup.remove(entry.wrap);
+    }
+    if (entry.controller && typeof entry.controller.dispose === "function") {
+      entry.controller.dispose();
+    }
+    this._publishPartnerState();
+    return true;
+  }
+
+  /**
+   * playerId 后补时，把实体表的键统一成 playerId。
+   * 口径稳定：`remoteEntities` 的键 = 服务端 playerId（已知时）。
+   */
+  _rekeyRemoteEntity(entry) {
+    const p = entry && entry.player;
+    if (!p || !p.playerId) return;
+    for (const [key, value] of this._remoteEntities) {
+      if (value !== entry) continue;
+      if (key === p.playerId) return;
+      this._remoteEntities.delete(key);
+      this._remoteEntities.set(p.playerId, entry);
+      return;
+    }
+  }
+
+  /** 每帧：上传本地状态（10–15Hz，静止降频）+ 推进远端玩家表现。 */
+  _updateMultiplayer(dt) {
+    const session = this.multiplayer;
+    if (!session) return;
+    const c = this.character;
+    if (c) {
+      const velocity = (c.body && c.body.velocity) || { x: 0, y: 0, z: 0 };
+      const speed = c.speed2d;
+      session.update(dt, {
+        position: { x: c.position.x, y: c.position.y, z: c.position.z },
+        rotation: c.facing,
+        velocity: { x: velocity.x || 0, y: velocity.y || 0, z: velocity.z || 0 },
+        speed,
+        moving: speed > 0.15,
+        animation: this._localMovementState(c)
+      });
+    }
+    for (const entry of Array.from(this._remoteEntities.values())) {
+      this._rekeyRemoteEntity(entry);
+      this._driveRemoteEntity(entry, dt);
+    }
+    // 20.4B-3c：周期性地把「情侣状态位」推给 HUD（距离 / 在线人数是实时量）。
+    // 只在联机在线时跑；离线与游客不做空转（游客路径已在 _initMultiplayer 发布空状态）。
+    // 节流在引擎里做，避免每帧写 DOM。
+    this._partnerPublishAccum += dt * 1000;
+    if (this._partnerPublishAccum >= PARTNER_STATUS_INTERVAL_MS) {
+      this._partnerPublishAccum = 0;
+      if (session.isOnline) this._publishPartnerState();
+    }
+  }
+
+  /** 本地玩家的移动状态（idle / walk / run / jump / fall）→ 上传给服务端。 */
+  _localMovementState(c) {
+    if (!c) return REMOTE_MOVEMENT.IDLE;
+    const grounded = !c.body || c.body.onGround !== false;
+    if (!grounded) {
+      return c.jump && c.jump.phase === "fall"
+        ? REMOTE_MOVEMENT.FALL
+        : REMOTE_MOVEMENT.JUMP;
+    }
+    const speed = c.speed2d;
+    if (speed <= 0.15) return REMOTE_MOVEMENT.IDLE;
+    return speed > c.walkSpeed + 0.3 ? REMOTE_MOVEMENT.RUN : REMOTE_MOVEMENT.WALK;
+  }
+
+  /** 把远端玩家的插值结果写进模型（不走本地寻路 / 物理）。 */
+  _driveRemoteEntity(entry, dt) {
+    const player = entry.player;
+    const controller = entry.controller;
+    if (!player || !controller) return;
+    const p = player.renderPosition || player.position;
+    if (p) {
+      controller.body.position.x = p.x;
+      controller.body.position.y = p.y;
+      controller.body.position.z = p.z;
+    }
+    controller.facing = player.renderRotation;
+    if (controller.modelRoot) {
+      controller.modelRoot.position.set(
+        controller.body.position.x,
+        controller.body.position.y,
+        controller.body.position.z
+      );
+      controller.modelRoot.rotation.y = controller.facing;
+    }
+    const anim = controller.anim;
+    if (!anim) return;
+    const state = player.movementState || REMOTE_MOVEMENT.IDLE;
+    const speed = player.speed || 0;
+    if (state === REMOTE_MOVEMENT.JUMP || state === REMOTE_MOVEMENT.FALL) {
+      const vy = player.verticalVelocity || 0;
+      anim.setAirborne(true, vy);
+      anim.setLocomotion(state, speed, { vy });
+    } else {
+      anim.setAirborne(false, 0);
+      anim.setLocomotion(state, speed);
+    }
+    // 一次性动作：按 eventId 去重（同一事件只播一次）
+    const action = player.lastAction;
+    if (action && action.eventId && action.eventId !== entry.lastActionId) {
+      entry.lastActionId = action.eventId;
+      this._playRemoteAction(anim, action.action);
+    }
+    anim.update(dt);
+  }
+
+  /** 协议动作 → 现有动画片段（未知动作忽略，不报错）。 */
+  _playRemoteAction(anim, action) {
+    if (!anim || !action) return false;
+    const clip = REMOTE_ACTION_CLIPS[String(action)];
+    if (!clip) return false;
+    try {
+      if (clip === "sit") return anim.toggleSit();
+      return anim.playOnce(clip);
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * 服务端广播的世界增量 / 操作结果 → 转交仓储落地。
+   * （客户端不直接改世界：写入权仍在服务端）
+   */
+  _onMultiplayerMessage(envelope) {
+    const type = envelope && envelope.messageType;
+    const payload = (envelope && envelope.payload) || {};
+    if (!this.provider) return;
+    if (type === MESSAGE_TYPES.WORLD_DELTA) {
+      // 20.4B-3b：**截断增量由 provider 自己处理**（先补齐差量，补不齐再整包重拉，
+      // 省一次整包传输）；只有「快照还没落地」(needsSnapshot) 时才需要引擎重载快照。
+      if (typeof this.provider.applyWorldDelta !== "function") return;
+      Promise.resolve(this.provider.applyWorldDelta(payload)).then((res) => {
+        if (!res) return;
+        // 补齐失败 / provider 判定需要重同步 → 引擎整包重拉（否则世界停在旧版本，
+        // 对方放的新方块永远看不到：e2e 3.11「放置实时可见」就是踩在这里）。
+        const status = res.status || null;
+        if (res.ok === false && res.needsSnapshot === true) {
+          this._resyncWorld("delta-needs-snapshot");
+          return;
+        }
+        if (status === DELTA_STATUS.RESYNC || status === DELTA_STATUS.GAP) {
+          this._resyncWorld(status === DELTA_STATUS.GAP ? "delta-gap" : "delta-resync");
+        }
+      }).catch((err) => {
+        // 不静默吞掉：增量没落地必须留痕（否则表现为「对方改了但我这边没变」）
+        this.stats.lastFailure = `world.delta 处理失败：${(err && err.message) || err}`;
+        this.emit("toast", { text: "同步对方的世界改动失败，正在重试", kind: "warn" });
+      });
+      return;
+    }
+    if (type === MESSAGE_TYPES.WORLD_RESYNC) {
+      // 服务端要求重新同步 → 整包重拉 + 刷新玩家列表
+      if (Array.isArray(payload.players) && this.multiplayer
+        && typeof this.multiplayer._applyPlayerList === "function") {
+        this.multiplayer._applyPlayerList(payload.players);
+      }
+      if (payload.resyncRequired === true) {
+        this._resyncWorld("resync-required");
+      }
+      return;
+    }
+    if (type === MESSAGE_TYPES.WORLD_OPERATION_ACCEPTED) {
+      if (typeof this.provider.applyOperationResult === "function") {
+        this.provider.applyOperationResult({
+          operationId: payload.operationId,
+          accepted: true,
+          worldRevision: payload.worldRevision,
+          cells: payload.cells
+        });
+      }
+      return;
+    }
+    if (type === MESSAGE_TYPES.WORLD_OPERATION_REJECTED) {
+      if (typeof this.provider.applyOperationResult === "function") {
+        this.provider.applyOperationResult({
+          operationId: payload.operationId,
+          accepted: false,
+          code: payload.code,
+          message: payload.message
+        });
+      }
+      this.emit("toast", { text: payload.message || "操作未被服务端接受", kind: "warn" });
+    }
+  }
+
+  /**
+   * 20.4B 弱网降级：服务端权威模式下断线 → **暂停正式世界修改**。
+   * 未提交的意图如实标注（不伪装成已保存）。
+   */
+  _worldEditPaused() {
+    if (!this.provider || !this.provider.isAuthoritative()) return false;
+    if (!this.multiplayer) return false;
+    return !this.multiplayer.isOnline;
+  }
+
+  /** 调试面板字段（规格 §18）：网络 / 多人相关的一览。 */
+  _updateMultiplayerStats() {
+    const s = this.stats;
+    const session = this.multiplayer;
+    if (!session) {
+      s.connectionState = "offline";
+      s.sessionState = "idle";
+      s.onlinePlayers = 0;
+      s.rttMs = null;
+      s.stateUploadHz = 0;
+      s.idleStateUploadHz = 0;
+      s.sentMessages = 0;
+      s.receivedMessages = 0;
+      s.sentBytes = 0;
+      s.receivedBytes = 0;
+      s.interpolationBufferLength = 0;
+      s.lastCorrectionError = 0;
+      s.worldRevision = this.provider ? (this.provider.worldRevision ?? 0) : 0;
+      s.pendingOps = this.pendingOps.size;
+      s.chunkMemory = this.provider && typeof this.provider.chunkMemoryStats === "function"
+        ? this.provider.chunkMemoryStats()
+        : null;
+      return s;
+    }
+    const st = session.stats;
+    s.worldId = st.worldId || this.worldId;
+    s.connectionState = st.connectionState;
+    s.sessionState = st.sessionState;
+    s.onlinePlayers = st.onlinePlayers;
+    s.rttMs = st.rttMs;
+    s.stateUploadHz = st.stateUploadHz;
+    s.idleStateUploadHz = st.idleStateUploadHz;
+    s.sentMessages = st.sentMessages;
+    s.receivedMessages = st.receivedMessages;
+    s.sentBytes = st.sentBytes;
+    s.receivedBytes = st.receivedBytes;
+    s.interpolationBufferLength = st.interpolationBufferLength;
+    s.lastCorrectionError = st.lastCorrectionError;
+    s.worldRevision = st.worldRevision ?? 0;
+    s.pendingOps = this.pendingOps.size;
+    s.lastFailure = st.lastFailure || s.lastFailure;
+    // 20.4B-3：区块内存统计（服务端权威模式才有 provider）
+    s.chunkMemory = this.provider && typeof this.provider.chunkMemoryStats === "function"
+      ? this.provider.chunkMemoryStats()
+      : null;
+    // 20.4B-3d：增量落盘统计 + 最近收到的 WS 消息类型（排障用）
+    s.deltaStats = this.provider && this.provider.deltaStats ? this.provider.deltaStats : null;
+    s.lastMessages = session && session.netClient ? session.netClient.recentMessages : [];
+    return s;
   }
 
   /** 登记 LOD 跟踪（仅对注册表启用了三档文件的资产）。 */
@@ -764,6 +1334,12 @@ export class Engine {
     if (!cell) {
       this._demolitionFail("no-target", "没有命中方块", cell);
       return { ok: false, reason: "没有命中方块", code: "NO_TARGET" };
+    }
+    // 20.4B 弱网降级：断线时暂停正式世界修改（拆除同样暂停，进度不推进）
+    if (this._worldEditPaused()) {
+      const reason = "网络未连接，拆除操作已暂停（未提交）";
+      this.emit("toast", { text: reason, kind: "warn" });
+      return { ok: false, reason, code: "OFFLINE" };
     }
     const blockId = this.world.get(cell.x, cell.y, cell.z);
     if (!blockId) {
@@ -1365,6 +1941,13 @@ export class Engine {
     if (!this.modes.acceptsBuildInput()) {
       return { ok: false, reason: "当前状态不接受建造输入", code: "MODE_BLOCKED" };
     }
+    // 20.4B 弱网降级：服务端权威模式下断线 → 暂停正式世界修改，
+    // 未提交的意图**如实标注**（不伪装成已保存）。
+    if (this._worldEditPaused()) {
+      const reason = "网络未连接，建造操作已暂停（未提交）";
+      this.emit("toast", { text: reason, kind: "warn" });
+      return { ok: false, reason, code: "OFFLINE" };
+    }
     const hit = pickBuildTarget(this.world, this.camera, ndc, {
       ignore: this.build.ignoreCells,
       // 20.3B-01 / 20.3B-02：拆除取样由规则层强制「水不作为命中面」
@@ -1625,6 +2208,8 @@ export class Engine {
     }
     this.cameraController.update(dt, c.position);
     this._updateLod(dt);
+    // 20.4B：远端玩家插值 + 本地状态上传（游客模式无会话 → 直接返回）
+    this._updateMultiplayer(dt);
     // 20.3B：会话绑定角色位置（距离 / 遮挡判定的权威来源）
     if (this.build && this.build.session && typeof this.build.session.setActorOrigin === "function") {
       this.build.session.setActorOrigin(c.position);
@@ -1708,6 +2293,8 @@ export class Engine {
       this.stats.lastFailure = (this.provider && this.provider.lastFailure) || null;
       this.stats.heapMB = (typeof performance !== "undefined" && performance.memory)
         ? Math.round(performance.memory.usedJSHeapSize / 1048576 * 10) / 10 : null;
+      // 20.4B：多人调试字段（连接状态 / 在线人数 / RTT / 收发计数 / 插值缓冲 …）
+      this._updateMultiplayerStats();
       this._statFrames = 0;
       this._statTime = 0;
       this._statAccum = 0;
@@ -1917,6 +2504,18 @@ export class Engine {
         saveState: this.provider ? this.provider.saveState : null,
         pendingOps: this.pendingOps ? this.pendingOps.size : 0
       },
+      // 20.4B：多人状态（游客恒为 null —— 游客完全不联网）
+      multiplayer: {
+        enabled: !!this.multiplayer,
+        state: this.multiplayer ? this.multiplayer.state : "offline",
+        online: this.multiplayer ? this.multiplayer.isOnline : false,
+        // 房间在线人数（**含自己**）：服务端 players 列表的长度。
+        // 远端玩家数 = players - 1；远端实体数另计（两者不等说明有残留实体）。
+        players: this.multiplayer ? this.multiplayer.roomPlayerCount : 0,
+        remotePlayers: this.multiplayer ? this.multiplayer.onlinePlayers : 0,
+        remoteEntities: this._remoteEntities.size,
+        rttMs: this.multiplayer ? this.multiplayer.netClient.rttMs : null
+      },
       material: this.renderer ? this.renderer.materialStatus() : null,
       cameraMode: this.cameraController ? this.cameraController.mode : null,
       viewMode: this.viewMode,
@@ -1991,6 +2590,19 @@ export class Engine {
     if (this._providerUnsub) {
       try { this._providerUnsub(); } catch { /* 退订失败不影响释放 */ }
       this._providerUnsub = null;
+    }
+    // 20.4B：释放远端多人（远端玩家实体 + 会话连接）
+    for (const playerId of Array.from(this._remoteEntities.keys())) {
+      this._removeRemotePlayer(playerId);
+    }
+    // 20.4B-3：停止区块回收定时器
+    if (this._pruneTimer) {
+      clearInterval(this._pruneTimer);
+      this._pruneTimer = null;
+    }
+    if (this.multiplayer) {
+      try { this.multiplayer.dispose(); } catch { /* 释放失败不影响退出 */ }
+      this.multiplayer = null;
     }
     if (this.renderer) this.renderer.dispose();
     if (this.assets) this.assets.dispose();
