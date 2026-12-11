@@ -34,10 +34,12 @@ async function enterWorld(page) {
     const e = window.__orbit3d;
     const w = e.world;
     // BLOCK: GRASS=1 PLANK=6 SNOW=7 STONE_BRICK=11 STONE_PATH=10 GRASS_SLOPE=13 STONE_STEPS=14
+    const p = e.character ? e.character.position : { x: 16, y: 5, z: 16 };
+    const bx = Math.floor(p.x) - 3, bz = Math.floor(p.z) + 3, by = Math.floor(p.y);
     const cells = [
-      [24, 5, 25, 11], [24, 6, 25, 11], [25, 5, 25, 6], [26, 5, 25, 1],
-      [26, 6, 25, 7], [27, 5, 25, 10], [28, 5, 25, 13], [29, 5, 25, 14],
-      [24, 5, 27, 1], [25, 5, 27, 1], [25, 6, 27, 1]
+      [bx, by, bz, 11], [bx, by + 1, bz, 11], [bx + 1, by, bz, 6], [bx + 2, by, bz, 1],
+      [bx + 2, by + 1, bz, 7], [bx + 3, by, bz, 10], [bx + 4, by, bz, 13], [bx + 5, by, bz, 14],
+      [bx, by, bz + 2, 1], [bx + 1, by, bz + 2, 1], [bx + 1, by + 1, bz + 2, 1]
     ];
     for (const [x, y, z, id] of cells) w.set(x, y, z, id, true);
     e.renderer.refreshDirtyChunks(w);

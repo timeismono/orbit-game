@@ -1312,3 +1312,38 @@ drawCalls 11 / 三角面 76,770 / 区块 4 / 堆 48.2 MB / P95 帧时 1.9 ms；
   ③ 生产登录由上游代理，仓库内无法自证生产会话兼容性；生产 `couple_spaces` 0 行 →
   **生产双账号验收尚未执行**；④ **未做真机验收**（MOBILE-TEST-REPORT 列 M1–M20 待测清单）；
   ⑤ 单次命令落库仍非原子（target-CAS → chunk-CAS → 游标自增分三步），留待 20.4B 后续。
+
+
+## 增量 mesher 移植补充：建造卡顿优化合入 20.4B 线（本地验收，未部署、未推送）
+
+- **背景**：本地并行线（20.3A+20.3B+卡顿优化，共同祖先 20.2C）
+  与线上 20.4B 线分叉；用户 2026-12-11 裁决以线上为准，本地
+  20.3A/B 归档不合（tag `archive/local-20.3ab-perf-20261211`，
+  本地分支保留），只移植增量 mesher 优化。
+- **移植**：分支 `perf/mesher-incremental-on-20.4b`（基线
+  `feature/20.4b-realtime-multiplayer` @ `7d7eb05`），cherry-pick
+  本地线 `39072b4`，4 文件 7 处冲突按线上语义优先解决：
+  mesher 取 emitCell 分发（orientationAt 有 typeof 守卫，线上无
+  此 API 恒为 0，不引入本地 orientations）；voxel 保留 20.4B
+  区块 LRU、只加 meshDirtyCells 变更记录；rendering 保留线上
+  装饰支撑判定与 releaseChunk（同步删逐格缓存，防回收后复活
+  过期切片）；engine 的 lastMeshRefresh 并入线上 buildSnapshot。
+  远端落地路径 applyChunkBytes 逐格走 world.set，变更记录完整；
+  变更未知/溢出/选项变化回退全量重建。
+- **效果**（同脚本同场景 Node 中位数，本机口径）：单格放置
+  16.04→0.65ms（~25×）、单格拆除 16.08→0.60ms、跨 chunk
+  32.1→0.73ms、chunk 角点 48.6→1.65ms、清空整区 243 格
+  12.4→2.3ms、整区恢复 15.5→3.9ms、家园单格 11.1→0.4ms；
+  全量构建不变。详见 `stage20.4b-perf/PERF.md`。
+- **验收**：专项 `engine3d-mesher-incremental` 25/25（增量组装
+  与全量逐字节一致，含 applyChunkBytes 用例）；逻辑套件 37 套
+  全绿（移植中修复 releaseChunk mock 容错、delta 标脏期望更新
+  为对角半径 1）；服务端套件与 7 flow 全绿；浏览器 E2E 中
+  203b01 25/25、204b-layout 3/3、204b-correction 通过、
+  204a-e2e 23/24（唯一 FAIL 为内置回归段注册限流，flow 单独
+  跑全绿）；build/203b/203b02 的长按拆除等帧率敏感失败经
+  基线对照（未移植原版同套件 47/5 逐条相同）证明为本机
+  SwiftShader 环境问题，非移植回归。dist 已重建。详见
+  `stage20.4b-perf/TEST-REPORT.md`，截图同目录。
+- **未做**：部署与推送 GitHub（等用户决定）；真机帧率/触控
+  验收；GPU 上传整表拷贝优化（约 0.4MB/次）未处理。
