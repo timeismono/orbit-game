@@ -617,10 +617,14 @@ section("13. 脏 chunk 范围");
     cells: [{ x: 15, y: 2, z: 15, blockId: BLOCK.STONE }]
   });
   const edgeDirty = dirtyChunks(world);
-  eq("边界格标脏了 2 个 chunk", edgeDirty.length, 2);
+  // 增量 mesher 移植后标脏范围按切比雪夫半径 1：角格 (15,2,15)
+  // 的对角邻居 chunk 1,0,1 的角格 AO 会读到本格，必须一并标脏
+  // （旧实现只标轴向邻居，对角角格 AO 残留旧值）。本 rig 中
+  // 存在的 chunk 只有 0,0,0 / 1,0,0 / 1,0,1，三者全在半径内。
+  eq("边界角格标脏了 3 个 chunk（含对角）", edgeDirty.length, 3);
   ok("其中包含 chunk 0,0,0", edgeDirty.includes("0,0,0"));
   ok("其中包含 chunk 1,0,0", edgeDirty.includes("1,0,0"));
-  ok("远处的 chunk 没有被重建", !edgeDirty.includes("1,0,1"));
+  ok("其中包含对角 chunk 1,0,1（AO 半径 1）", edgeDirty.includes("1,0,1"));
 }
 
 // ============================================================

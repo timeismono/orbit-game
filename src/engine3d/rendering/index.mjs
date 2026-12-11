@@ -272,7 +272,7 @@ export class GameRenderer {
     const key = chunkKey(coord);
     // 增量 mesher 移植：逐格缓存与网格同生命周期，回收时一并释放，
     // 否则区块重建时会复活过期切片。
-    this.chunkCaches.delete(key);
+    this.chunkCaches?.delete(key);
     if (!this.chunkMeshes.has(key)) return false;
     this._removeChunkMeshes(key);
     return true;

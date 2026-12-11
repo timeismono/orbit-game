@@ -1,0 +1,112 @@
+{
+  "path": "incremental",
+  "rounds": 3,
+  "node": "v24.22.1",
+  "results": {
+    "place-single": {
+      "n": 60,
+      "median": 0.645,
+      "min": 0.498,
+      "max": 2.425,
+      "avg": 0.74
+    },
+    "remove-single": {
+      "n": 60,
+      "median": 0.595,
+      "min": 0.45,
+      "max": 2.886,
+      "avg": 0.694
+    },
+    "place-grass-lip": {
+      "n": 30,
+      "median": 0.64,
+      "min": 0.45,
+      "max": 1.238,
+      "avg": 0.711
+    },
+    "remove-grass-lip": {
+      "n": 30,
+      "median": 0.681,
+      "min": 0.44,
+      "max": 1.083,
+      "avg": 0.685
+    },
+    "place-prototype": {
+      "n": 30,
+      "median": 0.674,
+      "min": 0.501,
+      "max": 2.642,
+      "avg": 0.918
+    },
+    "rotate-prototype": {
+      "n": 30,
+      "median": 15.28,
+      "min": 10.001,
+      "max": 76.4,
+      "avg": 23.058
+    },
+    "place-cross-chunk": {
+      "n": 30,
+      "median": 0.733,
+      "min": 0.627,
+      "max": 3.183,
+      "avg": 1.22
+    },
+    "remove-cross-chunk": {
+      "n": 30,
+      "median": 0.605,
+      "min": 0.542,
+      "max": 35.266,
+      "avg": 2.093
+    },
+    "place-chunk-corner": {
+      "n": 30,
+      "median": 1.647,
+      "min": 1.03,
+      "max": 43.336,
+      "avg": 3.669
+    },
+    "clear-zone-243": {
+      "n": 15,
+      "median": 2.337,
+      "min": 1.842,
+      "max": 57.176,
+      "avg": 7.322
+    },
+    "restore-zone-243": {
+      "n": 15,
+      "median": 3.863,
+      "min": 2.872,
+      "max": 7.706,
+      "avg": 4.426
+    },
+    "full-chunk-1,0,1": {
+      "n": 30,
+      "median": 13.377,
+      "min": 7.813,
+      "max": 317.111,
+      "avg": 30.702
+    },
+    "full-world-4chunks": {
+      "n": 15,
+      "median": 58.941,
+      "min": 39.989,
+      "max": 307.381,
+      "avg": 82.264
+    },
+    "home-place-single": {
+      "n": 60,
+      "median": 0.376,
+      "min": 0.317,
+      "max": 1.202,
+      "avg": 0.49
+    },
+    "home-remove-single": {
+      "n": 60,
+      "median": 0.301,
+      "min": 0.243,
+      "max": 4.98,
+      "avg": 0.474
+    }
+  }
+}
