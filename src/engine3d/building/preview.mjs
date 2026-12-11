@@ -165,6 +165,28 @@ export class BuildPreview {
     return this;
   }
 
+  /**
+   * 按下即反馈：幽灵转「实感」（不透明度提升 + 轻微内缩），
+   * pointerup 确认提交前给玩家即时触感；松手/拖动升级时复位。
+   */
+  setPressed(pressed) {
+    this.pressed = !!pressed;
+    if (this.mode === "place") {
+      this.ghostMaterial.opacity = pressed ? 0.85 : PREVIEW.opacity;
+      this.ghost.scale.setScalar(pressed ? 0.98 : 1);
+    }
+    return this;
+  }
+
+  /** 乐观回滚闪红：该格幽灵变红高亮（禁止静默消失）。 */
+  flashReject(cell, rot = 0) {
+    if (!cell) return this;
+    this.show(cell, false, rot);
+    this.ghostMaterial.opacity = 0.8;
+    this.ghost.scale.setScalar(1.04);
+    return this;
+  }
+
   /** 高亮被点击的命中面（face 为面法线）。 */
   setFace(face, cell) {
     if (!face || !cell) { this.face.visible = false; return this; }
@@ -197,6 +219,7 @@ export class BuildPreview {
     this.hide();
     this.rotMark.visible = true;
     this.ghost.scale.setScalar(1);
+    this.pressed = false;
     this.ghostMaterial.opacity = PREVIEW.opacity;
     this.ghostMaterial.color.setHex(PREVIEW.validColor);
     this.valid = true;

@@ -73,7 +73,7 @@ const DEMO = TUNING.demolition || {};
 /** 鼠标长按拆除阈值（ms）。 */
 const HOLD_MS = DEMO.holdMs ?? 220;
 /** 触屏长按拆除阈值（ms）。 */
-const HOLD_MS_TOUCH = DEMO.holdMsTouch ?? 260;
+const HOLD_MS_TOUCH = DEMO.holdMsTouch ?? 120;
 /**
  * 长按进行中的抖动容差（px）。
  * 与 DRAG_THRESHOLD_PX **解耦**：后者是「点按 vs 转镜头」的分界，
@@ -239,6 +239,7 @@ export class InputManager {
     const reason = next && next.mode === "ui-modal" ? "modal-open" : "mode-exit";
     // 只结束**本输入自己发起**的长按（force=false），不误杀别人的。
     this._endDemolishHold(false, reason);
+    this._releasePressFeedback(true);
     // 清掉所有待触发的长按计时器与命中目标 → 模式切换后不会再发拆除请求。
     for (const p of this._pointers.values()) {
       if (p.role === POINTER_ROLE.JOY) continue;
@@ -535,6 +536,7 @@ export class InputManager {
       }
       // 双指缩放 = 主动操作镜头 → 取消拆除（规格：双指缩放才取消拆除）
       if (CANCEL_ON_PINCH) this._endDemolishHold(false, "pinch");
+      this._releasePressFeedback(true);
       const rec = this._makeRecord(e, POINTER_ROLE.PINCH);
       rec.upgraded = true;
       this._pointers.set(e.pointerId, rec);
@@ -568,7 +570,18 @@ export class InputManager {
     // 现在到期时用**当前指针位置**重新探测一次，命中才开始拆除。
     if (role === POINTER_ROLE.BUILD_TAP && this._isDemolishMode() && this._acceptsBuildInput()) {
       rec.cell = this._probeCell(this._aimNdc(e.clientX, e.clientY));
+      // 拆除会话提前建立（pointerdown 发出，与 120ms 阈值+进度并行）；
+      // 误触点按在 pointerup/取消路径主动 cancel。
+      if (rec.cell && typeof this.engine.prewarmDemolition === "function") {
+        try { this.engine.prewarmDemolition(rec.cell); } catch { /* 引擎未就绪 */ }
+      }
       this._scheduleHold(rec);
+    }
+    // 按下即反馈（放置模式）：幽灵转实感；提交仍在 pointerup 点按判定后，
+    // 位移超阈值升级转镜头时复位预览、不误放。
+    if (role === POINTER_ROLE.BUILD_TAP && this._isPlaceMode() && this._acceptsBuildInput()
+      && typeof this.engine.pressBuildPreview === "function") {
+      try { this.engine.pressBuildPreview(this._aimNdc(e.clientX, e.clientY)); } catch { /* 忽略 */ }
     }
     e.preventDefault();
   }
@@ -657,6 +670,7 @@ export class InputManager {
       p.upgraded = true;
       p.role = POINTER_ROLE.CAMERA;
       this._clearHoldTimer(p);
+      this._releasePressFeedback(true);
       if (cc && this._canRotateCamera()) {
         cc.orbit(
           (e.clientX - p.startX) * ORBIT_SENSITIVITY,
@@ -678,6 +692,7 @@ export class InputManager {
       p.upgraded = true;
       p.role = POINTER_ROLE.CAMERA;
       this._clearHoldTimer(p);
+      this._releasePressFeedback(true);
       if (CANCEL_ON_CAMERA_MOVE) this._endDemolishHold(false, "camera-move");
       if (cc && this._canRotateCamera()) {
         cc.orbit(
@@ -849,6 +864,18 @@ export class InputManager {
     if (this._mode() === "ui-modal") this._endDemolishHold(false, "modal-open");
   }
 
+  /** 复位按下实感 + 清理未消费的提前拆除会话（可选引擎钩子）。 */
+  _releasePressFeedback(cancelPrewarm = false) {
+    const eng = this.engine;
+    if (!eng) return;
+    if (typeof eng.releaseBuildPreview === "function") {
+      try { eng.releaseBuildPreview(); } catch { /* 忽略 */ }
+    }
+    if (cancelPrewarm && typeof eng.cancelPrewarmedDemolition === "function") {
+      try { eng.cancelPrewarmedDemolition("gesture-cancel"); } catch { /* 忽略 */ }
+    }
+  }
+
   // ---------- 抬起 / 取消 ----------
   _pointerUp(e) {
     this._syncModeWatch();
@@ -881,7 +908,12 @@ export class InputManager {
       return;
     }
 
-    if (!isTap) return;  // 拖动过 → 绝不放置/拆除
+    if (!isTap) {
+      // 长按未成立/已取消：清理提前建立的会话与按下实感，不留孤儿会话
+      if (!ownsHold) this._releasePressFeedback(true);
+      else this._releasePressFeedback(false);
+      return;  // 拖动过 → 绝不放置/拆除
+    }
 
     if (this._isDemolishMode()) {
       // 拆除统一由「长按进度」驱动：这里只给引擎一次开始/结束的机会。
@@ -893,8 +925,12 @@ export class InputManager {
       const cell = p.cell || this._probeCell(this._aimNdc(p.x, p.y));
       if (cell) {
         const started = this._beginDemolishHold(cell, p.id);
-        // 只有真的由本指针发起的才收尾（ALREADY_ACTIVE 时归属指针是别人）
+        // 只有真的由本指针发起的才收尾（ALREADY_ACTIVE 时归属指针是别人）；
+        // endDemolishHold 会同步取消提前建立的服务端会话（点按误触清理）。
         if (started && this._holdPointerId === p.id) this._endDemolishHold(false, "release");
+        else if (!started) this._releasePressFeedback(true);
+      } else {
+        this._releasePressFeedback(true);
       }
       return;
     }
@@ -903,6 +939,7 @@ export class InputManager {
       if (!this._acceptsBuildInput()) return;
       if (this.engine.build && this.engine.build.enabled) {
         this.engine.handleBuildAction(this._aimNdc(e.clientX, e.clientY), { continuous: false });
+        this._releasePressFeedback(false);
         return;
       }
     }
@@ -923,6 +960,7 @@ export class InputManager {
     if (this._holdActive && this._holdPointerId === p.id) {
       this._endDemolishHold(false, "release");
     }
+    this._releasePressFeedback(true);
     if (p.paint) {
       this.engine.endBuildGesture && this.engine.endBuildGesture();
       this._paintKey = null;
@@ -943,6 +981,7 @@ export class InputManager {
     // 复位时结束**本输入自己发起**的长按（force=false）：
     // 不去打断「不是本输入发起」的长按（例如引擎侧或另一处输入）。
     this._endDemolishHold(false, "release");
+    this._releasePressFeedback(true);
     this._pointers.clear();
     this._joyPointer = null;
     this._pinchDist = 0;

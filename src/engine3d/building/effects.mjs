@@ -104,6 +104,24 @@ export class DemolitionEffects {
   }
 
   /**
+   * 放置 burst：少量向上小粒子 + 放置音效 + 轻震动。
+   * 乐观落地瞬间调用（不等服务端确认）。
+   */
+  placeBurst(cell, blockId, color = null) {
+    const n = this.burst(cell, blockId, color);
+    this.playSound("place");
+    this.vibrate(10);
+    return n;
+  }
+
+  /** 乐观回滚闪红：红色消散块 + 拒绝音效 + 震动（回滚必须可见）。 */
+  rejectFlash(cell, blockId = null) {
+    if (cell) this.playBreakAnimation(cell, blockId, 0xe05252, 0.35);
+    this.playSound("reject");
+    this.vibrate([30, 40, 30]);
+  }
+
+  /**
    * 方块消失动画（缩放消散）：与碎屑粒子共用几何体/材质。
    * @param {{x:number,y:number,z:number}} cell
    * @param {number} blockId
@@ -163,6 +181,18 @@ export class DemolitionEffects {
         gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
         osc.connect(gain); gain.connect(ctx.destination);
         osc.start(now); osc.stop(now + 0.08);
+        return true;
+      }
+      if (kind === "place") {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(320, now);
+        osc.frequency.exponentialRampToValueAtTime(180, now + 0.09);
+        gain.gain.setValueAtTime(volume * 0.7, now);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(now); osc.stop(now + 0.13);
         return true;
       }
       if (kind === "reject") {

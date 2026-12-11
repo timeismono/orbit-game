@@ -42,6 +42,7 @@ import {
 import { pickBuildTarget } from "../building/picker.mjs";
 import { DemolitionTracker, DEMOLISH_REASONS, removalSecondsForBlock } from "../building/demolition.mjs";
 import { DemolitionEffects } from "../building/effects.mjs";
+import { OptimisticCoordinator, optimisticCellKey } from "../building/optimistic.mjs";
 import { OperationModes, OPERATION_MODE } from "./modes.mjs";
 // 20.4B：远端多人会话（传输 + 表现层）。游客模式（LocalWorldProvider）
 // **完全不联网**：引擎不会创建 MultiplayerSession，也就没有 WebSocket。
@@ -177,7 +178,11 @@ export class Engine {
       lastAction: null,
       chunkRebuilds: 0,
       lastChunkRebuilds: 0,
-      lastChunkRebuildMs: 0
+      lastChunkRebuildMs: 0,
+      // 乐观建造协调器（服务端权威模式懒创建）+ 回滚闪红计时器
+      optimistic: null,
+      rejectFlashTimer: 0,
+      pressCell: null
     };
     /** 20.3B LOD 跟踪：controller -> {assetId, level, candidate, since, busy} */
     this.lodState = new Map();
@@ -209,7 +214,9 @@ export class Engine {
       // 20.3B-01：最近一次失败原因（供调试面板与 HUD 提示）
       lastFailure: null,
       // 20.3B-01：最近一次射线命中（调试面板）
-      lastHit: null
+      lastHit: null,
+      // 拆除会话提前建立（pointerdown 发出）：{cellKey, cell, promise}
+      prewarm: null
     };
     this._lodTimer = 0;
     this._lastTs = 0;
@@ -1097,6 +1104,8 @@ export class Engine {
     if (!command) return;
     const source = (meta && meta.source) || "local";
     if (source === "remote") return;
+    // 乐观落地/确认/回滚由协调器提交对账，不走兜底补提交（防双发）
+    if (source.startsWith("optimistic")) return;
     if (!this.provider || !this.provider.isAuthoritative()) {
       this.build.pendingSaveMs = 600;
       return;
@@ -1410,9 +1419,13 @@ export class Engine {
       op: "remove", cell: { ...cell }, blockId, seconds,
       ok: true, code: "STARTED", at: Date.now()
     };
-    // 20.4A：服务端权威 —— 拆除必须先在服务端建立**拆除会话**
-    //（服务端校验目标 / 权限 / 位置 / 距离 / 视线，并记录最早允许完成时间）。
+    // 服务端权威 —— 拆除会话通常已在 pointerdown 提前建立（prewarm），
+    // 这里复用同一会话（provider 去重）；没提前建立时在此建立。
     if (this.provider && this.provider.isAuthoritative()) {
+      if (!this.demolition.prewarm
+        || this.demolition.prewarm.cellKey !== optimisticCellKey(cell)) {
+        this.prewarmDemolition(cell);
+      }
       this._startRemoteRemoval({ cell, blockId });
     }
     return { ok: true, seconds };
@@ -1435,6 +1448,10 @@ export class Engine {
     }
     if (!res || res.ok === false) {
       const message = (res && res.message) || "服务端拒绝了这次拆除";
+      if (this.demolition.prewarm
+        && this.demolition.prewarm.cellKey === optimisticCellKey(cell)) {
+        this.demolition.prewarm = null;
+      }
       this.cancelDemolish("server-rejected");
       this.demolition.lastRequest = {
         op: "remove", cell: { ...cell }, blockId,
@@ -1467,7 +1484,11 @@ export class Engine {
       this.demolition.progress = 0;
       this.demolition.target = null;
       this.demolition.lock = null;
-      // 20.4A：服务端权威 —— 抬手 / 取消时同步取消服务端的拆除会话
+      if (lock && lock.cell && this.demolition.prewarm
+        && this.demolition.prewarm.cellKey === optimisticCellKey(lock.cell)) {
+        this.demolition.prewarm = null;
+      }
+      // 服务端权威 —— 抬手 / 取消时同步取消服务端的拆除会话
       if (lock && lock.cell && this.provider && this.provider.isAuthoritative()
         && typeof this.provider.cancelRemoval === "function") {
         try {
@@ -1538,9 +1559,13 @@ export class Engine {
     if (this.build.preview && typeof this.build.preview.showDemolition === "function") {
       this.build.preview.reset();
     }
-    // 20.4A：服务端权威 —— 进度满了也只是「请求完成」，
-    // 必须服务端二次校验（目标版本 / 规则 / 权限）通过后才落地。
+    // 服务端权威 —— 进度满瞬间乐观拆除，completeRemoval 异步对账；
+    // 提前建立的会话在此被 complete 消费（不取消）。
     if (this.provider && this.provider.isAuthoritative()) {
+      if (this.demolition.prewarm
+        && this.demolition.prewarm.cellKey === optimisticCellKey(cell)) {
+        this.demolition.prewarm = null;
+      }
       this._completeRemoteRemoval({ cell, blockId });
       return;
     }
@@ -1581,14 +1606,11 @@ export class Engine {
   }
 
   /**
-   * 20.4A：服务端权威下的拆除完成流程。
-   *
-   *   prepareRemove（只准备命令，不写世界）
-   *     → provider.completeRemoval（服务端二次校验后正式拆除）
-   *       → 成功：session.applyRemote 落地 + 碎屑特效
-   *       → 失败：显示服务端中文 message，**本地世界保持原样**
+   * 服务端权威下的乐观拆除完成：进度满瞬间本地拆除+碎屑，
+   * completeRemoval 异步对账；被拒按 affected 级联清单整串恢复+toast。
+   * 拆除进度耗时不变（tuning 与服务端 demolitionSecondsForId 均未动）。
    */
-  async _completeRemoteRemoval({ cell, blockId }) {
+  _completeRemoteRemoval({ cell, blockId }) {
     const session = this.build.session;
     const provider = this.provider;
     const prepared = session.prepareRemove({ cell, revalidate: false, expectedBlockId: blockId });
@@ -1599,43 +1621,37 @@ export class Engine {
         ok: false, code: prepared.code || "FAILED", reason: prepared.reason || "", at: Date.now()
       };
       this.emit("toast", { text: this._buildErrorText(prepared), kind: "warn" });
-      return;
+      return prepared;
     }
-    let res = null;
-    try {
-      res = await provider.completeRemoval({
-        cell, blockId, actorPosition: this._actorPosition()
-      });
-    } catch {
-      res = { ok: false, code: "SERVER", message: "拆除确认失败：网络异常" };
-    }
-    if (!res || res.ok === false) {
-      const message = (res && res.message) || "服务端未确认拆除";
-      this.demolition.lastRequest = {
-        op: "remove", cell: { ...cell }, blockId,
-        ok: false, code: (res && res.code) || "SERVER", reason: message, at: Date.now()
-      };
-      this._demolitionFail((res && res.code) || "remove-failed", message, cell);
-      this.emit("toast", { text: message, kind: "warn" });
-      return;
-    }
-    // 服务端已确认 → 本地落地（跳过本地距离/视线复算：服务端已校验过）
-    const applied = session.applyRemote(prepared.command, { skipReach: true });
+    const operationId = prepared.command.opId;
+    provider.registerOptimistic(operationId);
+    const applied = session.applyOptimistic(prepared.command, { skipReach: true });
     if (!applied.ok) {
+      provider.rejectOptimistic(operationId);
       this._demolitionFail(applied.code || "remove-failed", applied.reason || "无法拆除", cell);
       this.emit("toast", { text: this._buildErrorText(applied), kind: "warn" });
-      return;
+      return applied;
     }
     this.build.lastError = null;
     this.demolition.lastFailure = null;
     this.build.ignoreCells.delete(`${cell.x},${cell.y},${cell.z}`);
     this.demolition.lastRequest = {
       op: "remove", cell: { ...cell }, blockId,
-      ok: true, code: "OK", reason: "", at: Date.now()
+      ok: true, code: "OPTIMISTIC", reason: "", at: Date.now()
     };
-    if (this.demolition.effects && typeof this.demolition.effects.burst === "function") {
-      this.demolition.effects.burst(cell, blockId);
-    }
+    // 进度满瞬间碎屑/音效/触觉（不等确认）
+    if (this.demolition.effects) this.demolition.effects.feedback(cell, blockId);
+    const op = {
+      operationId, cellKey: optimisticCellKey(cell), kind: "remove",
+      cell: { ...cell }, blockId, command: prepared.command,
+      affected: prepared.affected, enqueuedAt: performance.now()
+    };
+    const outcome = this._optimisticCoordinator().enqueue(op);
+    return {
+      ok: true, pending: true, optimistic: true,
+      cell: { ...cell }, operationId, outcome,
+      cells: applied.cells, chunks: applied.chunks
+    };
   }
 
   /**
@@ -1842,6 +1858,10 @@ export class Engine {
       lastError: this.build.lastError || null,
       // 增量 mesher 移植：最近一次脏区块刷新统计（mode/affectedCells）
       lastMeshRefresh: this.renderer ? this.renderer.lastRefreshStats : null,
+      optimisticPending: s ? s.optimisticCount : 0,
+      optimisticStats: this.build.optimistic ? { ...this.build.optimistic.stats } : null,
+      removalStats: this.provider && this.provider.removalStats
+        ? this.provider.removalStats : null,
       stats: s ? { ...s.stats } : null
     };
   }
@@ -1995,16 +2015,16 @@ export class Engine {
     }
     this.build.lastPaintCell = cell;
     if (this.provider && this.provider.isAuthoritative()) {
-      // 20.4A：服务端权威 —— **先提交、等服务端确认、再落地**。
-      // 确认之前本地世界不发生任何写入（契约 §6）。
-      this._submitPlace({ cell, face: hit.face, blockId: this.build.blockId, ndc, continuous });
-      return { ok: true, pending: true, cell: { ...cell } };
+      // 乐观放置：本地即时落地，异步提交对账（拒绝回滚+明示）。
+      return this._submitPlace({ cell, face: hit.face, blockId: this.build.blockId, ndc, continuous });
     }
     const res = session.place({
       cell, face: hit.face, blockId: this.build.blockId
     });
     if (res.ok) {
       this.build.lastError = null;
+      if (this.demolition.effects) this.demolition.effects.placeBurst(cell, this.build.blockId);
+      this.releaseBuildPreview();
       // 本次手势内忽略刚放下的方块：拖动时继续贴着原表面铺，
       // 不会变成「越叠越高的塔」。
       // 注意：只有「连续涂抹」才需要忽略；单次点按后如果还留着忽略格，
@@ -2019,17 +2039,266 @@ export class Engine {
     return res;
   }
 
+
+  // ==========================================================
+  // 乐观建造（服务端权威）：本地即时落地 + 异步对账
+  //   点按 → session.applyOptimistic 立即上屏（增量网格重建）
+  //        → 协调器同格串行/异格并行提交（预测版本链）
+  //        → 确认只对账；拒绝条件回滚 + 闪红 + 人话 toast。
+  // 服务端仍是最终裁决者；游客模式不走本路径。
+  // ==========================================================
+
+  _optimisticCoordinator() {
+    if (this.build.optimistic) return this.build.optimistic;
+    const provider = this.provider;
+    const coordinator = new OptimisticCoordinator({
+      confirmedVersion: (cellKey) => {
+        const [x, y, z] = cellKey.split(",").map(Number);
+        return provider.confirmedTargetVersion({ x, y, z });
+      },
+      submit: (op) => this._submitOptimisticOp(op),
+      onConfirm: (op, res) => this._onOptimisticConfirm(op, res),
+      onReject: (op, res, laterOps) => this._onOptimisticReject(op, res, laterOps)
+    });
+    this.build.optimistic = coordinator;
+    return coordinator;
+  }
+
+  /** 协调器提交回调：按 kind 走 build / demolition-complete 端点。 */
+  async _submitOptimisticOp(op) {
+    const provider = this.provider;
+    this.pendingOps.add(op.operationId);
+    try {
+      let res = null;
+      if (op.kind === "remove") {
+        res = await provider.completeRemoval({
+          cell: op.cell, blockId: op.blockId,
+          actorPosition: this._actorPosition(),
+          operationId: op.operationId,
+          expectedTargetVersion: op.expectedTargetVersion
+        });
+      } else {
+        const transport = provider.toTransportCommand(op.command, {
+          actorPosition: this._actorPosition(),
+          expectedTargetVersion: op.expectedTargetVersion
+        });
+        if (!transport) {
+          return { ok: false, code: "OPERATION_NOT_IMPLEMENTED", message: "服务端命令构造失败" };
+        }
+        res = await provider.submit([transport]);
+      }
+      // HTTP 响应异常但自有回声已到 = 服务端其实已接受 → 按确认处理，
+      // 绝不把已落库的操作回滚掉。
+      if ((!res || res.ok === false) && provider.wasEchoConfirmed(op.operationId)) {
+        return { ok: true, echoConfirmed: true, worldRevision: provider.worldRevision };
+      }
+      return res || { ok: false, code: "SERVER", message: "服务端无响应" };
+    } catch {
+      if (provider.wasEchoConfirmed(op.operationId)) {
+        return { ok: true, echoConfirmed: true, worldRevision: provider.worldRevision };
+      }
+      return { ok: false, code: "SERVER", message: "提交失败：网络异常" };
+    } finally {
+      this.pendingOps.delete(op.operationId);
+    }
+  }
+
+  _onOptimisticConfirm(op, res) {
+    const session = this.build.session;
+    const provider = this.provider;
+    if (session) session.confirmOptimistic(op.operationId);
+    if (provider) provider.confirmOptimistic(op.operationId);
+    this.build.lastError = null;
+    if (op.kind === "remove") {
+      this.demolition.lastFailure = null;
+      this.demolition.lastRequest = {
+        op: "remove", cell: { ...op.cell }, blockId: op.blockId,
+        ok: true, code: "OK", reason: "", at: Date.now()
+      };
+    }
+    // 对账校验：无同格后续待确认时，该格应等于乐观结果。
+    // 不等说明期间被整包重拉/对方增量覆盖 → 全量校正，不留静默不一致。
+    const coordinator = this.build.optimistic;
+    const laterPending = coordinator ? coordinator.pendingForCell(op.cellKey) : 0;
+    if (laterPending === 0 && this.world) {
+      const expected = op.kind === "remove" ? 0 : op.blockId;
+      const current = this.world.get(op.cell.x, op.cell.y, op.cell.z);
+      if (current !== expected) {
+        this.emit("toast", { text: "世界状态与服务端不一致，正在重新同步", kind: "warn" });
+        this._resyncWorld("optimistic-confirm-mismatch");
+        return;
+      }
+    }
+    if (op.ndc) this.updateBuildPreview(op.ndc);
+  }
+
   /**
-   * 20.4A：服务端权威下的放置流程。
-   *
-   *   preparePlace（只校验，不写世界）
-   *     → provider.submit（服务端校验并拍板）
-   *       → 成功：session.applyRemote 落地 + 刷新预览
-   *       → 失败：**撤销临时预览** + 显示服务端中文 message
-   *
-   * 断网 / 未确认时本地世界保持原样（不伪装成已保存）。
+   * 拒绝回滚：逆序回滚同格后续待确认 + 本操作，再尝试 rebase
+   * 后续操作（重新校验+重新乐观落地，仍成立才重新排队提交）。
+   * @returns {{rebase: object[]}}
    */
-  async _submitPlace({ cell, face, blockId, ndc, continuous }) {
+  _onOptimisticReject(op, res, laterOps) {
+    const session = this.build.session;
+    const provider = this.provider;
+    // 1) 逆序回滚后续操作（条件恢复：不覆盖对方真值）
+    for (let i = laterOps.length - 1; i >= 0; i -= 1) {
+      if (session) session.rollbackOptimistic(laterOps[i].operationId);
+    }
+    // 2) 回滚被拒操作本身
+    const rolled = session ? session.rollbackOptimistic(op.operationId) : null;
+    if (provider) provider.rejectOptimistic(op.operationId);
+    this.build.ignoreCells.delete(op.cellKey);
+    // 3) rebase 后续操作：按原顺序重新准备+落地
+    const rebase = [];
+    let dropped = 0;
+    for (const later of laterOps) {
+      const prepared = later.kind === "remove"
+        ? session.prepareRemove({
+          cell: later.cell, opId: later.operationId,
+          revalidate: false, expectedBlockId: later.blockId
+        })
+        : session.preparePlace({
+          cell: later.cell, face: later.face, blockId: later.blockId,
+          opId: later.operationId
+        });
+      const applied = prepared.ok
+        ? session.applyOptimistic(prepared.command, { skipReach: later.kind === "remove" })
+        : prepared;
+      if (applied.ok) {
+        later.command = prepared.command;
+        rebase.push(later);
+      } else {
+        dropped += 1;
+        if (provider) provider.rejectOptimistic(later.operationId);
+        this.build.ignoreCells.delete(later.cellKey);
+        if (later.kind === "remove" && provider) {
+          // 失效的拆除：清理其服务端会话（靠 cancel 端点/过期）
+          Promise.resolve(provider.cancelRemoval({ cell: later.cell })).catch(() => {});
+        }
+      }
+    }
+    // 4) 可见反馈：闪红 + 音效/震动 + 人话原因（禁止静默消失）
+    if (this.demolition.effects) {
+      this.demolition.effects.rejectFlash(op.cell, op.blockId);
+    }
+    if (this.build.preview && typeof this.build.preview.flashReject === "function") {
+      this.build.preview.flashReject(op.cell, this.build.rot);
+      clearTimeout(this.build.rejectFlashTimer);
+      this.build.rejectFlashTimer = setTimeout(() => {
+        if (this.build.preview) this.build.preview.hide();
+      }, 700);
+    }
+    const message = this._optimisticRejectText(op, res, dropped);
+    this.build.lastError = {
+      op: op.kind, code: (res && res.code) || "SERVER",
+      reason: message, cell: { ...op.cell }
+    };
+    if (op.kind === "remove") {
+      this.demolition.lastRequest = {
+        op: "remove", cell: { ...op.cell }, blockId: op.blockId,
+        ok: false, code: (res && res.code) || "SERVER", reason: message, at: Date.now()
+      };
+      this._demolitionFail((res && res.code) || "remove-failed", message, op.cell);
+    }
+    this.emit("toast", { text: message, kind: "warn" });
+    return { rebase, rolled };
+  }
+
+  /** 乐观被拒的人话原因。 */
+  _optimisticRejectText(op, res, dropped = 0) {
+    const code = (res && res.code) || "";
+    const verb = op.kind === "remove" ? "拆除" : "放置";
+    let text;
+    if (code === "TARGET_CONFLICT" || code === "CONFLICT" || code === "OCCUPIED") {
+      text = `对方刚改了这里，这次${verb}已撤销`;
+    } else if (code === "OUT_OF_REACH") {
+      text = `超出建造范围，这次${verb}已撤销`;
+    } else if (code === "RATE_LIMITED") {
+      text = `操作太频繁（服务端限流），这次${verb}已撤销，稍等再试`;
+    } else if (code === "NO_SUPPORT") {
+      text = `缺少支撑，这次${verb}已撤销`;
+    } else if (code === "WORLD_STORE_UNAVAILABLE" || code === "SERVER") {
+      text = `网络异常，这次${verb}没有保存，已撤销`;
+    } else if (code === "EMPTY_CELL") {
+      text = `目标格已经空了，这次${verb}已撤销`;
+    } else {
+      text = `${(res && res.message) || "服务端拒绝了这次操作"}，这次${verb}已撤销`;
+    }
+    if (dropped > 0) text += `（连带的 ${dropped} 次操作一并撤销）`;
+    return text;
+  }
+
+  /**
+   * 按下即反馈（放置模式 pointerdown）：幽灵转实感 + 轻音效/震动。
+   * 真正提交仍在 pointerup 点按判定后；拖动升级转镜头时
+   * releaseBuildPreview 复位，不误放。
+   */
+  pressBuildPreview(ndc) {
+    if (!this.build.enabled || !this.build.preview) return null;
+    const res = this.updateBuildPreview(ndc);
+    if (res && res.cell && res.valid) {
+      this.build.pressCell = { ...res.cell };
+      if (typeof this.build.preview.setPressed === "function") {
+        this.build.preview.setPressed(true);
+      }
+      if (this.demolition.effects) {
+        this.demolition.effects.playSound("tick");
+        this.demolition.effects.vibrate(8);
+      }
+    }
+    return res;
+  }
+
+  /** 松手/拖动升级/取消：复位按下实感。 */
+  releaseBuildPreview() {
+    this.build.pressCell = null;
+    if (this.build.preview && typeof this.build.preview.setPressed === "function") {
+      this.build.preview.setPressed(false);
+    }
+  }
+
+  /**
+   * 拆除会话提前建立（拆除模式 pointerdown 发出，与长按阈值+
+   * 进度并行）：服务端时钟从按下起算，进度满时 complete 不再
+   * REMOVAL_NOT_READY。误触点按靠 cancelPrewarmedDemolition 清理。
+   */
+  prewarmDemolition(cell) {
+    if (!cell || !this.provider || !this.provider.isAuthoritative()) return null;
+    const cellKey = optimisticCellKey(cell);
+    const cur = this.demolition.prewarm;
+    if (cur && cur.cellKey === cellKey) return cur.promise;
+    if (cur) this.cancelPrewarmedDemolition("retarget");
+    const blockId = this.world ? this.world.get(cell.x, cell.y, cell.z) : 0;
+    const promise = Promise.resolve(this.provider.startRemoval({
+      cell: { ...cell }, blockId, actorPosition: this._actorPosition()
+    })).catch(() => ({ ok: false, code: "SERVER", message: "拆除会话建立失败：网络异常" }));
+    this.demolition.prewarm = { cellKey, cell: { ...cell }, promise };
+    return promise;
+  }
+
+  /** 取消提前建立的拆除会话（点按误触/拖动升级/模式切换）。 */
+  cancelPrewarmedDemolition(reason = "tap-cancel") {
+    const cur = this.demolition.prewarm;
+    if (!cur) return false;
+    // 长按已锁定同一格时会话归拆除流程所有，不在这里取消
+    const lock = this.demolition.lock;
+    if (lock && lock.cell && optimisticCellKey(lock.cell) === cur.cellKey
+      && this.demolition.tracker && this.demolition.tracker.isActive) {
+      return false;
+    }
+    this.demolition.prewarm = null;
+    if (this.provider && typeof this.provider.cancelRemoval === "function") {
+      Promise.resolve(this.provider.cancelRemoval({ cell: cur.cell })).catch(() => {});
+    }
+    return true;
+  }
+
+  /**
+   * 服务端权威下的乐观放置：点按瞬间本地落地+反馈，异步提交对账。
+   * 返回 {ok:true, pending:true, optimistic:true, outcome}（outcome 为
+   * 最终确认/拒绝的 Promise）；本地校验不过则同步返回失败。
+   */
+  _submitPlace({ cell, face, blockId, ndc, continuous }) {
     const session = this.build.session;
     const provider = this.provider;
     const prepared = session.preparePlace({ cell, face, blockId });
@@ -2040,44 +2309,35 @@ export class Engine {
       this.emit("toast", { text: this._buildErrorText(prepared), kind: "warn" });
       return prepared;
     }
-    const transport = typeof provider.toTransportCommand === "function"
-      ? provider.toTransportCommand(prepared.command, { actorPosition: this._actorPosition() })
-      : null;
-    if (!transport) {
-      const msg = "服务端命令构造失败，本次放置未提交";
-      this.build.lastError = { op: "place", code: "OPERATION_NOT_IMPLEMENTED", reason: msg, cell: { ...cell } };
-      this.emit("toast", { text: msg, kind: "warn" });
-      this.clearBuildPreview();
-      return { ok: false, reason: msg, code: "OPERATION_NOT_IMPLEMENTED" };
-    }
-    this.pendingOps.add(transport.operationId);
-    let res = null;
-    try {
-      res = await provider.submit([transport]);
-    } catch (err) {
-      res = { ok: false, code: "SERVER", message: "提交失败：网络异常" };
-    }
-    this.pendingOps.delete(transport.operationId);
-    if (!res || res.ok === false) {
-      const message = (res && res.message) || "服务端拒绝了这次建造";
-      this.build.lastError = {
-        op: "place", code: (res && res.code) || "SERVER", reason: message, cell: { ...cell }
-      };
-      this.emit("toast", { text: message, kind: "warn" });
-      // 服务端未确认 → 撤销临时预览（世界没有被改动）
-      this.clearBuildPreview();
-      return res || { ok: false, reason: message, code: "SERVER" };
-    }
-    // 服务端已确认 → 本地落地（同一套会话与校验，不分叉两套引擎）
-    const applied = session.applyRemote(prepared.command);
+    const operationId = prepared.command.opId;
+    // 自有回声预登记必须在提交前（delta 可能先于 HTTP 响应到达）
+    provider.registerOptimistic(operationId);
+    const applied = session.applyOptimistic(prepared.command);
     if (!applied.ok) {
+      provider.rejectOptimistic(operationId);
+      this.build.lastError = {
+        op: "place", code: applied.code || "", reason: applied.reason || "", cell: { ...cell }
+      };
       this.emit("toast", { text: this._buildErrorText(applied), kind: "warn" });
       return applied;
     }
     this.build.lastError = null;
     if (continuous) this.build.ignoreCells.add(`${cell.x},${cell.y},${cell.z}`);
+    // 即时反馈：放置 burst + 音效 + 轻震动（不等确认）
+    if (this.demolition.effects) this.demolition.effects.placeBurst(cell, blockId);
+    this.releaseBuildPreview();
     this.updateBuildPreview(ndc);
-    return applied;
+    const op = {
+      operationId, cellKey: optimisticCellKey(cell), kind: "place",
+      cell: { ...cell }, face, blockId, command: prepared.command,
+      ndc, continuous: !!continuous, enqueuedAt: performance.now()
+    };
+    const outcome = this._optimisticCoordinator().enqueue(op);
+    return {
+      ok: true, pending: true, optimistic: true,
+      cell: { ...cell }, operationId, outcome,
+      cells: applied.cells, chunks: applied.chunks
+    };
   }
 
   /** 建造失败的统一文案（按 code 分流，规格第四节「超出范围时显示明确反馈」）。 */
