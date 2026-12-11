@@ -284,6 +284,13 @@ export class CommandLedger {
     return verdict;
   }
 
+  /**
+   * 忘记一条记录（乐观操作回滚后用：该 opId 的本地落地已撤销，
+   * 允许同一 opId 重新乐观落地——仅限**从未提交服务端**的操作；
+   * 已被服务端拒绝的 opId 不得复用，调用方负责区分）。
+   */
+  forget(opId) { return this.entries.delete(opId); }
+
   clear() { this.entries.clear(); }
 }
 

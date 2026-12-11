@@ -14,9 +14,12 @@
 //   · 两种命令格式的**转换在本文件完成**（协议格式 ⇄ 线上格式），
 //     引擎内部命令（orbit3d-build/v2）不与传输层混用。
 //
-// 硬规则（契约 §6）：
-//   · 服务端确认之前，**本地世界不得发生任何写入**（由引擎保证：
-//     先 prepare 命令 → 提交 → 确认后 applyRemote）。
+// 硬规则（20.4B 乐观建造起修订）：
+//   · 乐观模式：prepare → 本地乐观落地（session.applyOptimistic）→
+//     异步提交 → 确认只对账 / 拒绝条件回滚 + 明示原因。
+//     服务端仍是最终裁决者；本地写入永远可逆且回滚可见。
+//   · 自有回声：乐观落地时 operationId 预登记进 _seenOperations，
+//     WS delta 回声先于 HTTP 响应到达时不重复应用、只推进游标。
 //   · 任何失败都必须给出明确 code + 中文 message，
 //     **绝不静默假成功**（接口未就绪 → WORLD_STORE_UNAVAILABLE）。
 //   · 世界 id 由服务端下发，客户端不得自选（不主动传 worldId）。
@@ -174,6 +177,14 @@ export class RemoteWorldProvider extends WorldRepository {
     this._deltaBuffer = [];
     /** 已见过的 operationId（远端幂等；断线重连后补齐的增量不会重复执行）。 */
     this._seenOperations = new Set();
+    /** 乐观待确认操作的 operationId（自有回声识别）。 */
+    this._optimisticEchoes = new Set();
+    /** 已收到自有回声 delta 的 operationId（= 服务端已接受的证据）。 */
+    this._echoConfirmed = new Set();
+    /** 进行中的拆除会话建立请求：cellKey -> Promise（提前建立/去重/取消等待）。 */
+    this._removalStarts = new Map();
+    /** 拆除会话统计（NOT_READY 重试次数应恒为 0，兜底路径留痕）。 */
+    this._removalStats = { started: 0, deduped: 0, completed: 0, notReadyRetries: 0, cancelled: 0 };
     /** 增量统计（调试面板 / 自测用）。 */
     this._deltaStats = {
       applied: 0, duplicate: 0, stale: 0, buffered: 0, gap: 0, resync: 0, invalid: 0, rejected: 0,
@@ -337,7 +348,56 @@ export class RemoteWorldProvider extends WorldRepository {
    * @param {object} [opts] {actorPosition}
    * @returns {object|null} 传输层命令（frozen）；不支持的类型返回 null
    */
-  toTransportCommand(internal, { actorPosition = null } = {}) {
+  /** 某格服务端已确认的目标版本（乐观预测链的基准）。 */
+  confirmedTargetVersion(cell) {
+    return this._targetVersion(cell);
+  }
+
+  /** 拆除会话统计（副本）。 */
+  get removalStats() { return { ...this._removalStats }; }
+
+  /**
+   * 乐观落地登记：operationId 预登记进幂等集合。
+   * 此后自有回声 delta（服务端广播给房间所有连接，含发送者）
+   * 无论先于还是后于 HTTP 响应到达，都不会重复应用。
+   */
+  registerOptimistic(operationId) {
+    if (!operationId) return false;
+    this._rememberSeenOperation(operationId);
+    this._optimisticEchoes.add(operationId);
+    this._pending.add(operationId);
+    this._setSaveState(SAVE_STATE.PENDING, { worldRevision: this._revision });
+    return true;
+  }
+
+  /** 是否已收到自有回声（服务端已接受该操作的证据）。 */
+  wasEchoConfirmed(operationId) {
+    return !!operationId && this._echoConfirmed.has(operationId);
+  }
+
+  /** 乐观操作确认对账（版本推进已在 submit/completeRemoval 成功路径完成）。 */
+  confirmOptimistic(operationId) {
+    if (!operationId) return;
+    this._optimisticEchoes.delete(operationId);
+    this._echoConfirmed.delete(operationId);
+    this._pending.delete(operationId);
+    this._setSaveState(this._pending.size ? SAVE_STATE.PENDING : SAVE_STATE.SAVED, {
+      worldRevision: this._revision
+    });
+  }
+
+  /** 乐观操作被拒对账（_seenOperations 保留：回声不应再来，来了也去重）。 */
+  rejectOptimistic(operationId) {
+    if (!operationId) return;
+    this._optimisticEchoes.delete(operationId);
+    this._echoConfirmed.delete(operationId);
+    this._pending.delete(operationId);
+    this._setSaveState(this._pending.size ? SAVE_STATE.PENDING : SAVE_STATE.SAVED, {
+      worldRevision: this._revision
+    });
+  }
+
+  toTransportCommand(internal, { actorPosition = null, expectedTargetVersion = null } = {}) {
     if (!internal) return null;
     let operationType = null;
     if (internal.type === "place") operationType = OPERATION_TYPE.PLACE_BLOCK;
@@ -352,7 +412,8 @@ export class RemoteWorldProvider extends WorldRepository {
       target,
       blockId: internal.type === "place" ? internal.blockId : null,
       rotation: internal.rot === undefined || internal.rot === null ? null : internal.rot,
-      expectedTargetVersion: this._targetVersion(target),
+      expectedTargetVersion: Number.isFinite(expectedTargetVersion)
+        ? expectedTargetVersion : this._targetVersion(target),
       actorPosition: actorPosition || this._lastPosition,
       issuedAt: internal.ts || Date.now()
     });
@@ -559,6 +620,36 @@ export class RemoteWorldProvider extends WorldRepository {
    */
   async startRemoval({ cell, blockId = null, actorPosition = null } = {}) {
     if (!cell) return repoFail(ORBIT3_CODES.INVALID_TARGET, orbit3Message(ORBIT3_CODES.INVALID_TARGET));
+    const dedupeKey = `${cell.x},${cell.y},${cell.z}`;
+    // 提前建立（pointerdown）+ 长按到期再次调用：同格已有未过期会话直接复用，
+    // 服务端时钟从第一次建立起算，complete 时不再 REMOVAL_NOT_READY。
+    const existing = this._removals.get(dedupeKey);
+    if (existing && existing.sessionId
+      && (!existing.expiresAt || existing.expiresAt > Date.now())) {
+      this._removalStats.deduped += 1;
+      return repoOk({
+        removalId: existing.sessionId, sessionId: existing.sessionId,
+        started: true, completed: false, deduped: true,
+        requiredSeconds: existing.requiredSeconds, elapsedSeconds: 0,
+        earliestCompleteAt: existing.earliestCompleteAt,
+        expiresAt: existing.expiresAt, blockId: existing.blockId
+      });
+    }
+    const inflight = this._removalStarts.get(dedupeKey);
+    if (inflight) {
+      this._removalStats.deduped += 1;
+      return inflight;
+    }
+    const promise = this._startRemovalNow({ cell, blockId, actorPosition });
+    this._removalStarts.set(dedupeKey, promise);
+    try {
+      return await promise;
+    } finally {
+      if (this._removalStarts.get(dedupeKey) === promise) this._removalStarts.delete(dedupeKey);
+    }
+  }
+
+  async _startRemovalNow({ cell, blockId = null, actorPosition = null } = {}) {
     const position = actorPosition || this._lastPosition;
     const res = await this._request(this.endpoints.demolitionStart, {
       method: "POST",
@@ -587,6 +678,7 @@ export class RemoteWorldProvider extends WorldRepository {
       requiredSeconds
     };
     this._removals.set(key, session);
+    this._removalStats.started += 1;
     return repoOk({
       removalId: session.sessionId,
       sessionId: session.sessionId,
@@ -605,15 +697,21 @@ export class RemoteWorldProvider extends WorldRepository {
    * REMOVAL_NOT_READY 时按服务端给出的剩余时间自动重试（最多 3 次）。
    * @param {object} params {cell, blockId, actorPosition}
    */
-  async completeRemoval({ cell, blockId = null, actorPosition = null } = {}) {
+  async completeRemoval({
+    cell, blockId = null, actorPosition = null,
+    operationId: givenOperationId = null, expectedTargetVersion = null
+  } = {}) {
     if (!cell) return repoFail(ORBIT3_CODES.INVALID_TARGET, orbit3Message(ORBIT3_CODES.INVALID_TARGET));
     const key = `${cell.x},${cell.y},${cell.z}`;
+    // 提前建立的会话可能还在路上（pointerdown 发出、进度已满）→ 等它落地
+    const inflight = this._removalStarts.get(key);
+    if (inflight) { try { await inflight; } catch { /* 失败由下方无会话分支明示 */ } }
     const session = this._removals.get(key) || null;
     if (!session || !session.sessionId) {
       return repoFail(ORBIT3_CODES.INVALID_COMMAND, "还没有开始拆除，请先长按目标方块");
     }
     const position = actorPosition || this._lastPosition;
-    const operationId = makeOperationId("rm");
+    const operationId = givenOperationId || makeOperationId("rm");
     const attempts = 3;
     let last = null;
     for (let i = 0; i < attempts; i += 1) {
@@ -625,7 +723,8 @@ export class RemoteWorldProvider extends WorldRepository {
           sessionId: session.sessionId,
           operationId,
           target: { x: cell.x, y: cell.y, z: cell.z },
-          expectedTargetVersion: this._targetVersion(cell),
+          expectedTargetVersion: Number.isFinite(expectedTargetVersion)
+            ? expectedTargetVersion : this._targetVersion(cell),
           ...(position ? { actorPosition: position } : {})
         }
       });
@@ -640,6 +739,7 @@ export class RemoteWorldProvider extends WorldRepository {
           worldRevision: this._revision,
           operationId
         });
+        this._removalStats.completed += 1;
         this._setSaveState(SAVE_STATE.SAVED, { worldRevision: this._revision });
         return repoOk({
           removalId: session.sessionId,
@@ -652,6 +752,8 @@ export class RemoteWorldProvider extends WorldRepository {
       last = res;
       const code = res.code;
       if (code === "REMOVAL_NOT_READY" || code === ORBIT3_CODES.REMOVAL_NOT_READY) {
+        // 兜底路径：会话提前建立后正常不应触发（removalStats.notReadyRetries 留痕）
+        this._removalStats.notReadyRetries += 1;
         const required = Number(res.extra && res.extra.requiredSeconds) || 0;
         const elapsed = Number(res.extra && res.extra.elapsedSeconds) || 0;
         const waitMs = Math.max(0, (required - elapsed) * 1000) + 60;
@@ -675,6 +777,10 @@ export class RemoteWorldProvider extends WorldRepository {
    */
   async cancelRemoval({ cell = null, sessionId = null } = {}) {
     const key = cell ? `${cell.x},${cell.y},${cell.z}` : null;
+    // 误触点按：提前建立的会话可能还在路上 → 等它建立后再取消，不留孤儿会话
+    if (key && this._removalStarts.has(key)) {
+      try { await this._removalStarts.get(key); } catch { /* 建立失败则无会话可取消 */ }
+    }
     const session = key ? this._removals.get(key) : null;
     const sid = sessionId || (session && session.sessionId) || null;
     if (key) this._removals.delete(key);
@@ -690,7 +796,10 @@ export class RemoteWorldProvider extends WorldRepository {
       },
       allowMissing: true
     });
-    if (res.ok) return repoOk({ serverCancelled: true, sessionId: sid });
+    if (res.ok) {
+      this._removalStats.cancelled += 1;
+      return repoOk({ serverCancelled: true, sessionId: sid });
+    }
     if (res.missing) {
       return repoOk({
         serverCancelled: false,
@@ -885,13 +994,33 @@ export class RemoteWorldProvider extends WorldRepository {
         buffered: this._deltaBuffer.length
       });
     }
-    // —— operationId 幂等（已执行过就不再执行）——
-    if (norm.operationId && this._seenOperations.has(norm.operationId)) {
-      this._deltaStats.duplicate += 1;
-      return repoOk({ status: DELTA_STATUS.DUPLICATE, worldRevision: this._revision, operationId: norm.operationId });
-    }
     const rev = norm.worldRevision;
-    if (rev <= this._revision) {
+    // —— operationId 幂等（已执行过就不再执行）——
+    // 乐观自有回声：本地已落地，delta 只推进版本游标、不重复应用、
+    // 不重复 bump 目标版本（bump 由 HTTP 确认路径负责，避免双计）。
+    // 回声 rev 恰为游标+1 时推进游标；rev 更大说明中间有未到的
+    // 对方增量 → 落入下方跳号补齐（补齐后本条按 duplicate 收尾）。
+    if (norm.operationId && this._seenOperations.has(norm.operationId)) {
+      const isEcho = this._optimisticEchoes.has(norm.operationId);
+      if (isEcho) this._echoConfirmed.add(norm.operationId);
+      if (rev === this._revision + 1) {
+        this._revision = rev;
+        this._deltaStats.duplicate += 1;
+        this._setNetState(NET_STATE.ONLINE, { worldRevision: this._revision });
+        return repoOk({
+          status: DELTA_STATUS.DUPLICATE, echo: isEcho,
+          worldRevision: this._revision, operationId: norm.operationId
+        });
+      }
+      if (rev <= this._revision) {
+        this._deltaStats.duplicate += 1;
+        return repoOk({
+          status: DELTA_STATUS.DUPLICATE, echo: isEcho,
+          worldRevision: this._revision, operationId: norm.operationId
+        });
+      }
+      // rev > 游标+1：继续走跳号补齐
+    } else if (rev <= this._revision) {
       const status = rev === this._revision ? DELTA_STATUS.DUPLICATE : DELTA_STATUS.STALE;
       this._deltaStats[status] += 1;
       return repoOk({ status, worldRevision: this._revision, operationId: norm.operationId });
@@ -1176,7 +1305,15 @@ export class RemoteWorldProvider extends WorldRepository {
       let gapRemains = false;
       for (const n of norms) {
         if (n.worldRevision <= this._revision) continue;
-        if (n.operationId && this._seenOperations.has(n.operationId)) continue;
+        if (n.operationId && this._seenOperations.has(n.operationId)) {
+          // 自有回声/已应用：不重复落地，但游标必须推进，否则后续增量假跳号
+          if (n.worldRevision === this._revision + 1) {
+            if (this._optimisticEchoes.has(n.operationId)) this._echoConfirmed.add(n.operationId);
+            this._revision = n.worldRevision;
+            applied += 1;
+          }
+          continue;
+        }
         if (n.worldRevision > this._revision + 1) { gapRemains = true; break; } // 仍然跳号 → 交给 resync
         await this._applyDeltaNow(n, world);
         applied += 1;
@@ -1267,7 +1404,13 @@ export class RemoteWorldProvider extends WorldRepository {
     let flushed = 0;
     for (const n of sorted) {
       if (n.worldRevision <= (this._anchorRevision || 0)) { flushed += 1; continue; } // 快照里已经有了
-      if (n.operationId && this._seenOperations.has(n.operationId)) { flushed += 1; continue; }
+      if (n.operationId && this._seenOperations.has(n.operationId)) {
+        if (n.worldRevision === this._revision + 1) {
+          if (this._optimisticEchoes.has(n.operationId)) this._echoConfirmed.add(n.operationId);
+          this._revision = n.worldRevision;
+        }
+        flushed += 1; continue;
+      }
       if (n.worldRevision <= this._revision) { flushed += 1; continue; } // 已经应用过
       if (n.worldRevision > this._revision + 1) {
         // 仍然跳号 → 放回缓冲区，等补齐

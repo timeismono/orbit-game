@@ -73,6 +73,12 @@ export class BuildSession {
     this.ledger = new CommandLedger();
     this.undoStack = [];
     this.redoStack = [];
+    /**
+     * 乐观待确认操作：opId -> {opId, command, action, prevCells, seq}。
+     * 已本地落地、等服务端裁决；确认后进撤销栈，回滚时整串撤销。
+     */
+    this._optimistic = new Map();
+    this._optimisticSeq = 0;
     this.log = [];
     this.stats = { placed: 0, removed: 0, rotated: 0, commands: 0, cascades: 0 };
   }
@@ -543,8 +549,154 @@ export class BuildSession {
     return { ok: true, command, cells: action.cells, chunks, revision: this.revision };
   }
 
+  // ------------------------------------------------------------
+  // 乐观建造（服务端权威模式）：先本地落地，异步对账。
+  //
+  // 语义（专项测试锁定）：
+  //   · applyOptimistic：校验 → 落地 → 登记待确认。**不进撤销栈**、
+  //     不触发 onCommand 的 local 出口（提交由协调器负责，避免双发）；
+  //     onChange 带 optimistic:true，渲染层照常增量重建。
+  //   · confirmOptimistic：服务端确认后只做账本对账（**不重复落地**），
+  //     此时才进撤销栈、计 stats。未知/已回滚 opId → 明确失败。
+  //   · rollbackOptimistic：服务端拒绝后**条件逆操作**逐格恢复——
+  //     只恢复「当前值仍等于乐观写入值」的格子；已被对方增量改过
+  //     的格子保留对方真值（skipped 报告），绝不覆盖服务端真值。
+  //     拆除回滚按 affected 级联清单整串恢复（仍为空的格子）。
+  //   · 撤销栈：待确认操作不在栈内，undo() 只撤销已确认操作，
+  //     撤销待确认操作 = 无此入口（等确认后才可撤销），不崩。
+  //   · 游客/本地模式不走本路径（place/remove 行为不变）。
+  // ------------------------------------------------------------
+
+  /** 待确认乐观操作数。 */
+  get optimisticCount() { return this._optimistic.size; }
+
+  /** 某操作是否处于乐观待确认。 */
+  isOptimisticPending(opId) { return this._optimistic.has(opId); }
+
+  /** 待确认乐观操作快照（按落地顺序）。 */
+  pendingOptimistic() {
+    return [...this._optimistic.values()]
+      .sort((a, b) => a.seq - b.seq)
+      .map((e) => ({ opId: e.opId, command: e.command, action: e.action }));
+  }
+
+  /**
+   * 乐观落地一条已准备好的命令（preparePlace/prepareRemove 产物）。
+   * @param {object} draft 命令
+   * @param {object} [options] {skipReach} 透传协议校验（拆除完成时用）
+   */
+  applyOptimistic(draft, options = {}) {
+    if (!draft || !draft.opId) {
+      return { ok: false, reason: "乐观命令缺少 opId", code: "INVALID" };
+    }
+    if (this._optimistic.has(draft.opId)) {
+      return { ok: false, reason: "该操作已在待确认中", code: "DUPLICATE", duplicate: true };
+    }
+    const hash = commandHash(draft);
+    const verdict = this.ledger.check(draft.opId, hash);
+    if (verdict === "duplicate") {
+      return { ok: false, reason: "重复命令已忽略", code: "DUPLICATE", duplicate: true };
+    }
+    if (verdict === "conflict") {
+      return { ok: false, reason: "opId 冲突（载荷不一致）", code: "OP_CONFLICT" };
+    }
+    const validation = validateBuildCommand(draft, this._protocolCtx(draft.type, options));
+    if (!validation.ok) return validation;
+    const action = this._resolveAction(draft);
+    if (!action) return { ok: false, reason: "命令无法落地", code: "NOT_APPLICABLE" };
+    // 落地前逐格快照（回滚恢复目标；place 的 prev 可能是空气/水体）
+    const prevCells = action.cells.map((c) => ({
+      x: c.x, y: c.y, z: c.z, id: this.world.get(c.x, c.y, c.z)
+    }));
+    const chunks = this._writeAction(action);
+    this.revision += 1;
+    this.ledger.record(draft.opId, hash);
+    const command = createBuildCommand({ ...draft, worldVersion: this.revision });
+    this._optimistic.set(draft.opId, {
+      opId: draft.opId, command, action, prevCells, seq: this._optimisticSeq += 1
+    });
+    if (this.onChange) {
+      this.onChange({ cells: action.cells, chunks, command, action, optimistic: true });
+    }
+    return { ok: true, command, cells: action.cells, chunks, revision: this.revision, optimistic: true };
+  }
+
+  /**
+   * 服务端确认一条乐观操作：只对账，不重复落地。
+   * 确认后进撤销栈（与游客 place 语义一致；正式世界引擎层仍禁用撤销入口）。
+   */
+  confirmOptimistic(opId) {
+    const entry = this._optimistic.get(opId);
+    if (!entry) {
+      return { ok: false, reason: "没有待确认的该操作（可能已回滚）", code: "NOT_PENDING" };
+    }
+    this._optimistic.delete(opId);
+    const { command, action } = entry;
+    this.log.push(command);
+    if (this.log.length > 512) this.log.shift();
+    this.stats.commands += 1;
+    if (command.type === BUILD_CMD.PLACE) this.stats.placed += 1;
+    else if (command.type === BUILD_CMD.REMOVE) this.stats.removed += action.cells.length;
+    else if (command.type === BUILD_CMD.ROTATE) this.stats.rotated += 1;
+    this.undoStack.push(action);
+    if (this.undoStack.length > 200) this.undoStack.shift();
+    this.redoStack.length = 0;
+    if (this.onCommand) this.onCommand(command, { source: "optimistic-confirmed" });
+    return { ok: true, command, cells: action.cells, revision: this.revision };
+  }
+
+  /**
+   * 服务端拒绝一条乐观操作：条件逆操作逐格恢复。
+   * @returns {{ok:boolean, restored:Array, skipped:Array, chunks:Array}}
+   *   restored = 已恢复的格子；skipped = 当前值已被改动、保留现状的格子
+   *   （对方真值优先，调用方须向玩家明示）。
+   */
+  rollbackOptimistic(opId) {
+    const entry = this._optimistic.get(opId);
+    if (!entry) {
+      return { ok: false, reason: "没有待确认的该操作", code: "NOT_PENDING", restored: [], skipped: [], chunks: [] };
+    }
+    this._optimistic.delete(opId);
+    // 本地落地已撤销 → 账本忘记该 opId（仅未提交过的后续操作会复用
+    // opId rebase 重新落地；被服务端拒绝的 opId 本身不得再提交）。
+    this.ledger.forget(opId);
+    const { action, prevCells, command } = entry;
+    const restored = [];
+    const skipped = [];
+    const chunks = new Set();
+    action.cells.forEach((cell, i) => {
+      const prev = prevCells[i];
+      const optimisticValue = action.kind === "remove" ? 0 : cell.id;
+      const current = this.world.get(cell.x, cell.y, cell.z);
+      if (current === prev.id) {
+        skipped.push({ x: cell.x, y: cell.y, z: cell.z, id: current, why: "already" });
+        return;
+      }
+      if (current !== optimisticValue) {
+        // 已被对方增量/后续操作改过 → 保留现状（服务端真值优先）
+        skipped.push({ x: cell.x, y: cell.y, z: cell.z, id: current, why: "modified" });
+        return;
+      }
+      const touched = this.world.set(cell.x, cell.y, cell.z, prev.id, true);
+      for (const key of touched || []) chunks.add(key);
+      restored.push({ x: cell.x, y: cell.y, z: cell.z, id: prev.id });
+    });
+    if (restored.length) this.revision += 1;
+    const inverse = invertAction(action);
+    if (this.onChange) {
+      this.onChange({
+        cells: restored, chunks: [...chunks], command, action: inverse,
+        optimistic: true, rollback: true, skipped
+      });
+    }
+    if (this.onCommand) this.onCommand(command, { source: "optimistic-rollback" });
+    return { ok: true, restored, skipped, chunks: [...chunks], revision: this.revision };
+  }
+
   /**
    * 撤销上一次建造操作。
+   * 乐观待确认操作不在撤销栈内（确认后才入栈）：undo 只作用于
+   * 已确认操作，待确认期间调用不会误撤乐观落地，也不会崩。
    */
   undo() {
     const action = this.undoStack.pop();
