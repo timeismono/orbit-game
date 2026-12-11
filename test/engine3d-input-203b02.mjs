@@ -19,7 +19,7 @@ import { TUNING } from "../src/engine3d/config/tuning.mjs";
 const TUNE = TUNING.camera;
 const DEMO = TUNING.demolition || {};
 const HOLD_MS = DEMO.holdMs ?? 220;
-const HOLD_MS_TOUCH = DEMO.holdMsTouch ?? 260;
+const HOLD_MS_TOUCH = DEMO.holdMsTouch ?? 120;
 const HOLD_TOLERANCE_PX = DEMO.holdMoveTolerancePx ?? 12;
 
 // ---------- 极简 DOM 仿真（冒泡派发） ----------

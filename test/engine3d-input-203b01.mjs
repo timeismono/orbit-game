@@ -18,7 +18,7 @@ import { TUNING } from "../src/engine3d/config/tuning.mjs";
 const TUNE = TUNING.camera;
 const DEMO = TUNING.demolition || {};
 const HOLD_MS = DEMO.holdMs ?? 220;
-const HOLD_MS_TOUCH = DEMO.holdMsTouch ?? 260;
+const HOLD_MS_TOUCH = DEMO.holdMsTouch ?? 120;
 const HOLD_TOLERANCE_PX = DEMO.holdMoveTolerancePx ?? 12;
 
 // ---------- 极简 DOM 仿真（冒泡派发） ----------
@@ -248,13 +248,13 @@ function upAt(dom, { id = 1, type = "touch", button = 0, x = 100, y = 100 }) {
 }
 
 // ============================================================
-// 1) 阈值来自 TUNING（鼠标 220 / 触屏 260 / 抖动容差 12）
+// 1) 阈值来自 TUNING（鼠标 220 / 触屏 120 / 抖动容差 12）
 // ============================================================
 ok("长按阈值来自 TUNING.demolition",
   INPUT_CONSTANTS.HOLD_MS === HOLD_MS &&
   INPUT_CONSTANTS.HOLD_MS_TOUCH === HOLD_MS_TOUCH &&
   INPUT_CONSTANTS.HOLD_MOVE_TOLERANCE_PX === HOLD_TOLERANCE_PX);
-ok("鼠标与触屏使用不同的长按阈值", HOLD_MS === 220 && HOLD_MS_TOUCH === 260);
+ok("鼠标与触屏长按阈值（触屏 120ms 起算，乐观拆除改造）", HOLD_MS === 220 && HOLD_MS_TOUCH === 120);
 ok("长按抖动容差与 dragThresholdPx 解耦", HOLD_TOLERANCE_PX === 12 && TUNE.dragThresholdPx === 10);
 
 // ============================================================
@@ -437,9 +437,8 @@ ok("长按抖动容差与 dragThresholdPx 解耦", HOLD_TOLERANCE_PX === 12 && T
   const { dom, calls } = setup();
   const t0 = performance.now();
   downAt(dom, { id: 15, type: "touch" });
-  await wait(HOLD_MS + 20);
-  ok("触屏在 holdMs 时点尚未触发（用的是更长的 holdMsTouch）", calls.beginHold.length === 0);
-  await wait(200);
+  await wait(HOLD_MS_TOUCH + 60);
+  ok("触屏在 holdMsTouch(120ms) 起算，早于鼠标 holdMs", calls.beginHold.length === 1);
   const elapsed = calls.beginHoldAt.length ? calls.beginHoldAt[0] - t0 : Infinity;
   ok("触屏长按在 holdMsTouch 左右触发",
     calls.beginHold.length === 1 && elapsed >= HOLD_MS_TOUCH - 20 && elapsed <= HOLD_MS_TOUCH + 150);
