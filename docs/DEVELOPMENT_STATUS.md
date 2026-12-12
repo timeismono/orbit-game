@@ -1385,3 +1385,49 @@ drawCalls 11 / 三角面 76,770 / 区块 4 / 堆 48.2 MB / P95 帧时 1.9 ms；
 - **已知/未做**：临时 Cloudflare 令牌仍有效，建议撤销；
   真机帧率/触控待用户验收；204b 双浏览器 E2E 段未跑完
   （软件渲染过慢，见 stage20.4b-perf/TEST-REPORT.md）。
+
+## 乐观放置+乐观拆除部署上线（2026-12-12 10:48 CST）
+
+- **授权与推送**：用户 2026-12-12 10:38 批准推送与生产部署。
+  分支 `perf/mesher-incremental-on-20.4b` 已推送 GitHub
+  （`6bba393..8b0b82b`，远程 HEAD 与本地一致核实）；
+  master 与 `feature/20.4b-realtime-multiplayer` 未动。
+- **部署前核查**：本地 HEAD `8b0b82b`、工作区干净（既有未跟踪
+  交接包 zip 除外）；diff `6bba393..HEAD` 纯客户端
+  （engine3d 源码+dist+测试/证据文档），无服务端代码、
+  无 SQL/迁移、无生产库结构变更，拆除进度耗时常量未动
+  （仅触屏长按起算 `holdMsTouch` 260→120ms）；生产版本
+  复核为 `cb97f6c6` 100% 流量、远程基线未分叉、临时令牌
+  有效；专项 `engine3d-optimistic` 84/84、
+  `engine3d-mesher-incremental` 25/25 及输入/拆除/delta/
+  net/build-rules/world 等相关逻辑套件子集全绿，dist 重建
+  无差异（game.js MD5 `28a7f94b…`）。
+- **备份**：部署前新鲜 D1 导出
+  `orbit-backups/prod-pre-deploy-20261212-optimistic.sql`
+  （6,862,726 B，101 表，头尾完整；含真实数据，不入仓）。
+- **部署方式**：Cloudflare REST API 先上传新版本再 100%
+  部署。56 个模块未打包直传（.html 与 engine3d/dist/*.js 为
+  Text、.png/.glb 为 Data、其余 ES module，part 名为 src/
+  相对全路径）；绑定 DB→waimai-db、ROOMS→CoupleRoom、
+  WORLD_ROOMS→WorldRoom 与 compatibility_date 2026-10-01
+  保持，workers_dev 开启，LOCAL_AUTH 未进生产；DO 类已存在
+  故未带 migrations。
+- **新版本**：`eb7a9d6f-79e7-43c9-b653-ad2c0595cfce`
+  （deployment `79968e85`，2026-12-12 10:48 CST，100% 流量）；
+  **回滚目标** `cb97f6c6-f159-4524-8ec4-982004119def`。
+- **线上验证**（逐项实测）：apex+www /world 200、CSP 含
+  `connect-src 'self' blob:`；/world/engine3d.js（乐观版）
+  与 engine3d-inspect.js 与本地 dist MD5 逐字节一致；
+  三地形图集与 boy/girl/cat LOD0 GLB 200 且 MD5 一致；
+  /world/inspect 200；/api/world 游客态正常；
+  /api/orbit3/world 游客 401 AUTH（预期）；首页 200 且与
+  本地 home.html MD5 一致；/login 200；绑定与
+  compatibility 保持；zone 路由 34 条全在（含 apex+www 的
+  /assets3d*、/api/orbit3*，无 /* 兜底、无 /api/admin*）。
+  无头浏览器直连生产在本 VM 仍因出口隧道失败
+  （ERR_TUNNEL_CONNECTION_FAILED）未做，建造手感以本地
+  E2E + 引擎 JS 逐字节一致为据，真机验收待用户。
+- **已知/未做**：临时 Cloudflare 令牌仍有效，建议撤销；
+  服务端限流 40 操作/10s 未改（持续快速放置约 4 块/秒
+  上限，超限回滚并提示「操作太频繁」）；真机放置/拆除
+  手感待用户验收。
