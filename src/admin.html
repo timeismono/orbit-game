@@ -85,7 +85,7 @@ function go(next,nextFilter){if(!nav.some(item=>item.id===next))return;page=next
 function navButton(item){const flag=item.id==='moderation'&&counts&&counts.posts&&counts.posts.hidden?'<span class="nav-number">'+counts.posts.hidden+'</span>':'';return '<button type="button" class="nav-item '+(item.id===page?'active':'')+'" data-go="'+item.id+'" '+(item.id===page?'aria-current="page"':'')+'>'+icon(item.icon)+'<span>'+item.name+'</span>'+flag+'</button>'}
 function renderNav(){
  const groups=[...new Set(nav.map(item=>item.group))];
- $('sideNav').innerHTML=groups.map(group=>'<div class="nav-title">'+group+'</div><div class="nav-list">'+nav.filter(item=>item.group===group).map(navButton).join('')+'</div>').join('');
+ $('sideNav').innerHTML=groups.map(group=>'<div class="nav-title">'+group+'</div><div class="nav-list">'+nav.filter(item=>item.group===group).map(navButton).join('')+'</div>').join('')+'<div class="nav-title">量化研究</div><div class="nav-list"><a class="nav-item" href="https://quant.tiantianhuzhu.top" target="_blank" rel="noopener">'+icon('site')+'<span>量化智研 Quant Lab</span></a></div>';
  $('mobileNav').innerHTML=['overview','users','moderation','couples'].map(id=>{const item=nav.find(entry=>entry.id===id);return '<button type="button" data-go="'+id+'" class="'+(page===id?'active':'')+'">'+icon(item.icon)+({overview:'总览',users:'用户',moderation:'审核',couples:'情侣'}[id])+'</button>'}).join('')+'<button type="button" id="more" class="'+(['invites','modules','assets','security','logs'].includes(page)?'active':'')+'">'+icon('more')+'更多</button>';
  $('more').onclick=()=>{open('运营模块','<div class="nav-list">'+nav.map(navButton).join('')+'</div>');wire()};
  $('crumb').textContent=nav.find(item=>item.id===page).name;
